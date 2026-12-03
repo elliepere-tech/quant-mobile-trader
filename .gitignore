@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+rust_core/target/
+flutter_app/build/
+flutter_app/.dart_tool/

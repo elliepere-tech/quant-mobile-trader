@@ -1,0 +1,978 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi' as ffi;
+import 'dart:io';
+import 'dart:math';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../models/trading_models.dart';
+
+abstract class TradingBackend {
+  String get backendLabel;
+  EngineSnapshot getSnapshot();
+  EngineSnapshot stepTick();
+  String? placeOrder({
+    required String symbol,
+    required String side,
+    required String offset,
+    required String priceMode,
+    double? limitPrice,
+    required int volume,
+  });
+  String? cancelOrder(String orderId);
+  String? reversePosition(String symbol, bool isLong);
+  void closeAll(String? symbol);
+  String? createGrid({
+    required String symbol,
+    required String name,
+    required double lowerPrice,
+    required double upperPrice,
+    required int gridCount,
+    required int lotPerGrid,
+    required String mode,
+    required String spacing,
+    double? stopLossPrice,
+    double? takeProfitPrice,
+  });
+  void toggleGrid(String gridId);
+  void deleteGrid(String gridId);
+  void dispose();
+}
+
+/// Native Rust FFI backend bound to `libquant_core`.
+class RustFfiBackend implements TradingBackend {
+  final ffi.DynamicLibrary _lib;
+  late final ffi.Pointer<ffi.Void> _engine;
+
+  late final ffi.Pointer<ffi.Void> Function(double, int) _create;
+  late final void Function(ffi.Pointer<ffi.Void>) _destroy;
+  late final void Function(ffi.Pointer<Utf8>) _freeStr;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>) _getSnapshot;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>) _stepTick;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _placeOrder;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _cancelOrder;
+  late final ffi.Pointer<Utf8> Function(
+      ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>, bool) _reversePos;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _closeAll;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _createGrid;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _toggleGrid;
+  late final ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)
+      _deleteGrid;
+
+  RustFfiBackend._(this._lib, double initialBalance, int seed) {
+    _create = _lib
+        .lookup<ffi.NativeFunction<ffi.Pointer<ffi.Void> Function(ffi.Double, ffi.Uint64)>>(
+            'engine_create')
+        .asFunction();
+    _destroy = _lib
+        .lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+            'engine_destroy')
+        .asFunction();
+    _freeStr = _lib
+        .lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<Utf8>)>>(
+            'engine_free_string')
+        .asFunction();
+    _getSnapshot = _lib
+        .lookup<ffi.NativeFunction<ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>)>>(
+            'engine_get_snapshot')
+        .asFunction();
+    _stepTick = _lib
+        .lookup<ffi.NativeFunction<ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>)>>(
+            'engine_step_tick')
+        .asFunction();
+    _placeOrder = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_place_order')
+        .asFunction();
+    _cancelOrder = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_cancel_order')
+        .asFunction();
+    _reversePos = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(ffi.Pointer<ffi.Void>,
+                    ffi.Pointer<Utf8>, ffi.Bool)>>('engine_reverse_position')
+        .asFunction();
+    _closeAll = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_close_all')
+        .asFunction();
+    _createGrid = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_create_grid')
+        .asFunction();
+    _toggleGrid = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_toggle_grid')
+        .asFunction();
+    _deleteGrid = _lib
+        .lookup<
+            ffi.NativeFunction<
+                ffi.Pointer<Utf8> Function(
+                    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>)>>('engine_delete_grid')
+        .asFunction();
+
+    _engine = _create(initialBalance, seed);
+  }
+
+  static RustFfiBackend? tryLoad({double initialBalance = 500000.0, int seed = 2026}) {
+    try {
+      final ffi.DynamicLibrary lib;
+      if (Platform.isIOS) {
+        lib = ffi.DynamicLibrary.process();
+      } else if (Platform.isAndroid) {
+        lib = ffi.DynamicLibrary.open('libquant_core.so');
+      } else if (Platform.isMacOS) {
+        lib = ffi.DynamicLibrary.open('libquant_core.dylib');
+      } else if (Platform.isWindows) {
+        lib = ffi.DynamicLibrary.open('quant_core.dll');
+      } else {
+        lib = ffi.DynamicLibrary.open('libquant_core.so');
+      }
+      return RustFfiBackend._(lib, initialBalance, seed);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  String get backendLabel => 'Rust FFI';
+
+  Map<String, dynamic> _consumeJson(ffi.Pointer<Utf8> ptr) {
+    final text = ptr.toDartString();
+    _freeStr(ptr);
+    return jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  @override
+  EngineSnapshot getSnapshot() {
+    final resp = _consumeJson(_getSnapshot(_engine));
+    return EngineSnapshot.fromJson(resp['data'] as Map<String, dynamic>);
+  }
+
+  @override
+  EngineSnapshot stepTick() {
+    final resp = _consumeJson(_stepTick(_engine));
+    return EngineSnapshot.fromJson(resp['data'] as Map<String, dynamic>);
+  }
+
+  @override
+  String? placeOrder({
+    required String symbol,
+    required String side,
+    required String offset,
+    required String priceMode,
+    double? limitPrice,
+    required int volume,
+  }) {
+    final payload = jsonEncode({
+      'symbol': symbol,
+      'side': side,
+      'offset': offset,
+      'price_mode': priceMode,
+      'limit_price': limitPrice,
+      'volume': volume,
+      'source': 'manual',
+    }).toNativeUtf8();
+    try {
+      final resp = _consumeJson(_placeOrder(_engine, payload));
+      if (resp['ok'] != true) return resp['error'] as String?;
+      final ord = resp['data'] as Map<String, dynamic>;
+      if (ord['status'] == 'Rejected') return ord['message'] as String?;
+      return null;
+    } finally {
+      malloc.free(payload);
+    }
+  }
+
+  @override
+  String? cancelOrder(String orderId) {
+    final ptr = orderId.toNativeUtf8();
+    try {
+      final resp = _consumeJson(_cancelOrder(_engine, ptr));
+      return resp['ok'] == true ? null : resp['error'] as String?;
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  @override
+  String? reversePosition(String symbol, bool isLong) {
+    final ptr = symbol.toNativeUtf8();
+    try {
+      final resp = _consumeJson(_reversePos(_engine, ptr, isLong));
+      return resp['ok'] == true ? null : resp['error'] as String?;
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  @override
+  void closeAll(String? symbol) {
+    final ptr = (symbol ?? '').toNativeUtf8();
+    try {
+      _consumeJson(_closeAll(_engine, ptr));
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  @override
+  String? createGrid({
+    required String symbol,
+    required String name,
+    required double lowerPrice,
+    required double upperPrice,
+    required int gridCount,
+    required int lotPerGrid,
+    required String mode,
+    required String spacing,
+    double? stopLossPrice,
+    double? takeProfitPrice,
+  }) {
+    final payload = jsonEncode({
+      'symbol': symbol,
+      'name': name,
+      'lower_price': lowerPrice,
+      'upper_price': upperPrice,
+      'grid_count': gridCount,
+      'lot_per_grid': lotPerGrid,
+      'mode': mode,
+      'spacing': spacing,
+      'stop_loss_price': stopLossPrice,
+      'take_profit_price': takeProfitPrice,
+    }).toNativeUtf8();
+    try {
+      final resp = _consumeJson(_createGrid(_engine, payload));
+      return resp['ok'] == true ? null : resp['error'] as String?;
+    } finally {
+      malloc.free(payload);
+    }
+  }
+
+  @override
+  void toggleGrid(String gridId) {
+    final ptr = gridId.toNativeUtf8();
+    try {
+      _consumeJson(_toggleGrid(_engine, ptr));
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  @override
+  void deleteGrid(String gridId) {
+    final ptr = gridId.toNativeUtf8();
+    try {
+      _consumeJson(_deleteGrid(_engine, ptr));
+    } finally {
+      malloc.free(ptr);
+    }
+  }
+
+  @override
+  void dispose() {
+    _destroy(_engine);
+  }
+}
+
+/// Pure-Dart fallback mirroring `rust_core` so `flutter run` works even before compiling Rust.
+class LocalDartFallbackBackend implements TradingBackend {
+  final Random _rng = Random(2026);
+  final List<Instrument> _instruments = const [
+    Instrument(
+      symbol: 'rb2605',
+      name: '螺纹钢2605',
+      exchange: 'SHFE',
+      tickSize: 1.0,
+      multiplier: 10.0,
+      marginRate: 0.10,
+      commissionPerLot: 4.5,
+    ),
+    Instrument(
+      symbol: 'ag2606',
+      name: '沪银2606',
+      exchange: 'SHFE',
+      tickSize: 1.0,
+      multiplier: 15.0,
+      marginRate: 0.12,
+      commissionPerLot: 6.0,
+    ),
+    Instrument(
+      symbol: 'au2606',
+      name: '沪金2606',
+      exchange: 'SHFE',
+      tickSize: 0.02,
+      multiplier: 1000.0,
+      marginRate: 0.10,
+      commissionPerLot: 10.0,
+    ),
+    Instrument(
+      symbol: 'IF2606',
+      name: '沪深300股指2606',
+      exchange: 'CFFEX',
+      tickSize: 0.2,
+      multiplier: 300.0,
+      marginRate: 0.12,
+      commissionPerLot: 28.0,
+    ),
+  ];
+
+  final Map<String, QuoteTick> _quotes = {};
+  final Map<String, List<KlineBar>> _klines = {};
+  final Map<String, PositionRecord> _positions = {};
+  final List<OrderRecord> _orders = [];
+  final List<GridStrategy> _grids = [];
+
+  double _balance = 500000.0;
+  final double _initialBalance = 500000.0;
+  double _realizedPnl = 0.0;
+  double _commission = 0.0;
+  int _tickCount = 0;
+  int _orderSeq = 1;
+  int _gridSeq = 1;
+
+  LocalDartFallbackBackend() {
+    const basePrices = {
+      'rb2605': 3420.0,
+      'ag2606': 7850.0,
+      'au2606': 628.40,
+      'IF2606': 3960.0,
+    };
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final inst in _instruments) {
+      var p = basePrices[inst.symbol]!;
+      final bars = <KlineBar>[];
+      for (var i = 0; i < 60; i++) {
+        final o = p;
+        var h = o, l = o;
+        for (var j = 0; j < 4; j++) {
+          p = _roundTick(max(inst.tickSize * 10, p + (_rng.nextDouble() - 0.5) * inst.tickSize * 6), inst.tickSize);
+          h = max(h, p);
+          l = min(l, p);
+        }
+        bars.add(KlineBar(
+          timestampMs: now - (60 - i) * 60000,
+          open: o,
+          high: h,
+          low: l,
+          close: p,
+          volume: 80 + _rng.nextInt(250),
+        ));
+      }
+      _klines[inst.symbol] = bars;
+      _quotes[inst.symbol] = _buildQuote(inst, p, basePrices[inst.symbol]!, bars.first.open, p, p, 12000);
+    }
+  }
+
+  @override
+  String get backendLabel => 'Dart 模拟';
+
+  double _roundTick(double price, double tick) =>
+      ((price / tick).round() * tick * 1e6).round() / 1e6;
+
+  QuoteTick _buildQuote(Instrument inst, double last, double preClose, double open, double high, double low, int vol) {
+    final asks = List.generate(
+      5,
+      (i) => PriceLevel(price: _roundTick(last + (i + 1) * inst.tickSize, inst.tickSize), volume: 20 + _rng.nextInt(150)),
+    );
+    final bids = List.generate(
+      5,
+      (i) => PriceLevel(price: _roundTick(max(inst.tickSize, last - i * inst.tickSize), inst.tickSize), volume: 20 + _rng.nextInt(150)),
+    );
+    final chg = last - preClose;
+    return QuoteTick(
+      symbol: inst.symbol,
+      lastPrice: last,
+      preClose: preClose,
+      open: open,
+      high: max(high, last),
+      low: min(low, last),
+      volume: vol,
+      change: chg,
+      changePct: preClose > 0 ? (chg / preClose) * 100 : 0,
+      asks: asks,
+      bids: bids,
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  @override
+  EngineSnapshot stepTick() {
+    _tickCount++;
+    for (final inst in _instruments) {
+      final prev = _quotes[inst.symbol]!;
+      final drift = (prev.preClose - prev.lastPrice) * 0.015;
+      final shock = (_rng.nextDouble() - 0.5) * inst.tickSize * 4.5;
+      final nextP = _roundTick(max(inst.tickSize * 10, prev.lastPrice + drift + shock), inst.tickSize);
+      final q = _buildQuote(inst, nextP, prev.preClose, prev.open, prev.high, prev.low, prev.volume + 30 + _rng.nextInt(120));
+      _quotes[inst.symbol] = q;
+
+      final bars = _klines[inst.symbol]!;
+      if (_tickCount % 8 == 0) {
+        bars.add(KlineBar(timestampMs: q.timestampMs, open: prev.lastPrice, high: max(prev.lastPrice, nextP), low: min(prev.lastPrice, nextP), close: nextP, volume: 60));
+        if (bars.length > 120) bars.removeAt(0);
+      } else {
+        final b = bars.last;
+        bars[bars.length - 1] = KlineBar(
+          timestampMs: b.timestampMs,
+          open: b.open,
+          high: max(b.high, nextP),
+          low: min(b.low, nextP),
+          close: nextP,
+          volume: b.volume + 30,
+        );
+      }
+
+      _evaluateGridsForSymbol(inst, nextP);
+    }
+    _recalcPositions();
+    return getSnapshot();
+  }
+
+  void _evaluateGridsForSymbol(Instrument inst, double lastPrice) {
+    for (var gi = 0; gi < _grids.length; gi++) {
+      final g = _grids[gi];
+      if (!g.active || g.symbol != inst.symbol) continue;
+
+      final levels = List<GridLevelState>.from(g.levels);
+      var trades = g.completedTrades;
+      var profit = g.realizedProfit;
+      var note = g.lastTriggerNote;
+
+      for (var i = 0; i < levels.length; i++) {
+        final lv = levels[i];
+        if (lv.direction == 'Long') {
+          if (!lv.hasPosition && i + 1 < levels.length && lastPrice <= lv.price) {
+            levels[i] = GridLevelState(index: lv.index, price: lv.price, hasPosition: true, direction: 'Long', entryPrice: lastPrice);
+            note = '格#${i + 1} 触发买开 @ ${lastPrice.toStringAsFixed(2)}';
+            placeOrder(symbol: g.symbol, side: 'Buy', offset: 'Open', priceMode: 'Counterparty', volume: g.lotPerGrid);
+          } else if (lv.hasPosition && i + 1 < levels.length && lastPrice >= levels[i + 1].price) {
+            final pnl = (lastPrice - lv.entryPrice) * inst.multiplier * g.lotPerGrid - inst.commissionPerLot * 2 * g.lotPerGrid;
+            levels[i] = GridLevelState(index: lv.index, price: lv.price, hasPosition: false, direction: 'Long', entryPrice: 0);
+            trades++;
+            profit += pnl;
+            note = '格#${i + 1} 触发卖平 @ ${lastPrice.toStringAsFixed(2)} (${pnl >= 0 ? '+' : ''}${pnl.toStringAsFixed(1)})';
+            placeOrder(symbol: g.symbol, side: 'Sell', offset: 'Close', priceMode: 'Counterparty', volume: g.lotPerGrid);
+          }
+        } else {
+          if (!lv.hasPosition && i > 0 && lastPrice >= lv.price) {
+            levels[i] = GridLevelState(index: lv.index, price: lv.price, hasPosition: true, direction: 'Short', entryPrice: lastPrice);
+            note = '格#${i + 1} 触发卖开 @ ${lastPrice.toStringAsFixed(2)}';
+            placeOrder(symbol: g.symbol, side: 'Sell', offset: 'Open', priceMode: 'Counterparty', volume: g.lotPerGrid);
+          } else if (lv.hasPosition && i > 0 && lastPrice <= levels[i - 1].price) {
+            final pnl = (lv.entryPrice - lastPrice) * inst.multiplier * g.lotPerGrid - inst.commissionPerLot * 2 * g.lotPerGrid;
+            levels[i] = GridLevelState(index: lv.index, price: lv.price, hasPosition: false, direction: 'Short', entryPrice: 0);
+            trades++;
+            profit += pnl;
+            note = '格#${i + 1} 触发买平 @ ${lastPrice.toStringAsFixed(2)} (${pnl >= 0 ? '+' : ''}${pnl.toStringAsFixed(1)})';
+            placeOrder(symbol: g.symbol, side: 'Buy', offset: 'Close', priceMode: 'Counterparty', volume: g.lotPerGrid);
+          }
+        }
+      }
+
+      _grids[gi] = GridStrategy(
+        id: g.id,
+        symbol: g.symbol,
+        name: g.name,
+        lowerPrice: g.lowerPrice,
+        upperPrice: g.upperPrice,
+        basePrice: g.basePrice,
+        gridCount: g.gridCount,
+        lotPerGrid: g.lotPerGrid,
+        mode: g.mode,
+        spacing: g.spacing,
+        active: g.active,
+        stopLossPrice: g.stopLossPrice,
+        takeProfitPrice: g.takeProfitPrice,
+        levels: levels,
+        completedTrades: trades,
+        realizedProfit: profit,
+        lastTriggerNote: note,
+      );
+    }
+  }
+
+  @override
+  String? placeOrder({
+    required String symbol,
+    required String side,
+    required String offset,
+    required String priceMode,
+    double? limitPrice,
+    required int volume,
+  }) {
+    if (volume <= 0) return '下单手数必须大于 0';
+    final inst = _instruments.firstWhere((e) => e.symbol == symbol);
+    final q = _quotes[symbol]!;
+    final fillPrice = priceMode == 'Limit' && limitPrice != null
+        ? _roundTick(limitPrice, inst.tickSize)
+        : (side == 'Buy' ? q.asks.first.price : q.bids.first.price);
+
+    final id = 'ORD${(_orderSeq++).toString().padLeft(6, '0')}';
+
+    if (offset == 'Close') {
+      final dir = side == 'Sell' ? 'Long' : 'Short';
+      final key = '$symbol|$dir';
+      final pos = _positions[key];
+      if (pos == null || pos.volume < volume) {
+        _orders.insert(0, OrderRecord(id: id, symbol: symbol, side: side, offset: offset, priceMode: priceMode, price: fillPrice, volume: volume, filledVolume: 0, filledPrice: 0, status: 'Rejected', source: 'manual', message: '可平持仓不足'));
+        return '可平持仓不足';
+      }
+      final pnl = (dir == 'Long' ? (fillPrice - pos.avgPrice) : (pos.avgPrice - fillPrice)) * inst.multiplier * volume;
+      final fee = inst.commissionPerLot * volume;
+      _realizedPnl += pnl;
+      _commission += fee;
+      _balance += pnl - fee;
+      final remain = pos.volume - volume;
+      if (remain <= 0) {
+        _positions.remove(key);
+      } else {
+        _positions[key] = PositionRecord(symbol: symbol, direction: dir, volume: remain, avgPrice: pos.avgPrice, lastPrice: q.lastPrice, unrealizedPnl: pos.unrealizedPnl, marginUsed: pos.marginUsed);
+      }
+    } else {
+      final dir = side == 'Buy' ? 'Long' : 'Short';
+      final key = '$symbol|$dir';
+      final existing = _positions[key];
+      final fee = inst.commissionPerLot * volume;
+      _commission += fee;
+      _balance -= fee;
+      if (existing == null) {
+        _positions[key] = PositionRecord(symbol: symbol, direction: dir, volume: volume, avgPrice: fillPrice, lastPrice: q.lastPrice, unrealizedPnl: 0, marginUsed: fillPrice * inst.multiplier * volume * inst.marginRate);
+      } else {
+        final newVol = existing.volume + volume;
+        final newAvg = (existing.avgPrice * existing.volume + fillPrice * volume) / newVol;
+        _positions[key] = PositionRecord(symbol: symbol, direction: dir, volume: newVol, avgPrice: newAvg, lastPrice: q.lastPrice, unrealizedPnl: 0, marginUsed: fillPrice * inst.multiplier * newVol * inst.marginRate);
+      }
+    }
+
+    _orders.insert(0, OrderRecord(id: id, symbol: symbol, side: side, offset: offset, priceMode: priceMode, price: fillPrice, volume: volume, filledVolume: volume, filledPrice: fillPrice, status: 'Filled', source: 'manual', message: '全部成交 @ ${fillPrice.toStringAsFixed(2)}'));
+    if (_orders.length > 200) _orders.removeLast();
+    _recalcPositions();
+    return null;
+  }
+
+  void _recalcPositions() {
+    for (final key in _positions.keys.toList()) {
+      final p = _positions[key]!;
+      final inst = _instruments.firstWhere((e) => e.symbol == p.symbol);
+      final q = _quotes[p.symbol]!;
+      final uPnl = (p.direction == 'Long' ? (q.lastPrice - p.avgPrice) : (p.avgPrice - q.lastPrice)) * inst.multiplier * p.volume;
+      final margin = q.lastPrice * inst.multiplier * p.volume * inst.marginRate;
+      _positions[key] = PositionRecord(symbol: p.symbol, direction: p.direction, volume: p.volume, avgPrice: p.avgPrice, lastPrice: q.lastPrice, unrealizedPnl: uPnl, marginUsed: margin);
+    }
+  }
+
+  @override
+  String? cancelOrder(String orderId) => null;
+
+  @override
+  String? reversePosition(String symbol, bool isLong) {
+    final key = '$symbol|${isLong ? 'Long' : 'Short'}';
+    final pos = _positions[key];
+    if (pos == null) return '无对应持仓可反手';
+    final closeSide = isLong ? 'Sell' : 'Buy';
+    placeOrder(symbol: symbol, side: closeSide, offset: 'Close', priceMode: 'Counterparty', volume: pos.volume);
+    placeOrder(symbol: symbol, side: closeSide, offset: 'Open', priceMode: 'Counterparty', volume: pos.volume);
+    return null;
+  }
+
+  @override
+  void closeAll(String? symbol) {
+    for (final p in _positions.values.toList()) {
+      if (symbol != null && p.symbol != symbol) continue;
+      placeOrder(symbol: p.symbol, side: p.direction == 'Long' ? 'Sell' : 'Buy', offset: 'Close', priceMode: 'Counterparty', volume: p.volume);
+    }
+  }
+
+  @override
+  String? createGrid({
+    required String symbol,
+    required String name,
+    required double lowerPrice,
+    required double upperPrice,
+    required int gridCount,
+    required int lotPerGrid,
+    required String mode,
+    required String spacing,
+    double? stopLossPrice,
+    double? takeProfitPrice,
+  }) {
+    if (upperPrice <= lowerPrice || gridCount < 2) return '网格参数无效';
+    final inst = _instruments.firstWhere((e) => e.symbol == symbol);
+    final base = _quotes[symbol]!.lastPrice;
+    final levels = List.generate(gridCount + 1, (i) {
+      final ratio = i / gridCount;
+      final raw = spacing == 'Arithmetic'
+          ? lowerPrice + (upperPrice - lowerPrice) * ratio
+          : lowerPrice * pow(upperPrice / lowerPrice, ratio);
+      final p = _roundTick(raw.toDouble(), inst.tickSize);
+      final dir = mode == 'LongOnly'
+          ? 'Long'
+          : mode == 'ShortOnly'
+              ? 'Short'
+              : (p <= base ? 'Long' : 'Short');
+      return GridLevelState(index: i, price: p, hasPosition: false, direction: dir, entryPrice: 0);
+    });
+    _grids.add(GridStrategy(
+      id: 'GRID${(_gridSeq++).toString().padLeft(3, '0')}',
+      symbol: symbol,
+      name: name.isEmpty ? '$symbol 网格' : name,
+      lowerPrice: lowerPrice,
+      upperPrice: upperPrice,
+      basePrice: base,
+      gridCount: gridCount,
+      lotPerGrid: lotPerGrid,
+      mode: mode,
+      spacing: spacing,
+      active: true,
+      stopLossPrice: stopLossPrice,
+      takeProfitPrice: takeProfitPrice,
+      levels: levels,
+      completedTrades: 0,
+      realizedProfit: 0,
+      lastTriggerNote: '已启动，基准价 ${base.toStringAsFixed(2)}',
+    ));
+    return null;
+  }
+
+  @override
+  void toggleGrid(String gridId) {
+    final idx = _grids.indexWhere((g) => g.id == gridId);
+    if (idx < 0) return;
+    final g = _grids[idx];
+    _grids[idx] = GridStrategy(
+      id: g.id,
+      symbol: g.symbol,
+      name: g.name,
+      lowerPrice: g.lowerPrice,
+      upperPrice: g.upperPrice,
+      basePrice: g.basePrice,
+      gridCount: g.gridCount,
+      lotPerGrid: g.lotPerGrid,
+      mode: g.mode,
+      spacing: g.spacing,
+      active: !g.active,
+      stopLossPrice: g.stopLossPrice,
+      takeProfitPrice: g.takeProfitPrice,
+      levels: g.levels,
+      completedTrades: g.completedTrades,
+      realizedProfit: g.realizedProfit,
+      lastTriggerNote: !g.active ? '手动恢复运行' : '手动暂停',
+    );
+  }
+
+  @override
+  void deleteGrid(String gridId) {
+    _grids.removeWhere((g) => g.id == gridId);
+  }
+
+  @override
+  EngineSnapshot getSnapshot() {
+    final uPnl = _positions.values.fold<double>(0, (s, p) => s + p.unrealizedPnl);
+    final margin = _positions.values.fold<double>(0, (s, p) => s + p.marginUsed);
+    final equity = _balance + uPnl;
+    return EngineSnapshot(
+      instruments: _instruments,
+      quotes: _instruments.map((i) => _quotes[i.symbol]!).toList(),
+      klines: Map<String, List<KlineBar>>.from(_klines),
+      account: AccountSummary(
+        initialBalance: _initialBalance,
+        balance: _balance,
+        equity: equity,
+        available: max(0, equity - margin),
+        marginUsed: margin,
+        unrealizedPnl: uPnl,
+        realizedPnl: _realizedPnl,
+        commission: _commission,
+      ),
+      positions: _positions.values.toList(),
+      orders: List<OrderRecord>.from(_orders),
+      grids: List<GridStrategy>.from(_grids),
+    );
+  }
+
+  @override
+  void dispose() {}
+}
+
+class TradingController extends ChangeNotifier {
+  late final TradingBackend _localBackend;
+  late EngineSnapshot snapshot;
+  String selectedSymbol = 'rb2605';
+  double? selectedLimitPrice;
+  bool isRunning = true;
+  Timer? _timer;
+
+  // Optional remote TqSdk WebSocket gateway connection
+  WebSocketChannel? _wsChannel;
+  StreamSubscription? _wsSub;
+  String? tqGatewayUrl;
+  String? tqStatusMessage;
+  bool get isTqConnected => _wsChannel != null;
+
+  TradingController() {
+    _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
+    snapshot = _localBackend.getSnapshot();
+    _startTimer();
+  }
+
+  String get backendLabel =>
+      isTqConnected ? '天勤 TqSim' : _localBackend.backendLabel;
+
+  Future<void> connectTqGateway(String url) async {
+    await disconnectTqGateway();
+    try {
+      final channel = WebSocketChannel.connect(Uri.parse(url));
+      _wsChannel = channel;
+      tqGatewayUrl = url;
+      tqStatusMessage = '正在连接天勤网关...';
+      notifyListeners();
+
+      _wsSub = channel.stream.listen(
+        (raw) {
+          final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+          if (msg['type'] == 'snapshot' && msg['data'] != null) {
+            snapshot =
+                EngineSnapshot.fromJson(msg['data'] as Map<String, dynamic>);
+            if (!snapshot.quotes.any((q) => q.symbol == selectedSymbol) &&
+                snapshot.quotes.isNotEmpty) {
+              selectedSymbol = snapshot.quotes.first.symbol;
+            }
+            tqStatusMessage = null;
+            notifyListeners();
+          } else if (msg['type'] == 'error') {
+            tqStatusMessage = msg['error'] as String?;
+            notifyListeners();
+          }
+        },
+        onError: (e) {
+          tqStatusMessage = '天勤网关连接失败: $e';
+          disconnectTqGateway();
+        },
+        onDone: () {
+          if (_wsChannel != null) {
+            tqStatusMessage = '天勤网关连接已断开';
+            disconnectTqGateway();
+          }
+        },
+      );
+    } catch (e) {
+      tqStatusMessage = '无效地址或连接失败: $e';
+      notifyListeners();
+    }
+  }
+
+  Future<void> disconnectTqGateway() async {
+    await _wsSub?.cancel();
+    _wsSub = null;
+    await _wsChannel?.sink.close();
+    _wsChannel = null;
+    snapshot = _localBackend.getSnapshot();
+    if (!snapshot.quotes.any((q) => q.symbol == selectedSymbol) &&
+        snapshot.quotes.isNotEmpty) {
+      selectedSymbol = snapshot.quotes.first.symbol;
+    }
+    notifyListeners();
+  }
+
+  void _sendWs(Map<String, dynamic> payload) {
+    _wsChannel?.sink.add(jsonEncode(payload));
+  }
+
+  Instrument get currentInstrument => snapshot.instruments.firstWhere(
+        (i) => i.symbol == selectedSymbol,
+        orElse: () => snapshot.instruments.first,
+      );
+
+  QuoteTick get currentQuote => snapshot.quotes.firstWhere(
+        (q) => q.symbol == selectedSymbol,
+        orElse: () => snapshot.quotes.first,
+      );
+
+  List<KlineBar> get currentKlines => snapshot.klines[selectedSymbol] ?? const [];
+
+  List<GridStrategy> get currentSymbolGrids =>
+      snapshot.grids.where((g) => g.symbol == selectedSymbol).toList();
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 900), (_) {
+      if (!isRunning || isTqConnected) return;
+      snapshot = _localBackend.stepTick();
+      notifyListeners();
+    });
+  }
+
+  void toggleFeed() {
+    isRunning = !isRunning;
+    notifyListeners();
+  }
+
+  void selectSymbol(String symbol) {
+    selectedSymbol = symbol;
+    selectedLimitPrice = null;
+    notifyListeners();
+  }
+
+  void pickLimitPrice(double price) {
+    selectedLimitPrice = price;
+    notifyListeners();
+  }
+
+  String? submitOrder({
+    required String side,
+    required String offset,
+    required String priceMode,
+    double? limitPrice,
+    required int volume,
+  }) {
+    if (isTqConnected) {
+      _sendWs({
+        'action': 'place_order',
+        'symbol': selectedSymbol,
+        'side': side,
+        'offset': offset,
+        'price_mode': priceMode,
+        'limit_price': limitPrice,
+        'volume': volume,
+      });
+      return null;
+    }
+    final err = _localBackend.placeOrder(
+      symbol: selectedSymbol,
+      side: side,
+      offset: offset,
+      priceMode: priceMode,
+      limitPrice: limitPrice,
+      volume: volume,
+    );
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+    return err;
+  }
+
+  String? cancelOrder(String id) {
+    if (isTqConnected) {
+      _sendWs({'action': 'cancel_order', 'order_id': id});
+      return null;
+    }
+    final err = _localBackend.cancelOrder(id);
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+    return err;
+  }
+
+  String? reversePosition(String symbol, bool isLong) {
+    if (isTqConnected) {
+      _sendWs({'action': 'reverse_position', 'symbol': symbol, 'is_long': isLong});
+      return null;
+    }
+    final err = _localBackend.reversePosition(symbol, isLong);
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+    return err;
+  }
+
+  void closeAll({String? symbol}) {
+    if (isTqConnected) {
+      _sendWs({'action': 'close_all', 'symbol': symbol ?? ''});
+      return;
+    }
+    _localBackend.closeAll(symbol);
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+  }
+
+  String? createGrid({
+    required String name,
+    required double lowerPrice,
+    required double upperPrice,
+    required int gridCount,
+    required int lotPerGrid,
+    required String mode,
+    required String spacing,
+    double? stopLossPrice,
+    double? takeProfitPrice,
+  }) {
+    if (isTqConnected) {
+      _sendWs({
+        'action': 'create_grid',
+        'symbol': selectedSymbol,
+        'name': name,
+        'lower_price': lowerPrice,
+        'upper_price': upperPrice,
+        'grid_count': gridCount,
+        'lot_per_grid': lotPerGrid,
+        'mode': mode,
+        'spacing': spacing,
+        'stop_loss_price': stopLossPrice,
+        'take_profit_price': takeProfitPrice,
+      });
+      return null;
+    }
+    final err = _localBackend.createGrid(
+      symbol: selectedSymbol,
+      name: name,
+      lowerPrice: lowerPrice,
+      upperPrice: upperPrice,
+      gridCount: gridCount,
+      lotPerGrid: lotPerGrid,
+      mode: mode,
+      spacing: spacing,
+      stopLossPrice: stopLossPrice,
+      takeProfitPrice: takeProfitPrice,
+    );
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+    return err;
+  }
+
+  void toggleGrid(String id) {
+    if (isTqConnected) {
+      _sendWs({'action': 'toggle_grid', 'grid_id': id});
+      return;
+    }
+    _localBackend.toggleGrid(id);
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+  }
+
+  void deleteGrid(String id) {
+    if (isTqConnected) {
+      _sendWs({'action': 'delete_grid', 'grid_id': id});
+      return;
+    }
+    _localBackend.deleteGrid(id);
+    snapshot = _localBackend.getSnapshot();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _wsSub?.cancel();
+    _wsChannel?.sink.close();
+    _localBackend.dispose();
+    super.dispose();
+  }
+}
