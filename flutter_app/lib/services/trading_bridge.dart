@@ -730,6 +730,18 @@ class TradingController extends ChangeNotifier {
   String? tqStatusMessage;
   bool get isTqConnected => _wsChannel != null;
 
+  // Advanced dynamic chain grid strategies (LongP2705_pure.py parameter model)
+  final List<AdvancedGridStrategy> advancedGrids = [];
+  int _advGridSeq = 1;
+  int _advEntrySeq = 1;
+
+  List<AdvancedGridStrategy> get currentSymbolAdvancedGrids =>
+      advancedGrids.where((g) => g.symbol == selectedSymbol).toList();
+
+  int get activeStrategyCount =>
+      snapshot.grids.where((g) => g.active).length +
+      advancedGrids.where((g) => g.active).length;
+
   TradingController() {
     _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
     snapshot = _localBackend.getSnapshot();
@@ -819,8 +831,261 @@ class TradingController extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(milliseconds: 900), (_) {
       if (!isRunning || isTqConnected) return;
       snapshot = _localBackend.stepTick();
+      _evaluateAdvancedGrids();
       notifyListeners();
     });
+  }
+
+  /// Auto-gear table from LongP2705_pure.py:
+  /// Long:  0%->7/6, 20%->7/7, 40%->6/7, 60%->5/7, 80%->5/8
+  /// Short: 0%->6/7, 20%->7/7, 40%->7/6, 60%->7/5, 80%->8/5
+  (int, int) _resolveGear(AdvancedGridStrategy g, int heldLots) {
+    if (!g.gearEnable) return (g.sellGap, g.buyGap);
+    final ratio = g.planLots > 0 ? heldLots / g.planLots : 0.0;
+    if (g.direction == 'Long') {
+      if (ratio >= 0.80) return (5, 8);
+      if (ratio >= 0.60) return (5, 7);
+      if (ratio >= 0.40) return (6, 7);
+      if (ratio >= 0.20) return (7, 7);
+      return (7, 6);
+    } else {
+      if (ratio >= 0.80) return (8, 5);
+      if (ratio >= 0.60) return (7, 5);
+      if (ratio >= 0.40) return (7, 6);
+      if (ratio >= 0.20) return (7, 7);
+      return (6, 7);
+    }
+  }
+
+  /// Step-widen table from LongP2705_pure.py (+1..+5 ticks at 50%..90% filled)
+  int _resolveStepTicks(AdvancedGridStrategy g, int heldLots) {
+    if (!g.stepWidenEnable || g.planLots <= 0) return g.gridStepPoints;
+    final ratio = heldLots / g.planLots;
+    var extra = 0;
+    if (ratio >= 0.90) {
+      extra = 5;
+    } else if (ratio >= 0.80) {
+      extra = 4;
+    } else if (ratio >= 0.70) {
+      extra = 3;
+    } else if (ratio >= 0.60) {
+      extra = 2;
+    } else if (ratio >= 0.50) {
+      extra = 1;
+    }
+    return g.gridStepPoints + extra;
+  }
+
+  double _roundToTick(double px, double tick) =>
+      tick <= 0 ? px : ((px / tick).round() * tick * 1e6).round() / 1e6;
+
+  String? createAdvancedGrid({
+    required String name,
+    required String direction,
+    required int planLots,
+    required int lotsPerOrder,
+    required int gridStepPoints,
+    required int sellGap,
+    required int buyGap,
+    required bool gearEnable,
+    required bool stepWidenEnable,
+    double? pxFloor,
+    double? pxCeil,
+  }) {
+    if (planLots < 1 || lotsPerOrder < 1 || gridStepPoints < 1) {
+      return '计划手数、每笔手数与步长必须大于 0';
+    }
+    if (pxFloor != null && pxCeil != null && pxFloor >= pxCeil) {
+      return '价格下限必须小于价格上限';
+    }
+    final inst = currentInstrument;
+    final quote = currentQuote;
+    final isLong = direction == 'Long';
+    final (sGap, bGap) = gearEnable
+        ? (isLong ? (7, 6) : (6, 7))
+        : (sellGap, buyGap);
+    final initOpenPx = _roundToTick(
+      isLong
+          ? quote.lastPrice - gridStepPoints * inst.tickSize
+          : quote.lastPrice + gridStepPoints * inst.tickSize,
+      inst.tickSize,
+    );
+
+    advancedGrids.insert(
+      0,
+      AdvancedGridStrategy(
+        id: 'ADV${(_advGridSeq++).toString().padLeft(3, '0')}',
+        symbol: selectedSymbol,
+        name: name.isEmpty ? '$selectedSymbol 动态网格' : name,
+        direction: direction,
+        planLots: planLots,
+        lotsPerOrder: lotsPerOrder,
+        gridStepPoints: gridStepPoints,
+        sellGap: sellGap,
+        buyGap: buyGap,
+        gearEnable: gearEnable,
+        stepWidenEnable: stepWidenEnable,
+        pxFloor: pxFloor,
+        pxCeil: pxCeil,
+        active: true,
+        nextOpenPrice: initOpenPx,
+        activeSellGap: sGap,
+        activeBuyGap: bGap,
+        effectiveStepTicks: gridStepPoints,
+        entries: const [],
+        pairCount: 0,
+        realizedPoints: 0.0,
+        lastEvent: '已启动 · 下一开仓价 ${initOpenPx.toStringAsFixed(1)} · 档位 $sGap/$bGap',
+      ),
+    );
+    notifyListeners();
+    return null;
+  }
+
+  void adjustAdvancedGridPlan(String id, int delta) {
+    final idx = advancedGrids.indexWhere((g) => g.id == id);
+    if (idx < 0) return;
+    final g = advancedGrids[idx];
+    final nextPlan = max(0, g.planLots + delta);
+    final (sGap, bGap) = _resolveGear(g.copyWith(planLots: nextPlan), g.heldLots);
+    final effStep = _resolveStepTicks(g.copyWith(planLots: nextPlan), g.heldLots);
+    advancedGrids[idx] = g.copyWith(
+      planLots: nextPlan,
+      activeSellGap: sGap,
+      activeBuyGap: bGap,
+      effectiveStepTicks: effStep,
+      lastEvent: '计划持仓调整 ${delta >= 0 ? '+$delta' : '$delta'} → $nextPlan 手',
+    );
+    notifyListeners();
+  }
+
+  void toggleAdvancedGrid(String id) {
+    final idx = advancedGrids.indexWhere((g) => g.id == id);
+    if (idx < 0) return;
+    final g = advancedGrids[idx];
+    advancedGrids[idx] = g.copyWith(
+      active: !g.active,
+      lastEvent: !g.active ? '手动恢复运行' : '手动暂停',
+    );
+    notifyListeners();
+  }
+
+  void deleteAdvancedGrid(String id) {
+    advancedGrids.removeWhere((g) => g.id == id);
+    notifyListeners();
+  }
+
+  void _evaluateAdvancedGrids() {
+    for (var i = 0; i < advancedGrids.length; i++) {
+      var g = advancedGrids[i];
+      if (!g.active) continue;
+      final qMatches = snapshot.quotes.where((q) => q.symbol == g.symbol);
+      final iMatches = snapshot.instruments.where((e) => e.symbol == g.symbol);
+      if (qMatches.isEmpty || iMatches.isEmpty) continue;
+      final quote = qMatches.first;
+      final inst = iMatches.first;
+
+      final lastP = quote.lastPrice;
+      final tick = inst.tickSize;
+      final isLong = g.direction == 'Long';
+      final entries = List<AdvancedGridEntry>.from(g.entries);
+      var pairCount = g.pairCount;
+      var realizedPts = g.realizedPoints;
+      var nextOpenPx = g.nextOpenPrice;
+      var lastEvent = g.lastEvent;
+
+      // 1. Check take-profit closes first (never blocked by pxFloor/pxCeil)
+      final remaining = <AdvancedGridEntry>[];
+      var closedAny = false;
+      for (final entry in entries) {
+        final hitClose = isLong
+            ? lastP >= entry.targetClosePrice
+            : lastP <= entry.targetClosePrice;
+        if (hitClose) {
+          final pts = isLong
+              ? (lastP - entry.entryPrice) * entry.volume
+              : (entry.entryPrice - lastP) * entry.volume;
+          pairCount += 1;
+          realizedPts += pts;
+          closedAny = true;
+          _localBackend.placeOrder(
+            symbol: g.symbol,
+            side: isLong ? 'Sell' : 'Buy',
+            offset: 'Close',
+            priceMode: 'Counterparty',
+            volume: entry.volume,
+          );
+          final (_, bGapNow) = _resolveGear(g, remaining.fold(0, (s, e) => s + e.volume));
+          final (sGapNow, _) = _resolveGear(g, remaining.fold(0, (s, e) => s + e.volume));
+          final refillGap = isLong ? bGapNow : sGapNow;
+          nextOpenPx = _roundToTick(
+            isLong ? lastP - refillGap * tick : lastP + refillGap * tick,
+            tick,
+          );
+          lastEvent = '平仓套利 @ ${lastP.toStringAsFixed(1)} (+${pts.toStringAsFixed(1)}点) · 回补 ${nextOpenPx.toStringAsFixed(1)}';
+        } else {
+          remaining.add(entry);
+        }
+      }
+
+      // 2. Check new ladder open (guarded by planLots & pxFloor/pxCeil)
+      final held = remaining.fold<int>(0, (s, e) => s + e.volume);
+      final (sGap, bGap) = _resolveGear(g, held);
+      final effStep = _resolveStepTicks(g, held);
+      final inBand = (g.pxFloor == null || lastP >= g.pxFloor!) &&
+          (g.pxCeil == null || lastP <= g.pxCeil!);
+
+      if (inBand && held + g.lotsPerOrder <= g.planLots) {
+        final hitOpen = isLong ? lastP <= nextOpenPx : lastP >= nextOpenPx;
+        if (hitOpen) {
+          final closeGap = isLong ? sGap : bGap;
+          final targetClose = _roundToTick(
+            isLong ? lastP + closeGap * tick : lastP - closeGap * tick,
+            tick,
+          );
+          remaining.add(
+            AdvancedGridEntry(
+              id: _advEntrySeq++,
+              entryPrice: lastP,
+              targetClosePrice: targetClose,
+              volume: g.lotsPerOrder,
+            ),
+          );
+          _localBackend.placeOrder(
+            symbol: g.symbol,
+            side: isLong ? 'Buy' : 'Sell',
+            offset: 'Open',
+            priceMode: 'Counterparty',
+            volume: g.lotsPerOrder,
+          );
+          final newHeld = held + g.lotsPerOrder;
+          final nextStep = _resolveStepTicks(g, newHeld);
+          nextOpenPx = _roundToTick(
+            isLong ? lastP - nextStep * tick : lastP + nextStep * tick,
+            tick,
+          );
+          lastEvent = '${isLong ? '买开' : '卖开'} ${g.lotsPerOrder}手 @ ${lastP.toStringAsFixed(1)} → 挂平 ${targetClose.toStringAsFixed(1)}';
+        }
+      }
+
+      if (closedAny || remaining.length != g.entries.length) {
+        snapshot = _localBackend.getSnapshot();
+      }
+      final finalHeld = remaining.fold<int>(0, (s, e) => s + e.volume);
+      final (finalSGap, finalBGap) = _resolveGear(g, finalHeld);
+      final finalStep = _resolveStepTicks(g, finalHeld);
+
+      advancedGrids[i] = g.copyWith(
+        nextOpenPrice: nextOpenPx,
+        activeSellGap: finalSGap,
+        activeBuyGap: finalBGap,
+        effectiveStepTicks: finalStep,
+        entries: remaining,
+        pairCount: pairCount,
+        realizedPoints: realizedPts,
+        lastEvent: lastEvent,
+      );
+    }
   }
 
   void toggleFeed() {

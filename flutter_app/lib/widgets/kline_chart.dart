@@ -7,12 +7,14 @@ import '../models/trading_models.dart';
 class KlineChart extends StatelessWidget {
   final List<KlineBar> bars;
   final List<GridStrategy> activeGrids;
+  final List<AdvancedGridStrategy> activeAdvancedGrids;
   final double lastPrice;
 
   const KlineChart({
     super.key,
     required this.bars,
     required this.activeGrids,
+    this.activeAdvancedGrids = const [],
     required this.lastPrice,
   });
 
@@ -31,6 +33,7 @@ class KlineChart extends StatelessWidget {
         painter: _KlinePainter(
           bars: bars,
           activeGrids: activeGrids,
+          activeAdvancedGrids: activeAdvancedGrids,
           lastPrice: lastPrice,
         ),
       ),
@@ -41,11 +44,13 @@ class KlineChart extends StatelessWidget {
 class _KlinePainter extends CustomPainter {
   final List<KlineBar> bars;
   final List<GridStrategy> activeGrids;
+  final List<AdvancedGridStrategy> activeAdvancedGrids;
   final double lastPrice;
 
   _KlinePainter({
     required this.bars,
     required this.activeGrids,
+    required this.activeAdvancedGrids,
     required this.lastPrice,
   });
 
@@ -99,6 +104,26 @@ class _KlinePainter extends CustomPainter {
               : const Color(0xFF4FC3F7).withOpacity(0.35)
           ..strokeWidth = lv.hasPosition ? 1.3 : 0.8;
         _drawDashedLine(canvas, Offset(0, y), Offset(size.width, y), paint);
+      }
+    }
+
+    // Active advanced dynamic grid overlay lines (next open & pending target closes)
+    for (final g in activeAdvancedGrids.where((g) => g.active)) {
+      final openY = yOf(g.nextOpenPrice);
+      if (openY >= 0 && openY <= size.height) {
+        final openPaint = Paint()
+          ..color = const Color(0xFF4FC3F7).withOpacity(0.75)
+          ..strokeWidth = 1.1;
+        _drawDashedLine(canvas, Offset(0, openY), Offset(size.width, openY), openPaint);
+      }
+      for (final e in g.entries) {
+        final closeY = yOf(e.targetClosePrice);
+        if (closeY >= 0 && closeY <= size.height) {
+          final closePaint = Paint()
+            ..color = const Color(0xFFFFB74D).withOpacity(0.9)
+            ..strokeWidth = 1.2;
+          _drawDashedLine(canvas, Offset(0, closeY), Offset(size.width, closeY), closePaint);
+        }
       }
     }
 

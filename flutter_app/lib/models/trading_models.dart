@@ -305,6 +305,116 @@ class GridStrategy {
       );
 }
 
+class AdvancedGridEntry {
+  final int id;
+  final double entryPrice;
+  final double targetClosePrice;
+  final int volume;
+
+  const AdvancedGridEntry({
+    required this.id,
+    required this.entryPrice,
+    required this.targetClosePrice,
+    required this.volume,
+  });
+}
+
+/// Advanced dynamic chain grid modeled after LongP2705_pure.py:
+/// supports auto-gear table (76->58 / 67->85), step widening (+1..+5 ticks),
+/// hot plan_lots adjustment (-10/-1/+1/+10), and price floor/ceil guardrails.
+class AdvancedGridStrategy {
+  final String id;
+  final String symbol;
+  final String name;
+  final String direction; // Long | Short
+  final int planLots;
+  final int lotsPerOrder;
+  final int gridStepPoints;
+  final int sellGap; // 多单参数 (fixed when gearEnable == false)
+  final int buyGap; // 空单参数 (fixed when gearEnable == false)
+  final bool gearEnable;
+  final bool stepWidenEnable;
+  final double? pxFloor;
+  final double? pxCeil;
+  final bool active;
+
+  // Live runtime state
+  final double nextOpenPrice;
+  final int activeSellGap;
+  final int activeBuyGap;
+  final int effectiveStepTicks;
+  final List<AdvancedGridEntry> entries;
+  final int pairCount;
+  final double realizedPoints;
+  final String lastEvent;
+
+  const AdvancedGridStrategy({
+    required this.id,
+    required this.symbol,
+    required this.name,
+    required this.direction,
+    required this.planLots,
+    required this.lotsPerOrder,
+    required this.gridStepPoints,
+    required this.sellGap,
+    required this.buyGap,
+    required this.gearEnable,
+    required this.stepWidenEnable,
+    required this.pxFloor,
+    required this.pxCeil,
+    required this.active,
+    required this.nextOpenPrice,
+    required this.activeSellGap,
+    required this.activeBuyGap,
+    required this.effectiveStepTicks,
+    required this.entries,
+    required this.pairCount,
+    required this.realizedPoints,
+    required this.lastEvent,
+  });
+
+  int get heldLots => entries.fold(0, (s, e) => s + e.volume);
+
+  String get gearLabel => '$activeSellGap/$activeBuyGap';
+
+  AdvancedGridStrategy copyWith({
+    int? planLots,
+    bool? active,
+    double? nextOpenPrice,
+    int? activeSellGap,
+    int? activeBuyGap,
+    int? effectiveStepTicks,
+    List<AdvancedGridEntry>? entries,
+    int? pairCount,
+    double? realizedPoints,
+    String? lastEvent,
+  }) =>
+      AdvancedGridStrategy(
+        id: id,
+        symbol: symbol,
+        name: name,
+        direction: direction,
+        planLots: planLots ?? this.planLots,
+        lotsPerOrder: lotsPerOrder,
+        gridStepPoints: gridStepPoints,
+        sellGap: sellGap,
+        buyGap: buyGap,
+        gearEnable: gearEnable,
+        stepWidenEnable: stepWidenEnable,
+        pxFloor: pxFloor,
+        pxCeil: pxCeil,
+        active: active ?? this.active,
+        nextOpenPrice: nextOpenPrice ?? this.nextOpenPrice,
+        activeSellGap: activeSellGap ?? this.activeSellGap,
+        activeBuyGap: activeBuyGap ?? this.activeBuyGap,
+        effectiveStepTicks: effectiveStepTicks ?? this.effectiveStepTicks,
+        entries: entries ?? this.entries,
+        pairCount: pairCount ?? this.pairCount,
+        realizedPoints: realizedPoints ?? this.realizedPoints,
+        lastEvent: lastEvent ?? this.lastEvent,
+      );
+}
+
 class EngineSnapshot {
   final List<Instrument> instruments;
   final List<QuoteTick> quotes;

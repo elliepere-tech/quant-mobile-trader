@@ -194,11 +194,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               ),
               NavigationDestination(
                 icon: Badge(
-                  isLabelVisible: _ctrl.snapshot.grids.any((g) => g.active),
-                  label: Text('${_ctrl.snapshot.grids.where((g) => g.active).length}'),
+                  isLabelVisible: _ctrl.activeStrategyCount > 0,
+                  label: Text('${_ctrl.activeStrategyCount}'),
                   child: const Icon(Icons.grid_on),
                 ),
-                label: '网格策略',
+                label: '策略区',
               ),
             ],
           ),
@@ -214,6 +214,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
         KlineChart(
           bars: _ctrl.currentKlines,
           activeGrids: _ctrl.currentSymbolGrids,
+          activeAdvancedGrids: _ctrl.currentSymbolAdvancedGrids,
           lastPrice: quote.lastPrice,
         ),
         const SizedBox(height: 8),
