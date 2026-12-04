@@ -1284,37 +1284,42 @@ class TradingController extends ChangeNotifier {
           }
           if (shallowIdx != null) {
             final cand = remaining[shallowIdx];
-            // 单笔 1% 亏损保护：套牢 >= 开仓价 1% 时门槛 ×3（最缓档）
-            final guardTh = max(1.0, (cand.entryPrice.abs() * 0.01).roundToDouble());
-            final mult = shallowDist >= guardTh ? 3.0 : 1.0;
-            rollNeedPts = shallowDist * cand.volume * mult;
-            if (rollAccPts >= rollNeedPts && rollNeedPts > 0) {
+            // 盈利池门槛 = 本笔套牢点数 × 手数 × 盈利池比例(0~100%)；0% 时不用盈利直接搬
+            final pctFactor = g.rollPoolPct.clamp(0, 100) / 100.0;
+            rollNeedPts = shallowDist * cand.volume * pctFactor;
+            if (rollAccPts >= rollNeedPts) {
               final closeGap = isLong ? sGap : bGap;
               final newTarget = _roundToTick(
                 isLong ? lastP + closeGap * tick : lastP - closeGap * tick,
                 tick,
               );
-              remaining[shallowIdx] = AdvancedGridEntry(
-                id: cand.id,
-                entryPrice: cand.entryPrice,
-                targetClosePrice: newTarget,
-                volume: cand.volume,
-              );
-              rollAccPts = 0.0;
-              rollCount += 1;
-              lastEvent = '[滚动移单] 满仓搬最浅套单 → 贴价排队 ${newTarget.toStringAsFixed(1)} (池清0)';
+              final priceImproves = isLong
+                  ? newTarget < cand.targetClosePrice
+                  : newTarget > cand.targetClosePrice;
+              if (priceImproves) {
+                remaining[shallowIdx] = AdvancedGridEntry(
+                  id: cand.id,
+                  entryPrice: cand.entryPrice,
+                  targetClosePrice: newTarget,
+                  volume: cand.volume,
+                );
+                if (rollNeedPts > 0) rollAccPts = 0.0;
+                rollCount += 1;
+                lastEvent = '[滚动移单] 满仓搬最浅套单 ${cand.targetClosePrice.toStringAsFixed(1)}→${newTarget.toStringAsFixed(1)} (门槛${g.rollPoolPct}%)';
+              }
             }
           } else {
             rollNeedPts = 0.0;
           }
         } else if (rollSide == 'low') {
           final giveUp = (lastP - nextOpenPx).abs();
-          rollNeedPts = giveUp * g.lotsPerOrder;
+          final pctFactor = g.rollPoolPct.clamp(0, 100) / 100.0;
+          rollNeedPts = giveUp * g.lotsPerOrder * pctFactor;
           if (rollAccPts >= rollNeedPts && giveUp >= tick) {
             nextOpenPx = _roundToTick(lastP, tick);
-            rollAccPts = 0.0;
+            if (rollNeedPts > 0) rollAccPts = 0.0;
             rollCount += 1;
-            lastEvent = '[滚动移单] 低仓拉远单至盘口 ${nextOpenPx.toStringAsFixed(1)} (池清0)';
+            lastEvent = '[滚动移单] 低仓拉远单至盘口 ${nextOpenPx.toStringAsFixed(1)} (门槛${g.rollPoolPct}%)';
           }
         }
       } else {
@@ -1333,10 +1338,14 @@ class TradingController extends ChangeNotifier {
             cooldownElapsedSec >= 60.0) {
           final vacuumDist = 8.0 * tick;
           if (occ <= 0.10 && (nextOpenPx - lastP).abs() > vacuumDist) {
-            nextOpenPx = _roundToTick(lastP, tick);
-            lastRearrangeMs = nowMs;
-            rearrangeCount += 1;
-            lastEvent = '[无成交重排] 低仓真空>8t，拉开仓单贴价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
+            final targetOpen = _roundToTick(lastP, tick);
+            final openImproves = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
+            if (openImproves) {
+              nextOpenPx = targetOpen;
+              lastRearrangeMs = nowMs;
+              rearrangeCount += 1;
+              lastEvent = '[无成交重排] 低仓真空>8t，拉开仓单贴价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
+            }
           } else if (occ >= 0.90 && remaining.isNotEmpty) {
             int? shallowIdx;
             double shallowDist = double.infinity;
@@ -1354,15 +1363,22 @@ class TradingController extends ChangeNotifier {
             }
             if (!hasNearClose && shallowIdx != null) {
               final cand = remaining[shallowIdx];
-              remaining[shallowIdx] = AdvancedGridEntry(
-                id: cand.id,
-                entryPrice: cand.entryPrice,
-                targetClosePrice: _roundToTick(lastP, tick),
-                volume: cand.volume,
-              );
-              lastRearrangeMs = nowMs;
-              rearrangeCount += 1;
-              lastEvent = '[无成交重排] 满套真空>8t，搬最浅套单贴盘口 ${lastP.toStringAsFixed(1)} (冷却60s)';
+              final newClose = _roundToTick(lastP, tick);
+              // 做多卖平重排要求新价严格低于原挂价；做空买平要求新价严格高于原挂价
+              final closeImproves = isLong
+                  ? newClose < cand.targetClosePrice
+                  : newClose > cand.targetClosePrice;
+              if (closeImproves) {
+                remaining[shallowIdx] = AdvancedGridEntry(
+                  id: cand.id,
+                  entryPrice: cand.entryPrice,
+                  targetClosePrice: newClose,
+                  volume: cand.volume,
+                );
+                lastRearrangeMs = nowMs;
+                rearrangeCount += 1;
+                lastEvent = '[无成交重排] 满套真空>8t，搬最浅套单 ${cand.targetClosePrice.toStringAsFixed(1)}→${newClose.toStringAsFixed(1)} (冷却60s)';
+              }
             }
           }
         }

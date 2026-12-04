@@ -335,6 +335,7 @@ class AdvancedGridStrategy {
   final bool gearEnable;
   final bool stepWidenEnable;
   final bool rollEnable; // 满套/低仓滚动移单（盈利池达标搬最浅套单）
+  final int rollPoolPct; // 盈利池门槛比例 0~100%（0%=不用盈利直接搬，50%=攒够一半就搬）
   final bool rearrangeEnable; // 无成交重排（60秒无成交+上下8tick真空）
   final int noFillRearrangeSec; // 无成交重排超时秒数（默认60s）
   final double? pxFloor;
@@ -371,6 +372,7 @@ class AdvancedGridStrategy {
     required this.gearEnable,
     required this.stepWidenEnable,
     this.rollEnable = true,
+    this.rollPoolPct = 100,
     this.rearrangeEnable = true,
     this.noFillRearrangeSec = 60,
     required this.pxFloor,
@@ -409,6 +411,7 @@ class AdvancedGridStrategy {
     bool? gearEnable,
     bool? stepWidenEnable,
     bool? rollEnable,
+    int? rollPoolPct,
     bool? rearrangeEnable,
     int? noFillRearrangeSec,
     double? pxFloor,
@@ -445,6 +448,7 @@ class AdvancedGridStrategy {
         gearEnable: gearEnable ?? this.gearEnable,
         stepWidenEnable: stepWidenEnable ?? this.stepWidenEnable,
         rollEnable: rollEnable ?? this.rollEnable,
+        rollPoolPct: rollPoolPct ?? this.rollPoolPct,
         rearrangeEnable: rearrangeEnable ?? this.rearrangeEnable,
         noFillRearrangeSec: noFillRearrangeSec ?? this.noFillRearrangeSec,
         pxFloor: clearFloor ? null : (pxFloor ?? this.pxFloor),
