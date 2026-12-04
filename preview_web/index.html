@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>QuantMobile 本地手机预览 · 策略区参数调试</title>
+<title>QuantMobile 本地手机预览 · 实时行情 & 策略区</title>
 <style>
   :root {
     --bg: #0b0e17;
@@ -41,24 +41,28 @@
     flex-direction: column;
     box-shadow: 0 20px 60px rgba(0,0,0,0.65);
     flex-shrink: 0;
+    position: relative;
   }
   .appbar {
     background: var(--card);
-    padding: 12px 14px;
+    padding: 10px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--line);
+    gap: 6px;
   }
-  .appbar h1 { font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .appbar h1 { font-size: 14px; display: flex; align-items: center; gap: 6px; }
   .pill { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #1f2b3d; color: var(--acc); }
+  .pill.live { background: #123823; color: #4ade80; }
   .icon-btn {
     background: var(--card2); border: 1px solid var(--line); color: var(--fg);
-    border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer;
+    border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
   }
+  .icon-btn.live { border-color: #2e7d32; color: #4ade80; }
   .acct-bar {
     background: var(--card);
-    padding: 8px 12px;
+    padding: 7px 12px;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 4px;
@@ -100,6 +104,20 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 8px;
     padding: 10px; margin-bottom: 8px;
   }
+  .strategy-item {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px; margin-bottom: 8px; cursor: pointer; transition: border-color .15s;
+  }
+  .strategy-item:hover { border-color: var(--pri); }
+  .strategy-item.on { border-color: rgba(79,195,247,.55); }
+  .tag {
+    display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 4px; font-weight: 700;
+  }
+  .tag-long { background: #7f1d1d; color: #fecaca; }
+  .tag-short { background: #064e3b; color: #a7f3d0; }
+  .tag-basic { background: #1e3a8a; color: #bfdbfe; }
+  .tag-run { background: #14532d; color: #86efac; }
+  .tag-stop { background: #27272a; color: #a1a1aa; }
   canvas#kline { width: 100%; height: 185px; display: block; }
   .split { display: grid; grid-template-columns: 11fr 13fr; gap: 8px; }
   .ob-row {
@@ -115,7 +133,7 @@
   }
   .seg button.active { background: var(--pri); color: #fff; font-weight: 600; }
   .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
-  .row input[type=number], .row input[type=text] {
+  .row input, .row select {
     width: 100%; background: var(--card2); border: 1px solid var(--line);
     color: var(--fg); border-radius: 5px; padding: 6px 8px; font-size: 12px;
   }
@@ -128,6 +146,7 @@
   .btn-c1 { background: #5d4037; }
   .btn-c2 { background: #37474f; }
   .btn-pri { background: var(--pri); }
+  .btn-ok { background: #15803d; }
   .btn-warn { background: #423a27; color: var(--warn); border: 1px solid #6b5d38; }
   .slider-row { margin-bottom: 8px; }
   .slider-row .top { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
@@ -140,12 +159,21 @@
   .small { font-size: 10px; color: var(--dim); }
   .hot-btns { display: flex; gap: 5px; margin-top: 6px; }
   .hot-btns button {
-    flex: 1; border: 0; border-radius: 4px; padding: 4px; font-size: 11px;
+    flex: 1; border: 0; border-radius: 4px; padding: 5px; font-size: 11px;
     font-weight: 700; color: #fff; cursor: pointer;
   }
   .test-box {
     background: #10192b; border: 1px solid #264170; border-radius: 6px;
     padding: 8px; margin-top: 8px; font-size: 11px; line-height: 1.5;
+  }
+  .modal-bg {
+    position: absolute; inset: 0; background: rgba(0,0,0,.72);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%; background: var(--card); border: 1px solid #334155;
+    border-radius: 12px; padding: 14px;
   }
   .side-help {
     max-width: 320px; background: var(--card); border: 1px solid var(--line);
@@ -160,8 +188,11 @@
 
 <div class="phone">
   <div class="appbar">
-    <h1>QuantMobile 模拟盘 <span class="pill">本地预览</span></h1>
-    <button class="icon-btn" id="pauseBtn" onclick="toggleFeed()">⏸ 暂停</button>
+    <h1>QuantMobile <span class="pill" id="modePill">本地模拟</span></h1>
+    <div style="display:flex;gap:5px">
+      <button class="icon-btn" id="tqBtn" onclick="openTqModal()">☁️ 连天勤</button>
+      <button class="icon-btn" id="pauseBtn" onclick="toggleFeed()">⏸</button>
+    </div>
   </div>
 
   <div class="acct-bar">
@@ -174,72 +205,156 @@
   <div class="sym-strip" id="symStrip"></div>
 
   <div class="quote-hdr">
-    <span class="name" id="qName">棕榈油2705 (p2705)</span>
-    <span><span class="px" id="qLast">8420.0</span> <span id="qPct" style="font-size:12px">+0.00%</span></span>
+    <span class="name" id="qName">棕榈油2705 (DCE.p2705)</span>
+    <span><span class="px" id="qLast">--</span> <span id="qPct" style="font-size:12px">+0.00%</span></span>
   </div>
 
   <div class="content" id="content"></div>
 
   <div class="tabbar">
-    <button class="tab-btn active" id="tab0" onclick="setTab(0)">📈<span>行情下单</span></button>
+    <button class="tab-btn" id="tab0" onclick="setTab(0)">📈<span>行情下单</span></button>
     <button class="tab-btn" id="tab1" onclick="setTab(1)">💼<span>持仓委托</span><span class="badge" id="posBadge" style="display:none">0</span></button>
-    <button class="tab-btn" id="tab2" onclick="setTab(2)">⚙️<span>策略区</span><span class="badge" id="strBadge" style="display:none">0</span></button>
+    <button class="tab-btn active" id="tab2" onclick="setTab(2)">⚙️<span>策略区</span><span class="badge" id="strBadge" style="display:none">0</span></button>
+  </div>
+
+  <!-- 天勤实时行情登录弹窗（仅发往本机 127.0.0.1:8765） -->
+  <div class="modal-bg" id="tqModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <b style="font-size:14px">连接天勤实时行情 (TqSdk)</b>
+        <button class="icon-btn" onclick="closeTqModal()">✕</button>
+      </div>
+      <div class="small" style="margin-bottom:10px">
+        账号密码仅发往你本机运行的 <code>ws://127.0.0.1:8765</code> 网关，不经过任何第三方。
+      </div>
+      <div class="row"><input type="text" id="tqUser" placeholder="天勤（快期）账号"></div>
+      <div class="row"><input type="password" id="tqPass" placeholder="天勤（快期）密码"></div>
+      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,KQ.m@DCE.p,KQ.m@SHFE.rb,KQ.m@SHFE.ag,KQ.m@CFFEX.IF" placeholder="订阅合约(逗号分隔)"></div>
+      <div id="tqMsg" class="small" style="color:var(--warn);margin-bottom:8px;min-height:14px"></div>
+      <div class="row">
+        <button class="btn btn-c2" onclick="disconnectTq()">断开切回模拟</button>
+        <button class="btn btn-pri" onclick="connectTq()">连接天勤实时行情</button>
+      </div>
+    </div>
   </div>
 </div>
 
 <div class="side-help">
-  <h2>本地调试说明（与 Flutter APK 同步）</h2>
+  <h2>使用说明</h2>
   <ul>
-    <li><b>策略区</b>支持多策略模板切换，内置你的 <code>LongP2705_pure.py</code> <b>动态网格（自动档 + 步长放大 + 计划热调）</b> 与基础区间网格。</li>
-    <li>拖动<b>参数滑块</b>可直观调参，点<b>「一键 500 Tick 快速测试」</b>立刻看该组参数的成交轮次、最高持仓、档位变化与模拟盈利点数。</li>
-    <li>启动策略后切回<b>「行情下单」</b>，可在 K 线图上直接看到动态网格的<b>下笔开仓线（蓝色）</b>和<b>待平止盈线（橙色）</b>。</li>
-    <li>调试满意后告诉我，我同步推送到 GitHub 自动打包成最新 Android APK。</li>
+    <li><b>接入真实实时行情</b>：点击手机右上角 <b>「☁️ 连天勤」</b>，输入你自己的天勤账号密码，立刻切换到交易所真实五档行情和 1 分钟 K 线。</li>
+    <li><b>策略列表 + 单击改参</b>：在 <b>「策略区」</b> 可以管理多个自定义策略，<b>单击任意策略卡片</b>即可展开并直观修改该策略的全部参数（支持滑块、热调计划手数、500 Tick 快速测试）。</li>
+    <li><b>已修正点数换算</b>：<code>grid_step_points</code> 按<b>点数</b>对齐合约最小跳动（如棕榈油 <code>tick=2</code>，设 <code>2点</code> 即 1 tick）。</li>
   </ul>
 </div>
 
 <script>
-const INSTRUMENTS = [
-  { symbol: 'p2705', name: '棕榈油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8420 },
-  { symbol: 'rb2605', name: '螺纹钢2605', tick: 1, mult: 10, margin: 0.10, fee: 4.5, base: 3420 },
-  { symbol: 'ag2606', name: '沪银2606', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 7850 },
-  { symbol: 'IF2606', name: '沪深300股指', tick: 0.2, mult: 300, margin: 0.12, fee: 28.0, base: 3960 },
+let INSTRUMENTS = [
+  { symbol: 'DCE.p2705', name: '棕榈油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8420 },
+  { symbol: 'KQ.m@DCE.p', name: '棕榈油主力', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8650 },
+  { symbol: 'KQ.m@SHFE.rb', name: '螺纹钢主力', tick: 1, mult: 10, margin: 0.10, fee: 4.5, base: 3420 },
+  { symbol: 'KQ.m@SHFE.ag', name: '沪银主力', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 7850 },
+  { symbol: 'KQ.m@CFFEX.IF', name: '沪深300主力', tick: 0.2, mult: 300, margin: 0.12, fee: 28.0, base: 3960 },
 ];
 
 const state = {
-  tab: 2, // 默认先打开「策略区」方便调试参数
+  tab: 2,
   running: true,
-  symbol: 'p2705',
+  symbol: 'DCE.p2705',
   priceMode: 'Counterparty',
   limitPrice: '',
   orderVol: 1,
   balance: 500000,
+  equity: 500000,
+  available: 500000,
+  unrealizedPnl: 0,
   realizedPnl: 0,
   quotes: {},
   klines: {},
-  positions: {}, // key: sym|Long/Short
+  positions: {},
   orders: [],
-  strategies: [], // { type: 'adv'|'basic', ... }
-  // 策略区表单状态
-  tpl: 'adv',
-  advDir: 'Long',
-  advPlan: 10,
-  advLot: 1,
-  advStep: 2,
-  advGear: true,
-  advSellGap: 7,
-  advBuyGap: 5,
-  advWiden: true,
-  advFloor: '',
-  advCeil: '',
-  lastBacktest: null,
-  basicMode: 'Neutral',
-  basicCount: 8,
-  basicLot: 1,
   tickSeq: 0,
+  // 天勤实时 WebSocket
+  tqWs: null,
+  tqLive: false,
+  tqStatus: '',
+  // 策略区：策略列表 & 当前选中的编辑策略 ID（null = 列表页，非空 = 单击后的参数编辑页）
+  editingId: null,
+  lastBacktest: null,
+  strategies: [
+    {
+      id: 'STR001',
+      type: 'adv',
+      name: 'LongP2705 做多动态网格',
+      symbol: 'DCE.p2705',
+      dir: 'Long',
+      plan: 10,
+      lot: 1,
+      stepPoints: 2,   // 单位：点（自动按合约 tick 对齐，不再多乘 tick）
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '7/6',
+      effStepPts: 2,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: '待启动 · 单击卡片调整参数',
+    },
+    {
+      id: 'STR002',
+      type: 'adv',
+      name: 'ShortP 做空动态网格',
+      symbol: 'KQ.m@DCE.p',
+      dir: 'Short',
+      plan: 10,
+      lot: 1,
+      stepPoints: 2,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '6/7',
+      effStepPts: 2,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: '待启动 · 单击卡片调整参数',
+    },
+    {
+      id: 'STR003',
+      type: 'basic',
+      name: '螺纹钢 中性区间网格',
+      symbol: 'KQ.m@SHFE.rb',
+      mode: 'Neutral',
+      lower: 3360,
+      upper: 3480,
+      gridCount: 8,
+      lot: 1,
+      active: false,
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: '待启动 · 单击卡片调整参数',
+    },
+  ],
 };
 
 function roundTick(px, tick) {
+  if (!tick || tick <= 0) return Math.round(px * 100) / 100;
   return Math.round(Math.round(px / tick) * tick * 1e6) / 1e6;
+}
+
+function getInst(sym) {
+  return INSTRUMENTS.find(i => i.symbol === sym) || INSTRUMENTS[0];
 }
 
 function initMarket() {
@@ -287,23 +402,138 @@ function resolveGear(dir, plan, held, gearOn, sGap, bGap) {
   }
 }
 
-function resolveStep(baseStep, plan, held, widenOn) {
-  if (!widenOn || plan <= 0) return baseStep;
+function resolveStepPts(basePts, tick, plan, held, widenOn) {
+  const basePx = Math.max(tick, roundTick(basePts, tick));
+  if (!widenOn || plan <= 0) return basePx;
   const r = held / plan;
-  let extra = 0;
-  if (r >= 0.90) extra = 5;
-  else if (r >= 0.80) extra = 4;
-  else if (r >= 0.70) extra = 3;
-  else if (r >= 0.60) extra = 2;
-  else if (r >= 0.50) extra = 1;
-  return baseStep + extra;
+  let extraTicks = 0;
+  if (r >= 0.90) extraTicks = 5;
+  else if (r >= 0.80) extraTicks = 4;
+  else if (r >= 0.70) extraTicks = 3;
+  else if (r >= 0.60) extraTicks = 2;
+  else if (r >= 0.50) extraTicks = 1;
+  return roundTick(basePx + extraTicks * tick, tick);
+}
+
+// --- 天勤 WebSocket 实时行情连接 ---
+function openTqModal() {
+  document.getElementById('tqMsg').textContent = state.tqStatus || '';
+  document.getElementById('tqModal').classList.add('open');
+}
+function closeTqModal() {
+  document.getElementById('tqModal').classList.remove('open');
+}
+function connectTq() {
+  const u = document.getElementById('tqUser').value.trim();
+  const p = document.getElementById('tqPass').value.trim();
+  const syms = document.getElementById('tqSyms').value.split(',').map(s => s.trim()).filter(Boolean);
+  if (!u || !p) {
+    document.getElementById('tqMsg').textContent = '请输入天勤账号和密码';
+    return;
+  }
+  disconnectTq(true);
+  document.getElementById('tqMsg').textContent = '正在连接本机天勤网关 ws://127.0.0.1:8765 ...';
+  try {
+    const ws = new WebSocket('ws://127.0.0.1:8765');
+    state.tqWs = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ action: 'login', username: u, password: p, symbols: syms }));
+      document.getElementById('tqMsg').textContent = '已发送登录请求，等待天勤实时行情...';
+    };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'error') {
+        state.tqStatus = msg.error;
+        document.getElementById('tqMsg').textContent = msg.error;
+      } else if (msg.type === 'status') {
+        state.tqStatus = msg.message;
+        document.getElementById('tqMsg').textContent = msg.message;
+      } else if (msg.type === 'snapshot' && msg.data) {
+        applyTqSnapshot(msg.data);
+        if (!state.tqLive) {
+          state.tqLive = true;
+          state.tqStatus = '已连接天勤实时行情';
+          closeTqModal();
+        }
+        render();
+      }
+    };
+    ws.onerror = () => {
+      state.tqStatus = '无法连接本机网关 ws://127.0.0.1:8765';
+      document.getElementById('tqMsg').textContent = state.tqStatus;
+    };
+    ws.onclose = () => {
+      if (state.tqLive) {
+        state.tqLive = false;
+        state.tqStatus = '天勤连接已断开';
+        render();
+      }
+    };
+  } catch (e) {
+    document.getElementById('tqMsg').textContent = '连接异常: ' + e;
+  }
+}
+
+function disconnectTq(silent = false) {
+  if (state.tqWs) { try { state.tqWs.close(); } catch (_) {} state.tqWs = null; }
+  state.tqLive = false;
+  if (!silent) { closeTqModal(); render(); }
+}
+
+function applyTqSnapshot(d) {
+  if (d.instruments && d.instruments.length) {
+    INSTRUMENTS = d.instruments.map(i => ({
+      symbol: i.symbol, name: i.name || i.symbol, tick: i.tick_size || 1,
+      mult: i.multiplier || 10, margin: i.margin_rate || 0.12, fee: i.commission_per_lot || 5, base: 0,
+    }));
+    if (!INSTRUMENTS.some(i => i.symbol === state.symbol)) state.symbol = INSTRUMENTS[0].symbol;
+  }
+  for (const q of (d.quotes || [])) {
+    state.quotes[q.symbol] = {
+      last: q.last_price,
+      chg: q.change,
+      pct: q.change_pct,
+      asks: (q.asks || []).map(x => ({ p: x.price, v: x.volume })),
+      bids: (q.bids || []).map(x => ({ p: x.price, v: x.volume })),
+    };
+    const inst = getInst(q.symbol);
+    if (inst && q.last_price > 0) evalStrategies(inst, q.last_price);
+  }
+  if (d.klines) {
+    for (const [sym, arr] of Object.entries(d.klines)) {
+      state.klines[sym] = arr.map(b => ({ o: b.open, h: b.high, l: b.low, c: b.close }));
+    }
+  }
+  if (d.account) {
+    state.equity = d.account.equity;
+    state.available = d.account.available;
+    state.unrealizedPnl = d.account.unrealized_pnl;
+    state.realizedPnl = d.account.realized_pnl;
+  }
+  if (d.positions) {
+    state.positions = {};
+    for (const p of d.positions) {
+      state.positions[p.symbol + '|' + p.direction] = { sym: p.symbol, dir: p.direction, vol: p.volume, avg: p.avg_price };
+    }
+  }
+  if (d.orders) {
+    state.orders = d.orders.map(o => ({ sym: o.symbol, side: o.side, offset: o.offset, vol: o.volume, px: o.price, source: o.source, ts: o.status }));
+  }
 }
 
 function placeOrder(sym, side, offset, vol, priceMode = 'Counterparty', limitPx = null, source = 'manual') {
-  const inst = INSTRUMENTS.find(i => i.symbol === sym);
+  if (state.tqLive && state.tqWs && state.tqWs.readyState === 1) {
+    state.tqWs.send(JSON.stringify({
+      action: 'place_order', symbol: sym, side, offset, volume: vol,
+      price_mode: priceMode, limit_price: limitPx ? Number(limitPx) : null,
+    }));
+    return;
+  }
+  const inst = getInst(sym);
   const q = state.quotes[sym];
+  if (!q) return;
   const px = priceMode === 'Limit' && limitPx ? roundTick(Number(limitPx), inst.tick)
-    : (side === 'Buy' ? q.asks[0].p : q.bids[0].p);
+    : (side === 'Buy' ? (q.asks[0]?.p || q.last) : (q.bids[0]?.p || q.last));
 
   if (offset === 'Close') {
     const dir = side === 'Sell' ? 'Long' : 'Short';
@@ -319,9 +549,8 @@ function placeOrder(sym, side, offset, vol, priceMode = 'Counterparty', limitPx 
     const dir = side === 'Buy' ? 'Long' : 'Short';
     const key = sym + '|' + dir;
     state.balance -= inst.fee * vol;
-    if (!state.positions[key]) {
-      state.positions[key] = { sym, dir, vol, avg: px };
-    } else {
+    if (!state.positions[key]) state.positions[key] = { sym, dir, vol, avg: px };
+    else {
       const p = state.positions[key];
       p.avg = (p.avg * p.vol + px * vol) / (p.vol + vol);
       p.vol += vol;
@@ -332,6 +561,7 @@ function placeOrder(sym, side, offset, vol, priceMode = 'Counterparty', limitPx 
 }
 
 function stepMarket() {
+  if (state.tqLive) return;
   state.tickSeq++;
   for (const inst of INSTRUMENTS) {
     const prev = state.quotes[inst.symbol];
@@ -354,126 +584,98 @@ function stepMarket() {
 
 function evalStrategies(inst, lastP) {
   for (const s of state.strategies) {
-    if (!s.active || s.symbol !== inst.symbol) continue;
-    if (s.type === 'adv') {
-      const isLong = s.dir === 'Long';
-      // 1. 平仓止盈
-      const remain = [];
-      for (const e of s.entries) {
-        const hit = isLong ? lastP >= e.targetClose : lastP <= e.targetClose;
-        if (hit) {
-          const pts = (isLong ? (lastP - e.entryPx) : (e.entryPx - lastP)) * e.vol;
-          s.pairCount++; s.realizedPts += pts;
-          placeOrder(s.symbol, isLong ? 'Sell' : 'Buy', 'Close', e.vol, 'Counterparty', null, 'adv_grid');
-          const heldNow = remain.reduce((a, b) => a + b.vol, 0);
-          const [sg, bg] = resolveGear(s.dir, s.plan, heldNow, s.gearOn, s.sellGap, s.buyGap);
-          const refill = isLong ? bg : sg;
-          s.nextOpen = roundTick(isLong ? lastP - refill * inst.tick : lastP + refill * inst.tick, inst.tick);
-          s.lastEvent = `平仓套利 @ ${lastP} (+${pts.toFixed(1)}点) · 回补 ${s.nextOpen}`;
-        } else remain.push(e);
-      }
-      s.entries = remain;
-      const held = s.entries.reduce((a, b) => a + b.vol, 0);
-      const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
-      const effStep = resolveStep(s.baseStep, s.plan, held, s.widenOn);
-      s.activeGear = `${sg}/${bg}`;
-      s.effStep = effStep;
-      const inBand = (!s.floor || lastP >= s.floor) && (!s.ceil || lastP <= s.ceil);
-      if (inBand && held + s.lot <= s.plan) {
-        const hitOpen = isLong ? lastP <= s.nextOpen : lastP >= s.nextOpen;
-        if (hitOpen) {
-          const closeGap = isLong ? sg : bg;
-          const targetClose = roundTick(isLong ? lastP + closeGap * inst.tick : lastP - closeGap * inst.tick, inst.tick);
-          s.entries.push({ entryPx: lastP, targetClose, vol: s.lot });
-          placeOrder(s.symbol, isLong ? 'Buy' : 'Sell', 'Open', s.lot, 'Counterparty', null, 'adv_grid');
-          const newHeld = held + s.lot;
-          const nextStep = resolveStep(s.baseStep, s.plan, newHeld, s.widenOn);
-          s.nextOpen = roundTick(isLong ? lastP - nextStep * inst.tick : lastP + nextStep * inst.tick, inst.tick);
-          s.lastEvent = `${isLong ? '买开' : '卖开'} ${s.lot}手 @ ${lastP} → 挂平 ${targetClose}`;
-        }
-      }
+    if (!s.active || s.symbol !== inst.symbol || s.type !== 'adv') continue;
+    const isLong = s.dir === 'Long';
+    if (!s.nextOpen) {
+      const sp = resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn);
+      s.nextOpen = roundTick(isLong ? lastP - sp : lastP + sp, inst.tick);
     }
-  }
-}
-
-// 一键 500 Tick 快速回测当前调好的参数
-function runQuickBacktest() {
-  const inst = INSTRUMENTS.find(i => i.symbol === state.symbol);
-  let p = state.quotes[state.symbol].last;
-  const isLong = state.advDir === 'Long';
-  let entries = [];
-  let nextOpen = roundTick(isLong ? p - state.advStep * inst.tick : p + state.advStep * inst.tick, inst.tick);
-  let pairs = 0, pts = 0, maxHeld = 0;
-  const gearsSeen = new Set();
-  const floor = state.advFloor ? Number(state.advFloor) : null;
-  const ceil = state.advCeil ? Number(state.advCeil) : null;
-
-  for (let t = 0; t < 500; t++) {
-    const drift = (inst.base - p) * 0.014;
-    const shock = (Math.random() - 0.5) * inst.tick * 4.8;
-    p = roundTick(Math.max(inst.tick * 10, p + drift + shock), inst.tick);
-
     const remain = [];
-    for (const e of entries) {
-      if (isLong ? p >= e.tc : p <= e.tc) {
-        pairs++;
-        pts += (isLong ? (p - e.ep) : (e.ep - p)) * e.vol;
+    for (const e of s.entries) {
+      if (isLong ? lastP >= e.targetClose : lastP <= e.targetClose) {
+        const pts = (isLong ? (lastP - e.entryPx) : (e.entryPx - lastP)) * e.vol;
+        s.pairCount++; s.realizedPts += pts;
+        placeOrder(s.symbol, isLong ? 'Sell' : 'Buy', 'Close', e.vol, 'Counterparty', null, s.id);
         const heldNow = remain.reduce((a, b) => a + b.vol, 0);
-        const [sg, bg] = resolveGear(state.advDir, state.advPlan, heldNow, state.advGear, state.advSellGap, state.advBuyGap);
-        nextOpen = roundTick(isLong ? p - (isLong ? bg : sg) * inst.tick : p + (isLong ? bg : sg) * inst.tick, inst.tick);
+        const [sg, bg] = resolveGear(s.dir, s.plan, heldNow, s.gearOn, s.sellGap, s.buyGap);
+        const refill = isLong ? bg : sg;
+        s.nextOpen = roundTick(isLong ? lastP - refill * inst.tick : lastP + refill * inst.tick, inst.tick);
+        s.lastEvent = `平仓 @ ${lastP} (+${pts.toFixed(1)}点) · 回补 ${s.nextOpen}`;
       } else remain.push(e);
     }
-    entries = remain;
-    const held = entries.reduce((a, b) => a + b.vol, 0);
-    maxHeld = Math.max(maxHeld, held);
-    const [sg, bg] = resolveGear(state.advDir, state.advPlan, held, state.advGear, state.advSellGap, state.advBuyGap);
-    gearsSeen.add(`${sg}/${bg}`);
-    const inBand = (!floor || p >= floor) && (!ceil || p <= ceil);
-    if (inBand && held + state.advLot <= state.advPlan && (isLong ? p <= nextOpen : p >= nextOpen)) {
-      const tc = roundTick(isLong ? p + (isLong ? sg : bg) * inst.tick : p - (isLong ? sg : bg) * inst.tick, inst.tick);
-      entries.push({ ep: p, tc, vol: state.advLot });
-      const ns = resolveStep(state.advStep, state.advPlan, held + state.advLot, state.advWiden);
-      nextOpen = roundTick(isLong ? p - ns * inst.tick : p + ns * inst.tick, inst.tick);
+    s.entries = remain;
+    const held = s.entries.reduce((a, b) => a + b.vol, 0);
+    const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
+    s.activeGear = `${sg}/${bg}`;
+    s.effStepPts = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
+    const fl = s.floor ? Number(s.floor) : null;
+    const cl = s.ceil ? Number(s.ceil) : null;
+    const inBand = (!fl || lastP >= fl) && (!cl || lastP <= cl);
+    if (inBand && held + s.lot <= s.plan && (isLong ? lastP <= s.nextOpen : lastP >= s.nextOpen)) {
+      const closeGap = isLong ? sg : bg;
+      const tc = roundTick(isLong ? lastP + closeGap * inst.tick : lastP - closeGap * inst.tick, inst.tick);
+      s.entries.push({ entryPx: lastP, targetClose: tc, vol: s.lot });
+      placeOrder(s.symbol, isLong ? 'Buy' : 'Sell', 'Open', s.lot, 'Counterparty', null, s.id);
+      const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held + s.lot, s.widenOn);
+      s.nextOpen = roundTick(isLong ? lastP - ns : lastP + ns, inst.tick);
+      s.lastEvent = `${isLong ? '买开' : '卖开'} ${s.lot}手 @ ${lastP} → 挂平 ${tc}`;
     }
   }
-  const floatPts = entries.reduce((s, e) => s + (isLong ? (p - e.ep) : (e.ep - p)) * e.vol, 0);
-  state.lastBacktest = { pairs, pts, floatPts, maxHeld, remainHeld: entries.reduce((a, b) => a + b.vol, 0), gears: [...gearsSeen].join(' → ') };
+}
+
+function addNewStrategy(type) {
+  const id = 'STR' + String(state.strategies.length + 1).padStart(3, '0');
+  const inst = getInst(state.symbol);
+  const q = state.quotes[state.symbol] || { last: inst.base };
+  const obj = type === 'adv' ? {
+    id, type: 'adv', name: `${inst.name} 自定义动态网格`, symbol: state.symbol,
+    dir: 'Long', plan: 10, lot: 1, stepPoints: inst.tick, gearOn: true, sellGap: 7, buyGap: 5,
+    widenOn: true, floor: '', ceil: '', active: false, activeGear: '7/6', effStepPts: inst.tick,
+    nextOpen: 0, entries: [], pairCount: 0, realizedPts: 0, lastEvent: '新建 · 请调整参数',
+  } : {
+    id, type: 'basic', name: `${inst.name} 区间网格`, symbol: state.symbol,
+    mode: 'Neutral', lower: roundTick(q.last - inst.tick * 16, inst.tick),
+    upper: roundTick(q.last + inst.tick * 16, inst.tick), gridCount: 8, lot: 1,
+    active: false, pairCount: 0, realizedPts: 0, lastEvent: '新建 · 请调整参数',
+  };
+  state.strategies.unshift(obj);
+  state.editingId = id;
+  state.lastBacktest = null;
   render();
 }
 
-function startAdvStrategy() {
-  const inst = INSTRUMENTS.find(i => i.symbol === state.symbol);
-  const lastP = state.quotes[state.symbol].last;
-  const isLong = state.advDir === 'Long';
-  const [sg, bg] = resolveGear(state.advDir, state.advPlan, 0, state.advGear, state.advSellGap, state.advBuyGap);
-  const nextOpen = roundTick(isLong ? lastP - state.advStep * inst.tick : lastP + state.advStep * inst.tick, inst.tick);
-  state.strategies.unshift({
-    id: 'ADV' + (state.strategies.length + 1),
-    type: 'adv',
-    symbol: state.symbol,
-    name: `${inst.name} 动态网格`,
-    dir: state.advDir,
-    plan: state.advPlan,
-    lot: state.advLot,
-    baseStep: state.advStep,
-    effStep: state.advStep,
-    gearOn: state.advGear,
-    sellGap: state.advSellGap,
-    buyGap: state.advBuyGap,
-    activeGear: `${sg}/${bg}`,
-    widenOn: state.advWiden,
-    floor: state.advFloor ? Number(state.advFloor) : null,
-    ceil: state.advCeil ? Number(state.advCeil) : null,
-    active: true,
-    nextOpen,
-    entries: [],
-    pairCount: 0,
-    realizedPts: 0,
-    lastEvent: `已启动 · 下一开仓 ${nextOpen} · 档位 ${sg}/${bg}`,
-  });
+function openStrategy(id) {
+  state.editingId = id;
+  state.lastBacktest = null;
   render();
 }
-
+function backToList() {
+  state.editingId = null;
+  state.lastBacktest = null;
+  render();
+}
+function toggleStrategy(id) {
+  const s = state.strategies.find(x => x.id === id);
+  if (!s) return;
+  s.active = !s.active;
+  if (s.active && s.type === 'adv') {
+    const inst = getInst(s.symbol);
+    const q = state.quotes[s.symbol];
+    if (q && q.last > 0) {
+      const sp = resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn);
+      s.nextOpen = roundTick(s.dir === 'Long' ? q.last - sp : q.last + sp, inst.tick);
+      s.lastEvent = `已启动 · 下一开仓 ${s.nextOpen}`;
+    }
+  } else {
+    s.lastEvent = s.active ? '已启动' : '已暂停';
+  }
+  render();
+}
+function deleteStrategy(id) {
+  state.strategies = state.strategies.filter(x => x.id !== id);
+  if (state.editingId === id) state.editingId = null;
+  render();
+}
 function adjustPlan(id, d) {
   const s = state.strategies.find(x => x.id === id);
   if (!s) return;
@@ -481,58 +683,105 @@ function adjustPlan(id, d) {
   s.lastEvent = `计划热调 ${d > 0 ? '+' + d : d} → ${s.plan}手`;
   render();
 }
-function toggleStrategy(id) {
+
+function runQuickBacktest(id) {
   const s = state.strategies.find(x => x.id === id);
-  if (s) { s.active = !s.active; render(); }
-}
-function deleteStrategy(id) {
-  state.strategies = state.strategies.filter(x => x.id !== id);
+  if (!s || s.type !== 'adv') return;
+  const inst = getInst(s.symbol);
+  const q = state.quotes[s.symbol] || { last: inst.base || 3000 };
+  let p = q.last > 0 ? q.last : 3000;
+  const anchor = p;
+  const isLong = s.dir === 'Long';
+  let entries = [];
+  let nextOpen = roundTick(isLong ? p - resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn) : p + resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn), inst.tick);
+  let pairs = 0, pts = 0, maxHeld = 0;
+  const gearsSeen = new Set();
+  const fl = s.floor ? Number(s.floor) : null;
+  const cl = s.ceil ? Number(s.ceil) : null;
+
+  for (let t = 0; t < 500; t++) {
+    p = roundTick(Math.max(inst.tick * 10, p + (anchor - p) * 0.014 + (Math.random() - 0.5) * inst.tick * 4.8), inst.tick);
+    const remain = [];
+    for (const e of entries) {
+      if (isLong ? p >= e.tc : p <= e.tc) {
+        pairs++; pts += (isLong ? (p - e.ep) : (e.ep - p)) * e.vol;
+        const heldNow = remain.reduce((a, b) => a + b.vol, 0);
+        const [sg, bg] = resolveGear(s.dir, s.plan, heldNow, s.gearOn, s.sellGap, s.buyGap);
+        nextOpen = roundTick(isLong ? p - (isLong ? bg : sg) * inst.tick : p + (isLong ? bg : sg) * inst.tick, inst.tick);
+      } else remain.push(e);
+    }
+    entries = remain;
+    const held = entries.reduce((a, b) => a + b.vol, 0);
+    maxHeld = Math.max(maxHeld, held);
+    const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
+    gearsSeen.add(`${sg}/${bg}`);
+    const inBand = (!fl || p >= fl) && (!cl || p <= cl);
+    if (inBand && held + s.lot <= s.plan && (isLong ? p <= nextOpen : p >= nextOpen)) {
+      const tc = roundTick(isLong ? p + (isLong ? sg : bg) * inst.tick : p - (isLong ? sg : bg) * inst.tick, inst.tick);
+      entries.push({ ep: p, tc, vol: s.lot });
+      const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held + s.lot, s.widenOn);
+      nextOpen = roundTick(isLong ? p - ns : p + ns, inst.tick);
+    }
+  }
+  const floatPts = entries.reduce((acc, e) => acc + (isLong ? (p - e.ep) : (e.ep - p)) * e.vol, 0);
+  state.lastBacktest = { pairs, pts, floatPts, maxHeld, remainHeld: entries.reduce((a, b) => a + b.vol, 0), gears: [...gearsSeen].join(' → ') };
   render();
 }
+
 function toggleFeed() {
   state.running = !state.running;
-  document.getElementById('pauseBtn').textContent = state.running ? '⏸ 暂停' : '▶ 恢复';
+  document.getElementById('pauseBtn').textContent = state.running ? '⏸' : '▶';
 }
 function setTab(i) { state.tab = i; render(); }
-function selectSym(sym) { state.symbol = sym; state.lastBacktest = null; render(); }
+function selectSym(sym) { state.symbol = sym; render(); }
+function pickPx(px) { state.priceMode = 'Limit'; state.limitPrice = px; render(); }
 
 function render() {
-  // Account bar
-  let uPnl = 0, margin = 0;
-  for (const p of Object.values(state.positions)) {
-    const inst = INSTRUMENTS.find(i => i.symbol === p.sym);
-    const last = state.quotes[p.sym].last;
-    uPnl += (p.dir === 'Long' ? (last - p.avg) : (p.avg - last)) * inst.mult * p.vol;
-    margin += last * inst.mult * p.vol * inst.margin;
+  const pill = document.getElementById('modePill');
+  pill.textContent = state.tqLive ? '天勤实时' : '本地模拟';
+  pill.className = 'pill' + (state.tqLive ? ' live' : '');
+  const tqBtn = document.getElementById('tqBtn');
+  tqBtn.textContent = state.tqLive ? '☁️ 天勤已连' : '☁️ 连天勤';
+  tqBtn.className = 'icon-btn' + (state.tqLive ? ' live' : '');
+
+  if (!state.tqLive) {
+    let uPnl = 0, margin = 0;
+    for (const p of Object.values(state.positions)) {
+      const inst = getInst(p.sym);
+      const last = state.quotes[p.sym]?.last || p.avg;
+      uPnl += (p.dir === 'Long' ? (last - p.avg) : (p.avg - last)) * inst.mult * p.vol;
+      margin += last * inst.mult * p.vol * inst.margin;
+    }
+    state.unrealizedPnl = uPnl;
+    state.equity = state.balance + uPnl;
+    state.available = Math.max(0, state.equity - margin);
   }
-  const eq = state.balance + uPnl;
-  document.getElementById('aEq').textContent = eq.toFixed(0);
-  document.getElementById('aAv').textContent = Math.max(0, eq - margin).toFixed(0);
+
+  document.getElementById('aEq').textContent = state.equity.toFixed(0);
+  document.getElementById('aAv').textContent = state.available.toFixed(0);
   const upEl = document.getElementById('aUp');
-  upEl.textContent = (uPnl >= 0 ? '+' : '') + uPnl.toFixed(0);
-  upEl.className = 'v ' + (uPnl >= 0 ? 'up' : 'dn');
+  upEl.textContent = (state.unrealizedPnl >= 0 ? '+' : '') + state.unrealizedPnl.toFixed(0);
+  upEl.className = 'v ' + (state.unrealizedPnl >= 0 ? 'up' : 'dn');
   const rpEl = document.getElementById('aRp');
   rpEl.textContent = (state.realizedPnl >= 0 ? '+' : '') + state.realizedPnl.toFixed(0);
   rpEl.className = 'v ' + (state.realizedPnl >= 0 ? 'up' : 'dn');
 
-  // Symbol strip
   document.getElementById('symStrip').innerHTML = INSTRUMENTS.map(i => {
-    const q = state.quotes[i.symbol];
+    const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
     return `<div class="sym-chip ${i.symbol === state.symbol ? 'active' : ''}" onclick="selectSym('${i.symbol}')">
       <b>${i.symbol}</b><span class="${q.chg >= 0 ? 'up' : 'dn'}">${q.last}</span></div>`;
   }).join('');
 
-  const inst = INSTRUMENTS.find(i => i.symbol === state.symbol);
-  const q = state.quotes[state.symbol];
+  const inst = getInst(state.symbol);
+  const q = state.quotes[state.symbol] || { last: 0, chg: 0, pct: 0, asks: [], bids: [] };
   document.getElementById('qName').textContent = `${inst.name} (${inst.symbol})`;
   const qLast = document.getElementById('qLast');
-  qLast.textContent = q.last;
+  qLast.textContent = q.last || '--';
   qLast.className = 'px ' + (q.chg >= 0 ? 'up' : 'dn');
   const qPct = document.getElementById('qPct');
-  qPct.textContent = `${q.chg >= 0 ? '+' : ''}${q.pct.toFixed(2)}%`;
+  qPct.textContent = `${q.chg >= 0 ? '+' : ''}${(q.pct || 0).toFixed(2)}%`;
   qPct.className = q.chg >= 0 ? 'up' : 'dn';
 
-  // Badges & active tab
   for (let i = 0; i < 3; i++) document.getElementById('tab' + i).className = 'tab-btn' + (state.tab === i ? ' active' : '');
   const posN = Object.keys(state.positions).length;
   const strN = state.strategies.filter(s => s.active).length;
@@ -541,155 +790,246 @@ function render() {
 
   const box = document.getElementById('content');
   if (state.tab === 0) {
-    box.innerHTML = `
-      <div class="card" style="padding:6px"><canvas id="kline" width="356" height="185"></canvas></div>
-      <div class="split">
-        <div class="card">
-          <div class="small" style="margin-bottom:4px">五档盘口(点价)</div>
-          ${q.asks.slice().reverse().map((a, i) => `<div class="ob-row" onclick="pickPx(${a.p})"><span class="small">卖${5-i}</span><span class="dn"><b>${a.p}</b></span><span>${a.v}</span></div>`).join('')}
-          <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
-          ${q.bids.map((b, i) => `<div class="ob-row" onclick="pickPx(${b.p})"><span class="small">买${i+1}</span><span class="up"><b>${b.p}</b></span><span>${b.v}</span></div>`).join('')}
-        </div>
-        <div class="card">
-          <div class="seg">
-            <button class="${state.priceMode==='Counterparty'?'active':''}" onclick="state.priceMode='Counterparty';render()">对手价</button>
-            <button class="${state.priceMode==='Limit'?'active':''}" onclick="state.priceMode='Limit';render()">限价</button>
-          </div>
-          <div class="row"><input type="number" id="limIn" placeholder="${state.priceMode==='Limit'?'限价':'对手价'}" value="${state.limitPrice}" ${state.priceMode!=='Limit'?'disabled':''} onchange="state.limitPrice=this.value"></div>
-          <div class="row">
-            ${[1,2,5,10].map(v => `<button class="icon-btn" style="flex:1;${state.orderVol===v?'background:var(--pri)':''}" onclick="state.orderVol=${v};render()">${v}手</button>`).join('')}
-          </div>
-          <div class="row">
-            <button class="btn btn-buy" onclick="placeOrder('${state.symbol}','Buy','Open',state.orderVol,state.priceMode,state.limitPrice);render()">买多<br><span style="font-size:10px">${q.asks[0].p}</span></button>
-            <button class="btn btn-sell" onclick="placeOrder('${state.symbol}','Sell','Open',state.orderVol,state.priceMode,state.limitPrice);render()">卖空<br><span style="font-size:10px">${q.bids[0].p}</span></button>
-          </div>
-          <div class="row">
-            <button class="btn btn-c1" onclick="placeOrder('${state.symbol}','Sell','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平多</button>
-            <button class="btn btn-c2" onclick="placeOrder('${state.symbol}','Buy','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平空</button>
-          </div>
-        </div>
-      </div>`;
-    drawKline();
+    renderTradeTab(box, q);
   } else if (state.tab === 1) {
-    const posList = Object.values(state.positions);
-    box.innerHTML = `
-      <div class="small" style="margin-bottom:6px">当前持仓 (${posList.length})</div>
-      ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : posList.map(p => {
-        const ii = INSTRUMENTS.find(x => x.symbol === p.sym);
-        const lp = state.quotes[p.sym].last;
-        const pnl = (p.dir === 'Long' ? (lp - p.avg) : (p.avg - lp)) * ii.mult * p.vol;
-        return `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
-          <div><b class="${p.dir==='Long'?'up':'dn'}">${p.dir==='Long'?'多':'空'}</b> <b>${p.sym}</b> ${p.vol}手<div class="small">均价 ${p.avg.toFixed(1)} · 现价 ${lp}</div></div>
-          <div style="text-align:right"><b class="${pnl>=0?'up':'dn'}">${pnl>=0?'+':''}${pnl.toFixed(0)}</b>
-            <div><button class="icon-btn" onclick="placeOrder('${p.sym}','${p.dir==='Long'?'Sell':'Buy'}','Close',${p.vol});render()">平仓</button></div></div>
-        </div>`;
-      }).join('')}
-      <div class="small" style="margin:10px 0 6px">最近成交 (${state.orders.length})</div>
-      ${state.orders.slice(0, 15).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;font-size:11px">
-        <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> ${o.sym} ${o.vol}手 @ ${o.px}</span>
-        <span class="small">${o.source} · ${o.ts}</span>
-      </div>`).join('')}`;
+    renderPosTab(box);
   } else {
-    const bt = state.lastBacktest;
-    box.innerHTML = `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <b style="font-size:13px">策略区 · 参数调试 (${state.symbol})</b>
-          <span class="small" style="color:var(--acc)">自定义策略容器</span>
-        </div>
-        <div class="seg">
-          <button class="${state.advDir==='Long'?'active':''}" onclick="state.advDir='Long';render()">做多动态网格</button>
-          <button class="${state.advDir==='Short'?'active':''}" onclick="state.advDir='Short';render()">做空动态网格</button>
-        </div>
-
-        <div class="slider-row">
-          <div class="top"><span>计划持仓 (plan_lots)</span><span class="val">${state.advPlan} 手</span></div>
-          <input type="range" min="1" max="50" value="${state.advPlan}" oninput="state.advPlan=+this.value;render()">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>每笔手数 (lots_per_order)</span><span class="val">${state.advLot} 手</span></div>
-          <input type="range" min="1" max="10" value="${state.advLot}" oninput="state.advLot=+this.value;render()">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>初始间距 (grid_step_points)</span><span class="val">${state.advStep} tick (${state.advStep * inst.tick} 点)</span></div>
-          <input type="range" min="1" max="15" value="${state.advStep}" oninput="state.advStep=+this.value;render()">
-        </div>
-
-        <div class="switch-row">
-          <div>
-            <div>随持仓自动调档 (gear_enable)</div>
-            <div class="small">${state.advDir==='Long'?'7/6 → 7/7 → 6/7 → 5/7 → 5/8':'6/7 → 7/7 → 7/6 → 7/5 → 8/5'}</div>
-          </div>
-          <input type="checkbox" ${state.advGear?'checked':''} onchange="state.advGear=this.checked;render()">
-        </div>
-
-        ${!state.advGear ? `
-          <div class="slider-row">
-            <div class="top"><span>多单参数 sell_gap</span><span class="val">${state.advSellGap} tick</span></div>
-            <input type="range" min="1" max="20" value="${state.advSellGap}" oninput="state.advSellGap=+this.value;render()">
-          </div>
-          <div class="slider-row">
-            <div class="top"><span>空单参数 buy_gap</span><span class="val">${state.advBuyGap} tick</span></div>
-            <input type="range" min="1" max="20" value="${state.advBuyGap}" oninput="state.advBuyGap=+this.value;render()">
-          </div>
-        ` : ''}
-
-        <div class="switch-row">
-          <div>
-            <div>被套步长放大 (+1~+5 tick)</div>
-            <div class="small">持仓 50/60/70/80/90% 逐步加宽开仓步长</div>
-          </div>
-          <input type="checkbox" ${state.advWiden?'checked':''} onchange="state.advWiden=this.checked;render()">
-        </div>
-
-        <div class="row">
-          <input type="number" placeholder="价格下限(可选)" value="${state.advFloor}" onchange="state.advFloor=this.value">
-          <input type="number" placeholder="价格上限(可选)" value="${state.advCeil}" onchange="state.advCeil=this.value">
-        </div>
-
-        <div class="row" style="margin-top:8px">
-          <button class="btn btn-warn" onclick="runQuickBacktest()">⚡ 500 Tick 快速测试</button>
-          <button class="btn btn-pri" onclick="startAdvStrategy()">▶ 启动实盘模拟</button>
-        </div>
-
-        ${bt ? `<div class="test-box">
-          <b>⚡ 500 Tick 快速测试结果：</b><br>
-          套利轮次：<b>${bt.pairs}</b> 次 ｜ 最高持仓：<b>${bt.maxHeld}/${state.advPlan}</b> 手 ｜ 剩余持仓：${bt.remainHeld} 手<br>
-          已实现点数：<b class="${bt.pts>=0?'up':'dn'}">${bt.pts>=0?'+':''}${bt.pts.toFixed(1)} 点</b> ｜ 浮盈：<span class="${bt.floatPts>=0?'up':'dn'}">${bt.floatPts>=0?'+':''}${bt.floatPts.toFixed(1)} 点</span><br>
-          经历档位：<span style="color:var(--acc)">${bt.gears}</span>
-        </div>` : ''}
-      </div>
-
-      <div class="small" style="margin:8px 0 6px">运行中的策略 (${state.strategies.length})</div>
-      ${state.strategies.length === 0 ? '<div class="card small" style="text-align:center">点击上方「启动实盘模拟」即可在 K 线图上实时观察</div>' : state.strategies.map(s => {
-        const held = s.entries.reduce((a, b) => a + b.vol, 0);
-        return `<div class="card" style="border-color:${s.active?'rgba(79,195,247,.5)':'var(--line)'}">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <span><b class="${s.dir==='Long'?'up':'dn'}">${s.dir==='Long'?'做多':'做空'}</b> <b>${s.name}</b></span>
-            <span>
-              <button class="icon-btn" onclick="toggleStrategy('${s.id}')">${s.active?'暂停':'恢复'}</button>
-              <button class="icon-btn" onclick="deleteStrategy('${s.id}')">删</button>
-            </span>
-          </div>
-          <div class="small" style="margin-top:5px;color:#d0d7e2">
-            持仓/计划: <b>${held}/${s.plan}手</b> ｜ 档位: <b style="color:var(--acc)">${s.activeGear}</b> ｜ 步长: <b>${s.effStep}t</b> ｜ 轮次: <b>${s.pairCount}</b> ｜ 盈利: <b class="${s.realizedPts>=0?'up':'dn'}">${s.realizedPts>=0?'+':''}${s.realizedPts.toFixed(1)}点</b>
-          </div>
-          <div class="small" style="margin-top:4px;color:var(--warn)">下笔开仓: ${s.nextOpen} · ${s.lastEvent}</div>
-          <div class="hot-btns">
-            <button style="background:#5d2a2a" onclick="adjustPlan('${s.id}',-10)">-10</button>
-            <button style="background:#5d2a2a" onclick="adjustPlan('${s.id}',-1)">-1</button>
-            <button style="background:#1e3a8a" onclick="adjustPlan('${s.id}',1)">+1</button>
-            <button style="background:#1e3a8a" onclick="adjustPlan('${s.id}',10)">+10</button>
-          </div>
-        </div>`;
-      }).join('')}
-    `;
+    renderStrategyZone(box);
   }
 }
 
-function pickPx(px) {
-  state.priceMode = 'Limit';
-  state.limitPrice = px;
+function renderTradeTab(box, q) {
+  const ask1 = q.asks[0]?.p || q.last || '--';
+  const bid1 = q.bids[0]?.p || q.last || '--';
+  box.innerHTML = `
+    <div class="card" style="padding:6px"><canvas id="kline" width="356" height="185"></canvas></div>
+    <div class="split">
+      <div class="card">
+        <div class="small" style="margin-bottom:4px">五档盘口(点价)</div>
+        ${q.asks.slice().reverse().map((a, i) => `<div class="ob-row" onclick="pickPx(${a.p})"><span class="small">卖${q.asks.length-i}</span><span class="dn"><b>${a.p}</b></span><span>${a.v}</span></div>`).join('')}
+        <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
+        ${q.bids.map((b, i) => `<div class="ob-row" onclick="pickPx(${b.p})"><span class="small">买${i+1}</span><span class="up"><b>${b.p}</b></span><span>${b.v}</span></div>`).join('')}
+      </div>
+      <div class="card">
+        <div class="seg">
+          <button class="${state.priceMode==='Counterparty'?'active':''}" onclick="state.priceMode='Counterparty';render()">对手价</button>
+          <button class="${state.priceMode==='Limit'?'active':''}" onclick="state.priceMode='Limit';render()">限价</button>
+        </div>
+        <div class="row"><input type="number" placeholder="${state.priceMode==='Limit'?'限价':'对手价'}" value="${state.limitPrice}" ${state.priceMode!=='Limit'?'disabled':''} onchange="state.limitPrice=this.value"></div>
+        <div class="row">
+          ${[1,2,5,10].map(v => `<button class="icon-btn" style="flex:1;${state.orderVol===v?'background:var(--pri)':''}" onclick="state.orderVol=${v};render()">${v}手</button>`).join('')}
+        </div>
+        <div class="row">
+          <button class="btn btn-buy" onclick="placeOrder('${state.symbol}','Buy','Open',state.orderVol,state.priceMode,state.limitPrice);render()">买多<br><span style="font-size:10px">${ask1}</span></button>
+          <button class="btn btn-sell" onclick="placeOrder('${state.symbol}','Sell','Open',state.orderVol,state.priceMode,state.limitPrice);render()">卖空<br><span style="font-size:10px">${bid1}</span></button>
+        </div>
+        <div class="row">
+          <button class="btn btn-c1" onclick="placeOrder('${state.symbol}','Sell','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平多</button>
+          <button class="btn btn-c2" onclick="placeOrder('${state.symbol}','Buy','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平空</button>
+        </div>
+      </div>
+    </div>`;
+  drawKline();
+}
+
+function renderPosTab(box) {
+  const posList = Object.values(state.positions);
+  box.innerHTML = `
+    <div class="small" style="margin-bottom:6px">当前持仓 (${posList.length})</div>
+    ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : posList.map(p => {
+      const ii = getInst(p.sym);
+      const lp = state.quotes[p.sym]?.last || p.avg;
+      const pnl = (p.dir === 'Long' ? (lp - p.avg) : (p.avg - lp)) * ii.mult * p.vol;
+      return `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
+        <div><b class="${p.dir==='Long'?'up':'dn'}">${p.dir==='Long'?'多':'空'}</b> <b>${p.sym}</b> ${p.vol}手<div class="small">均价 ${p.avg.toFixed(1)} · 现价 ${lp}</div></div>
+        <div style="text-align:right"><b class="${pnl>=0?'up':'dn'}">${pnl>=0?'+':''}${pnl.toFixed(0)}</b>
+          <div><button class="icon-btn" onclick="placeOrder('${p.sym}','${p.dir==='Long'?'Sell':'Buy'}','Close',${p.vol});render()">平仓</button></div></div>
+      </div>`;
+    }).join('')}
+    <div class="small" style="margin:10px 0 6px">最近委托/成交 (${state.orders.length})</div>
+    ${state.orders.slice(0, 15).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;font-size:11px">
+      <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> ${o.sym} ${o.vol}手 @ ${o.px}</span>
+      <span class="small">${o.source} · ${o.ts}</span>
+    </div>`).join('')}`;
+}
+
+function renderStrategyZone(box) {
+  // 视图 A：策略列表（单击任意一条进入参数修改页）
+  if (!state.editingId) {
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div>
+          <b style="font-size:14px">策略列表 (${state.strategies.length})</b>
+          <div class="small">单击任意策略即可修改参数与测试</div>
+        </div>
+        <div style="display:flex;gap:5px">
+          <button class="icon-btn" style="background:var(--pri);border-color:var(--pri)" onclick="addNewStrategy('adv')">+ 动态网格</button>
+          <button class="icon-btn" onclick="addNewStrategy('basic')">+ 区间网格</button>
+        </div>
+      </div>
+      ${state.strategies.map(s => {
+        const held = s.type === 'adv' ? s.entries.reduce((a, b) => a + b.vol, 0) : 0;
+        const typeTag = s.type === 'adv'
+          ? `<span class="tag ${s.dir==='Long'?'tag-long':'tag-short'}">${s.dir==='Long'?'动态做多':'动态做空'}</span>`
+          : `<span class="tag tag-basic">区间网格</span>`;
+        const runTag = `<span class="tag ${s.active?'tag-run':'tag-stop'}">${s.active?'运行中':'已停止'}</span>`;
+        const meta = s.type === 'adv'
+          ? `计划 ${held}/${s.plan}手 ｜ 间距 ${s.effStepPts}点 ｜ 档位 ${s.activeGear} ｜ 轮次 ${s.pairCount}`
+          : `区间 ${s.lower}~${s.upper} ｜ ${s.gridCount}格 × ${s.lot}手`;
+        return `<div class="strategy-item ${s.active?'on':''}" onclick="openStrategy('${s.id}')">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+            <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
+            <span class="small" style="color:var(--acc)">改参 ›</span>
+          </div>
+          <div class="small" style="color:#c9d1d9">${s.symbol} · ${meta}</div>
+          <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
+        </div>`;
+      }).join('')}
+    `;
+    return;
+  }
+
+  // 视图 B：单击后的「策略参数修改与测试页」
+  const s = state.strategies.find(x => x.id === state.editingId);
+  if (!s) { state.editingId = null; render(); return; }
+  const inst = getInst(s.symbol);
+  const bt = state.lastBacktest;
+
+  if (s.type === 'basic') {
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <button class="icon-btn" onclick="backToList()">‹ 返回策略列表</button>
+        <div style="display:flex;gap:5px">
+          <button class="icon-btn" onclick="toggleStrategy('${s.id}')">${s.active?'暂停':'启动'}</button>
+          <button class="icon-btn" style="color:#f87171" onclick="deleteStrategy('${s.id}')">删除</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><input type="text" value="${s.name}" onchange="updateStrat('${s.id}','name',this.value)"></div>
+        <div class="row">
+          <select onchange="updateStrat('${s.id}','symbol',this.value)">
+            ${INSTRUMENTS.map(i => `<option value="${i.symbol}" ${i.symbol===s.symbol?'selected':''}>${i.symbol} (${i.name})</option>`).join('')}
+          </select>
+        </div>
+        <div class="row">
+          <input type="number" value="${s.lower}" placeholder="区间下限" onchange="updateStrat('${s.id}','lower',+this.value)">
+          <input type="number" value="${s.upper}" placeholder="区间上限" onchange="updateStrat('${s.id}','upper',+this.value)">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>网格数量</span><span class="val">${s.gridCount} 格</span></div>
+          <input type="range" min="2" max="40" value="${s.gridCount}" oninput="updateStrat('${s.id}','gridCount',+this.value)">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>每格手数</span><span class="val">${s.lot} 手</span></div>
+          <input type="range" min="1" max="10" value="${s.lot}" oninput="updateStrat('${s.id}','lot',+this.value)">
+        </div>
+        <button class="btn ${s.active?'btn-c2':'btn-ok'}" onclick="toggleStrategy('${s.id}')">${s.active?'⏸ 暂停策略':'▶ 启动策略'}</button>
+      </div>`;
+    return;
+  }
+
+  const held = s.entries.reduce((a, b) => a + b.vol, 0);
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <button class="icon-btn" onclick="backToList()">‹ 返回策略列表</button>
+      <div style="display:flex;gap:5px">
+        <button class="icon-btn" style="background:${s.active?'#374151':'#15803d'}" onclick="toggleStrategy('${s.id}')">${s.active?'⏸ 暂停':'▶ 启动'}</button>
+        <button class="icon-btn" style="color:#f87171" onclick="deleteStrategy('${s.id}')">删除</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><input type="text" value="${s.name}" onchange="updateStrat('${s.id}','name',this.value)"></div>
+      <div class="row">
+        <select onchange="updateStrat('${s.id}','symbol',this.value)">
+          ${INSTRUMENTS.map(i => `<option value="${i.symbol}" ${i.symbol===s.symbol?'selected':''}>${i.symbol} (${i.name} · tick=${i.tick})</option>`).join('')}
+        </select>
+      </div>
+      <div class="seg">
+        <button class="${s.dir==='Long'?'active':''}" onclick="updateStrat('${s.id}','dir','Long')">做多 (低吸高抛)</button>
+        <button class="${s.dir==='Short'?'active':''}" onclick="updateStrat('${s.id}','dir','Short')">做空 (高抛低吸)</button>
+      </div>
+
+      <div class="slider-row">
+        <div class="top"><span>计划持仓 (plan_lots)</span><span class="val">${s.plan} 手 (当前 ${held}手)</span></div>
+        <input type="range" min="1" max="50" value="${s.plan}" oninput="updateStrat('${s.id}','plan',+this.value)">
+      </div>
+      <div class="slider-row">
+        <div class="top"><span>每笔手数 (lots_per_order)</span><span class="val">${s.lot} 手</span></div>
+        <input type="range" min="1" max="10" value="${s.lot}" oninput="updateStrat('${s.id}','lot',+this.value)">
+      </div>
+      <div class="slider-row">
+        <div class="top"><span>初始间距 (grid_step_points)</span><span class="val">${Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))} 点 (${Math.round(Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))/inst.tick)} tick)</span></div>
+        <input type="range" min="${inst.tick}" max="${inst.tick * 15}" step="${inst.tick}" value="${Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))}" oninput="updateStrat('${s.id}','stepPoints',+this.value)">
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div>随持仓自动调档 (gear_enable)</div>
+          <div class="small">${s.dir==='Long'?'7/6 → 7/7 → 6/7 → 5/7 → 5/8':'6/7 → 7/7 → 7/6 → 7/5 → 8/5'}</div>
+        </div>
+        <input type="checkbox" ${s.gearOn?'checked':''} onchange="updateStrat('${s.id}','gearOn',this.checked)">
+      </div>
+
+      ${!s.gearOn ? `
+        <div class="slider-row">
+          <div class="top"><span>多单参数 sell_gap</span><span class="val">${s.sellGap} tick (${s.sellGap * inst.tick}点)</span></div>
+          <input type="range" min="1" max="20" value="${s.sellGap}" oninput="updateStrat('${s.id}','sellGap',+this.value)">
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>空单参数 buy_gap</span><span class="val">${s.buyGap} tick (${s.buyGap * inst.tick}点)</span></div>
+          <input type="range" min="1" max="20" value="${s.buyGap}" oninput="updateStrat('${s.id}','buyGap',+this.value)">
+        </div>
+      ` : ''}
+
+      <div class="switch-row">
+        <div>
+          <div>被套步长放大 (+1~+5 tick)</div>
+          <div class="small">持仓 50/60/70/80/90% 逐步加宽开仓步长</div>
+        </div>
+        <input type="checkbox" ${s.widenOn?'checked':''} onchange="updateStrat('${s.id}','widenOn',this.checked)">
+      </div>
+
+      <div class="row">
+        <input type="number" placeholder="价格下限(可选)" value="${s.floor}" onchange="updateStrat('${s.id}','floor',this.value)">
+        <input type="number" placeholder="价格上限(可选)" value="${s.ceil}" onchange="updateStrat('${s.id}','ceil',this.value)">
+      </div>
+
+      <div class="small" style="margin-top:4px;color:var(--warn)">
+        当前状态：${s.active?'运行中':'已停止'} ｜ 档位 ${s.activeGear} ｜ 轮次 ${s.pairCount} ｜ 盈利 ${s.realizedPts.toFixed(1)}点
+      </div>
+
+      <div class="hot-btns">
+        <button style="background:#5d2a2a" onclick="adjustPlan('${s.id}',-10)">计划 -10</button>
+        <button style="background:#5d2a2a" onclick="adjustPlan('${s.id}',-1)">-1</button>
+        <button style="background:#1e3a8a" onclick="adjustPlan('${s.id}',1)">+1</button>
+        <button style="background:#1e3a8a" onclick="adjustPlan('${s.id}',10)">+10</button>
+      </div>
+
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-warn" onclick="runQuickBacktest('${s.id}')">⚡ 500 Tick 快速测试</button>
+        <button class="btn ${s.active?'btn-c2':'btn-ok'}" onclick="toggleStrategy('${s.id}')">${s.active?'⏸ 暂停策略':'▶ 启动策略'}</button>
+      </div>
+
+      ${bt ? `<div class="test-box">
+        <b>⚡ 500 Tick 快速测试结果：</b><br>
+        套利轮次：<b>${bt.pairs}</b> 次 ｜ 最高持仓：<b>${bt.maxHeld}/${s.plan}</b> 手 ｜ 剩余：${bt.remainHeld} 手<br>
+        已实现：<b class="${bt.pts>=0?'up':'dn'}">${bt.pts>=0?'+':''}${bt.pts.toFixed(1)} 点</b> ｜ 浮盈：<span class="${bt.floatPts>=0?'up':'dn'}">${bt.floatPts>=0?'+':''}${bt.floatPts.toFixed(1)} 点</span><br>
+        经历档位：<span style="color:var(--acc)">${bt.gears}</span>
+      </div>` : ''}
+    </div>`;
+}
+
+function updateStrat(id, key, val) {
+  const s = state.strategies.find(x => x.id === id);
+  if (!s) return;
+  s[key] = val;
+  if (s.type === 'adv') {
+    const inst = getInst(s.symbol);
+    const held = s.entries.reduce((a, b) => a + b.vol, 0);
+    const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
+    s.activeGear = `${sg}/${bg}`;
+    s.effStepPts = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
+  }
   render();
 }
 
@@ -697,22 +1037,21 @@ function drawKline() {
   const cv = document.getElementById('kline');
   if (!cv) return;
   const ctx = cv.getContext('2d');
-  const W = cv.width, H = cv.height, padR = 46;
+  const W = cv.width, H = cv.height, padR = 48;
   ctx.clearRect(0, 0, W, H);
-  const bars = state.klines[state.symbol];
+  const bars = state.klines[state.symbol] || [];
+  if (!bars.length) return;
   let minP = Math.min(...bars.map(b => b.l));
   let maxP = Math.max(...bars.map(b => b.h));
-  const activeAdv = state.strategies.filter(s => s.active && s.symbol === state.symbol);
+  const activeAdv = state.strategies.filter(s => s.active && s.type === 'adv' && s.symbol === state.symbol);
   for (const s of activeAdv) {
-    minP = Math.min(minP, s.nextOpen);
-    maxP = Math.max(maxP, s.nextOpen);
+    if (s.nextOpen > 0) { minP = Math.min(minP, s.nextOpen); maxP = Math.max(maxP, s.nextOpen); }
     for (const e of s.entries) { minP = Math.min(minP, e.targetClose); maxP = Math.max(maxP, e.targetClose); }
   }
   const pad = Math.max((maxP - minP) * 0.08, 1);
   minP -= pad; maxP += pad;
   const yOf = p => H - ((p - minP) / (maxP - minP)) * H;
 
-  // Grid lines
   ctx.strokeStyle = '#1e2433'; ctx.lineWidth = 1; ctx.fillStyle = '#7b849b'; ctx.font = '10px monospace';
   for (let i = 0; i <= 4; i++) {
     const y = H * (i / 4);
@@ -720,10 +1059,11 @@ function drawKline() {
     ctx.fillText((maxP - (maxP - minP) * (i / 4)).toFixed(1), W - padR + 4, y + 3);
   }
 
-  // Active strategy lines
   ctx.setLineDash([4, 3]);
   for (const s of activeAdv) {
-    ctx.strokeStyle = '#4fc3f7'; ctx.beginPath(); ctx.moveTo(0, yOf(s.nextOpen)); ctx.lineTo(W - padR, yOf(s.nextOpen)); ctx.stroke();
+    if (s.nextOpen > 0) {
+      ctx.strokeStyle = '#4fc3f7'; ctx.beginPath(); ctx.moveTo(0, yOf(s.nextOpen)); ctx.lineTo(W - padR, yOf(s.nextOpen)); ctx.stroke();
+    }
     ctx.strokeStyle = '#ffb74d';
     for (const e of s.entries) {
       ctx.beginPath(); ctx.moveTo(0, yOf(e.targetClose)); ctx.lineTo(W - padR, yOf(e.targetClose)); ctx.stroke();
@@ -731,7 +1071,6 @@ function drawKline() {
   }
   ctx.setLineDash([]);
 
-  // Candles
   const stepX = (W - padR) / bars.length;
   const bw = Math.max(stepX * 0.62, 2);
   bars.forEach((b, i) => {
@@ -746,7 +1085,7 @@ function drawKline() {
 
 initMarket();
 render();
-setInterval(() => { if (state.running) stepMarket(); }, 900);
+setInterval(() => { if (state.running && !state.tqLive) stepMarket(); }, 900);
 </script>
 </body>
 </html>

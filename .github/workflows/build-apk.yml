@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -28,8 +31,13 @@ jobs:
           python3 -c '
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p).read()
-          if "android.permission.INTERNET" not in s:
-              s = s.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application", 1)
+          perms = [
+              "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+              "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>",
+          ]
+          for perm in perms:
+              if perm not in s:
+                  s = s.replace("<application", perm + "\n    <application", 1)
           if "usesCleartextTraffic" not in s:
               s = s.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
           open(p, "w").write(s)
@@ -37,8 +45,38 @@ jobs:
           flutter pub get
           flutter build apk --release
 
+      - name: Prepare version.json
+        working-directory: flutter_app
+        run: |
+          python3 -c '
+          import json, re
+          pub = open("pubspec.yaml").read()
+          m = re.search(r"version:\s*([0-9.]+)\+([0-9]+)", pub)
+          ver, build = (m.group(1), int(m.group(2))) if m else ("0.2.0", 2)
+          repo = "${{ github.repository }}"
+          apk_url = f"https://github.com/{repo}/releases/download/v{ver}/app-release.apk"
+          open("build/app/outputs/flutter-apk/version.json", "w").write(json.dumps({
+              "version": ver,
+              "build": build,
+              "apk_url": apk_url,
+              "notes": "新增策略区列表(单击改参)、动态网格自动档参数滑块、500 Tick 快速测试及应用内自动更新"
+          }, ensure_ascii=False, indent=2))
+          '
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: quant-mobile-trader-apk
-          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            flutter_app/build/app/outputs/flutter-apk/app-release.apk
+            flutter_app/build/app/outputs/flutter-apk/version.json
+
+      - name: Publish GitHub Release for in-app auto-update
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0
+          name: QuantMobile v0.2.0
+          body: "新增策略区列表（单击修改参数）、动态网格自动档滑块、500 Tick 快速测试，以及应用内一键检查更新。"
+          files: |
+            flutter_app/build/app/outputs/flutter-apk/app-release.apk
+            flutter_app/build/app/outputs/flutter-apk/version.json

@@ -3,6 +3,7 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../models/trading_models.dart';
+import '../services/app_updater.dart';
 import '../services/trading_bridge.dart';
 import '../widgets/grid_strategy_panel.dart';
 import '../widgets/kline_chart.dart';
@@ -62,6 +63,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               ],
             ),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.system_update, size: 20),
+                tooltip: '检查更新 (v${AppUpdater.currentVersion})',
+                onPressed: _showUpdateDialog,
+              ),
               IconButton(
                 icon: Icon(
                   _ctrl.isTqConnected ? Icons.cloud_done : Icons.cloud_off,
@@ -378,6 +384,129 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           else
             Text(o.status, style: const TextStyle(fontSize: 11, color: Colors.white54)),
         ],
+      ),
+    );
+  }
+
+  void _showUpdateDialog() {
+    final urlCtrl = TextEditingController(text: AppUpdater.defaultCheckUrl);
+    final tokCtrl = TextEditingController();
+    String status = '当前版本：v${AppUpdater.currentVersion} (build ${AppUpdater.currentBuild})';
+    UpdateInfo? found;
+    double? progress;
+    bool busy = false;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: const Color(0xFF131722),
+          title: const Text('应用自动更新', style: TextStyle(fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(status, style: const TextStyle(fontSize: 12, color: Color(0xFFFFCA28))),
+              const SizedBox(height: 10),
+              TextField(
+                controller: urlCtrl,
+                style: const TextStyle(fontSize: 11),
+                decoration: const InputDecoration(
+                  labelText: '更新源 (GitHub Release 或 version.json)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: tokCtrl,
+                obscureText: true,
+                style: const TextStyle(fontSize: 11),
+                decoration: const InputDecoration(
+                  labelText: '可选 Token (私有仓库时填写)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (found != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '发现新版本 v${found!.version}\n${found!.releaseNotes}',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF4FC3F7)),
+                ),
+              ],
+              if (progress != null) ...[
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: progress),
+                const SizedBox(height: 4),
+                Text('下载中 ${(progress! * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('关闭'),
+            ),
+            if (found == null)
+              ElevatedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          busy = true;
+                          status = '正在检查最新版本...';
+                        });
+                        try {
+                          final info = await AppUpdater.checkForUpdate(
+                            checkUrl: urlCtrl.text.trim(),
+                            bearerToken: tokCtrl.text.trim(),
+                          );
+                          setDlgState(() {
+                            busy = false;
+                            found = info;
+                            status = info == null ? '当前已是最新版本' : '检测到新版本 v${info.version}';
+                          });
+                        } catch (e) {
+                          setDlgState(() {
+                            busy = false;
+                            status = '检查失败: $e';
+                          });
+                        }
+                      },
+                child: const Text('检查更新'),
+              )
+            else
+              ElevatedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          busy = true;
+                          progress = 0.0;
+                          status = '正在下载安装包...';
+                        });
+                        try {
+                          await AppUpdater.downloadAndInstall(
+                            apkUrl: found!.apkUrl,
+                            bearerToken: tokCtrl.text.trim(),
+                            onProgress: (p) => setDlgState(() => progress = p),
+                          );
+                          setDlgState(() {
+                            busy = false;
+                            status = '已拉起安卓安装器';
+                          });
+                        } catch (e) {
+                          setDlgState(() {
+                            busy = false;
+                            status = '更新失败: $e';
+                          });
+                        }
+                      },
+                child: const Text('立即下载安装'),
+              ),
+          ],
+        ),
       ),
     );
   }

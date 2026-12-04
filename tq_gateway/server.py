@@ -1,9 +1,11 @@
 """
-Official TqSdk (天勤量化) paper-trading & grid-strategy WebSocket gateway
-for the Flutter mobile client.
+Official TqSdk (天勤量化) real-time quote, paper-trading (TqSim), and
+grid-strategy WebSocket gateway for QuantMobile (Flutter & Local Preview).
 
-Credentials are loaded strictly from local environment variables (.env)
-or provided locally when starting the server — never hardcoded.
+Supports both:
+  1. Local `.env` credentials (`TQ_USERNAME` / `TQ_PASSWORD`), or
+  2. Runtime local login via WebSocket `{"action": "login", "username": ..., "password": ...}`
+     so credentials stay strictly on the user's machine.
 """
 
 from __future__ import annotations
@@ -15,26 +17,38 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set
 
-from dotenv import load_dotenv
 import websockets
-from websockets.server import WebSocketServerProtocol
 
 try:
     from tqsdk import TqApi, TqAuth, TqSim
 except ImportError as exc:
     raise SystemExit(
-        "未检测到 tqsdk，请先在虚拟环境中安装：pip install -r requirements.txt"
+        "未检测到 tqsdk，请先安装：pip install tqsdk websockets"
     ) from exc
 
 
 DEFAULT_SYMBOLS = [
-    ("KQ.m@SHFE.rb", "螺纹钢主力", "SHFE"),
-    ("KQ.m@SHFE.ag", "沪银主力", "SHFE"),
-    ("KQ.m@SHFE.au", "沪金主力", "SHFE"),
-    ("KQ.m@CFFEX.IF", "沪深300主力", "CFFEX"),
+    "DCE.p2705",
+    "KQ.m@DCE.p",
+    "KQ.m@SHFE.rb",
+    "KQ.m@SHFE.ag",
+    "KQ.m@CFFEX.IF",
 ]
+
+
+def load_local_env() -> None:
+    env_path = Path(__file__).parent / ".env"
+    if not env_path.exists():
+        return
+    for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
 def safe_float(val: Any, default: float = 0.0) -> float:
@@ -63,7 +77,7 @@ def round_to_tick(price: float, tick: float) -> float:
 class GridLevel:
     index: int
     price: float
-    direction: str  # Long | Short
+    direction: str
     has_position: bool = False
     entry_price: float = 0.0
 
@@ -87,8 +101,8 @@ class GridStrategyState:
     base_price: float
     grid_count: int
     lot_per_grid: int
-    mode: str  # LongOnly | ShortOnly | Neutral
-    spacing: str  # Arithmetic | Geometric
+    mode: str
+    spacing: str
     active: bool = True
     stop_loss_price: Optional[float] = None
     take_profit_price: Optional[float] = None
@@ -141,6 +155,7 @@ class TqGatewayCore:
         self._grid_seq = 1
         self._running = True
         self._error: Optional[str] = None
+        self._status: str = "正在连接天勤服务器..."
         self._thread = threading.Thread(target=self._run_tq_loop, daemon=True)
 
     def start(self) -> None:
@@ -161,25 +176,43 @@ class TqGatewayCore:
         with self._lock:
             return self._error
 
+    def get_status(self) -> str:
+        with self._lock:
+            return self._status
+
     def _run_tq_loop(self) -> None:
         api: Optional[TqApi] = None
         try:
             sim = TqSim(init_balance=self.init_balance)
             api = TqApi(sim, auth=TqAuth(self.username, self.password))
 
-            quotes = {sym: api.get_quote(sym) for sym in self.symbols}
-            klines = {
-                sym: api.get_kline_serial(sym, duration_seconds=60, data_length=60)
-                for sym in self.symbols
-            }
+            valid_symbols: List[str] = []
+            quotes: Dict[str, Any] = {}
+            klines: Dict[str, Any] = {}
+            positions: Dict[str, Any] = {}
+
+            for sym in self.symbols:
+                try:
+                    quotes[sym] = api.get_quote(sym)
+                    klines[sym] = api.get_kline_serial(sym, duration_seconds=60, data_length=60)
+                    positions[sym] = api.get_position(sym)
+                    valid_symbols.append(sym)
+                except Exception:
+                    continue
+
+            if not valid_symbols:
+                raise RuntimeError("未能订阅到任何有效合约，请检查合约代码")
+
+            self.symbols = valid_symbols
             account = api.get_account()
-            positions = {sym: api.get_position(sym) for sym in self.symbols}
             orders_map = api.get_order()
+
+            with self._lock:
+                self._status = "已连接天勤实时行情"
 
             while self._running:
                 api.wait_update(deadline=time.time() + 0.5)
 
-                # Drain incoming client commands
                 with self._lock:
                     pending = list(self._cmd_queue)
                     self._cmd_queue.clear()
@@ -187,19 +220,19 @@ class TqGatewayCore:
                 for cmd in pending:
                     self._handle_command(api, quotes, positions, cmd)
 
-                # Evaluate server-side grid strategies
                 for sym, q in quotes.items():
                     last_p = safe_float(q.last_price)
                     if last_p > 0:
                         self._evaluate_grids(api, sym, q, last_p)
 
-                # Build snapshot matching Flutter EngineSnapshot schema
                 snap = self._build_snapshot(quotes, klines, account, positions, orders_map)
                 with self._lock:
                     self._latest_snapshot = snap
+                    self._error = None
         except Exception as exc:
             with self._lock:
-                self._error = f"天勤连接异常: {exc}"
+                self._error = f"天勤连接失败: {exc}"
+                self._status = "连接失败"
         finally:
             if api is not None:
                 try:
@@ -208,7 +241,6 @@ class TqGatewayCore:
                     pass
 
     def _resolve_trade_symbol(self, quote: Any, fallback_sym: str) -> str:
-        # For continuous contracts (KQ.m@...), order must be sent to underlying_symbol
         underlying = getattr(quote, "underlying_symbol", "")
         return underlying if underlying else fallback_sym
 
@@ -239,7 +271,6 @@ class TqGatewayCore:
             elif price_mode == "Queue":
                 limit_price = bid1 if side == "BUY" else ask1
             else:
-                # Counterparty / Market
                 limit_price = ask1 if side == "BUY" else bid1
 
             if limit_price > 0:
@@ -378,21 +409,6 @@ class TqGatewayCore:
         for g in self._grids:
             if not g.active or g.symbol != sym or len(g.levels) < 2:
                 continue
-
-            if g.stop_loss_price is not None:
-                hit = last_p >= g.stop_loss_price if g.mode == "ShortOnly" else last_p <= g.stop_loss_price
-                if hit:
-                    g.active = False
-                    g.last_trigger_note = f"触发止损线 {g.stop_loss_price:.2f}，已暂停"
-                    continue
-
-            if g.take_profit_price is not None:
-                hit = last_p <= g.take_profit_price if g.mode == "ShortOnly" else last_p >= g.take_profit_price
-                if hit:
-                    g.active = False
-                    g.last_trigger_note = f"触发止盈线 {g.take_profit_price:.2f}，已暂停"
-                    continue
-
             n = len(g.levels)
             for i, lv in enumerate(g.levels):
                 if lv.direction == "Long":
@@ -401,11 +417,8 @@ class TqGatewayCore:
                         lv.entry_price = ask1
                         g.last_trigger_note = f"格#{i + 1} 触发买开 @ {ask1:.2f}"
                         api.insert_order(
-                            symbol=trade_sym,
-                            direction="BUY",
-                            offset="OPEN",
-                            volume=g.lot_per_grid,
-                            limit_price=ask1,
+                            symbol=trade_sym, direction="BUY", offset="OPEN",
+                            volume=g.lot_per_grid, limit_price=ask1,
                         )
                     elif lv.has_position and i + 1 < n and last_p >= g.levels[i + 1].price:
                         pnl = (bid1 - lv.entry_price) * mult * g.lot_per_grid
@@ -415,11 +428,8 @@ class TqGatewayCore:
                         g.realized_profit += pnl
                         g.last_trigger_note = f"格#{i + 1} 触发卖平 @ {bid1:.2f} ({pnl:+.1f})"
                         api.insert_order(
-                            symbol=trade_sym,
-                            direction="SELL",
-                            offset="CLOSE",
-                            volume=g.lot_per_grid,
-                            limit_price=bid1,
+                            symbol=trade_sym, direction="SELL", offset="CLOSE",
+                            volume=g.lot_per_grid, limit_price=bid1,
                         )
                 else:
                     if not lv.has_position and i > 0 and last_p >= lv.price:
@@ -427,11 +437,8 @@ class TqGatewayCore:
                         lv.entry_price = bid1
                         g.last_trigger_note = f"格#{i + 1} 触发卖开 @ {bid1:.2f}"
                         api.insert_order(
-                            symbol=trade_sym,
-                            direction="SELL",
-                            offset="OPEN",
-                            volume=g.lot_per_grid,
-                            limit_price=bid1,
+                            symbol=trade_sym, direction="SELL", offset="OPEN",
+                            volume=g.lot_per_grid, limit_price=bid1,
                         )
                     elif lv.has_position and i > 0 and last_p <= g.levels[i - 1].price:
                         pnl = (lv.entry_price - ask1) * mult * g.lot_per_grid
@@ -441,11 +448,8 @@ class TqGatewayCore:
                         g.realized_profit += pnl
                         g.last_trigger_note = f"格#{i + 1} 触发买平 @ {ask1:.2f} ({pnl:+.1f})"
                         api.insert_order(
-                            symbol=trade_sym,
-                            direction="BUY",
-                            offset="CLOSE",
-                            volume=g.lot_per_grid,
-                            limit_price=ask1,
+                            symbol=trade_sym, direction="BUY", offset="CLOSE",
+                            volume=g.lot_per_grid, limit_price=ask1,
                         )
 
     def _build_snapshot(
@@ -463,10 +467,10 @@ class TqGatewayCore:
         for sym in self.symbols:
             q = quotes[sym]
             last_p = safe_float(q.last_price)
-            pre_close = safe_float(q.pre_close, last_p)
+            pre_close = safe_float(q.pre_settlement, safe_float(q.pre_close, last_p))
             tick = safe_float(q.price_tick, 1.0)
             mult = safe_float(q.volume_multiple, 10.0)
-            chg = last_p - pre_close
+            chg = last_p - pre_close if last_p > 0 and pre_close > 0 else 0.0
             chg_pct = (chg / pre_close * 100.0) if pre_close > 0 else 0.0
 
             instruments_out.append(
@@ -611,56 +615,72 @@ class TqGatewayCore:
 
 
 async def run_server() -> None:
-    load_dotenv()
-    username = os.getenv("TQ_USERNAME", "").strip()
-    password = os.getenv("TQ_PASSWORD", "").strip()
-    if not username or not password:
-        raise SystemExit("请先在 tq_gateway/.env 中配置 TQ_USERNAME 和 TQ_PASSWORD")
-
+    load_local_env()
     init_balance = float(os.getenv("TQ_INIT_BALANCE", "500000"))
-    raw_symbols = os.getenv(
-        "TQ_SYMBOLS", ",".join(s[0] for s in DEFAULT_SYMBOLS)
-    )
-    symbols = [s.strip() for s in raw_symbols.split(",") if s.strip()]
-    host = os.getenv("GATEWAY_HOST", "0.0.0.0")
+    raw_symbols = os.getenv("TQ_SYMBOLS", ",".join(DEFAULT_SYMBOLS))
+    default_symbols = [s.strip() for s in raw_symbols.split(",") if s.strip()]
+    host = os.getenv("GATEWAY_HOST", "127.0.0.1")
     port = int(os.getenv("GATEWAY_PORT", "8765"))
 
-    core = TqGatewayCore(username, password, init_balance, symbols)
-    core.start()
+    core_holder: Dict[str, Optional[TqGatewayCore]] = {"core": None}
+    username = os.getenv("TQ_USERNAME", "").strip()
+    password = os.getenv("TQ_PASSWORD", "").strip()
+    if username and password:
+        c = TqGatewayCore(username, password, init_balance, default_symbols)
+        c.start()
+        core_holder["core"] = c
 
-    clients: set[WebSocketServerProtocol] = set()
+    clients: Set[Any] = set()
 
-    async def handler(ws: WebSocketServerProtocol) -> None:
+    async def handler(ws: Any) -> None:
         clients.add(ws)
         try:
+            if core_holder["core"] is None:
+                await ws.send(json.dumps({"type": "need_login", "message": "请在页面输入天勤账号密码登录"}, ensure_ascii=False))
             async for raw in ws:
                 try:
                     msg = json.loads(raw)
-                    core.enqueue_command(msg)
                 except json.JSONDecodeError:
                     await ws.send(json.dumps({"type": "error", "error": "invalid json"}))
+                    continue
+
+                if msg.get("action") == "login":
+                    u = str(msg.get("username") or "").strip()
+                    p = str(msg.get("password") or "").strip()
+                    syms = msg.get("symbols") or default_symbols
+                    if not u or not p:
+                        await ws.send(json.dumps({"type": "error", "error": "天勤账号和密码不能为空"}, ensure_ascii=False))
+                        continue
+                    if core_holder["core"] is not None:
+                        core_holder["core"].stop()
+                    new_core = TqGatewayCore(u, p, init_balance, list(syms))
+                    new_core.start()
+                    core_holder["core"] = new_core
+                    await ws.send(json.dumps({"type": "status", "message": "正在连接天勤实时行情..."}, ensure_ascii=False))
+                elif core_holder["core"] is not None:
+                    core_holder["core"].enqueue_command(msg)
         finally:
             clients.discard(ws)
 
     async def broadcaster() -> None:
         while True:
-            err = core.get_error()
-            snap = core.get_snapshot()
-            payload: Optional[str] = None
-            if err:
-                payload = json.dumps({"type": "error", "error": err}, ensure_ascii=False)
-            elif snap:
-                payload = json.dumps({"type": "snapshot", "data": snap}, ensure_ascii=False)
-
-            if payload and clients:
-                await asyncio.gather(
-                    *(c.send(payload) for c in list(clients)),
-                    return_exceptions=True,
-                )
+            core = core_holder["core"]
+            if core is not None and clients:
+                err = core.get_error()
+                snap = core.get_snapshot()
+                payload: Optional[str] = None
+                if err:
+                    payload = json.dumps({"type": "error", "error": err}, ensure_ascii=False)
+                elif snap:
+                    payload = json.dumps({"type": "snapshot", "data": snap}, ensure_ascii=False)
+                if payload:
+                    await asyncio.gather(
+                        *(c.send(payload) for c in list(clients)),
+                        return_exceptions=True,
+                    )
             await asyncio.sleep(0.5)
 
-    print(f"[TqGateway] 天勤模拟盘 WebSocket 网关启动: ws://{host}:{port}")
-    print(f"[TqGateway] 订阅合约: {', '.join(symbols)}")
+    print(f"[TqGateway] 天勤模拟盘 WebSocket 网关启动: ws://{host}:{port}", flush=True)
     async with websockets.serve(handler, host, port):
         await broadcaster()
 

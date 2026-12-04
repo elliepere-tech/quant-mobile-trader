@@ -1,7 +1,7 @@
 name: quant_mobile_trader
 description: Clean-room Flutter + Rust mobile paper trading client with quick ordering and grid strategy.
 publish_to: "none"
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   ffi: ^2.1.3
   web_socket_channel: ^3.0.1
+  path_provider: ^2.1.4
+  open_filex: ^4.5.0
 
 dev_dependencies:
   flutter_test:

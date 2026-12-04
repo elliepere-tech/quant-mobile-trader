@@ -745,7 +745,149 @@ class TradingController extends ChangeNotifier {
   TradingController() {
     _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
     snapshot = _localBackend.getSnapshot();
+    _seedDefaultStrategies();
     _startTimer();
+  }
+
+  void _seedDefaultStrategies() {
+    if (advancedGrids.isNotEmpty) return;
+    final firstSym = snapshot.instruments.isNotEmpty
+        ? snapshot.instruments.first.symbol
+        : 'rb2605';
+    final firstQuote = snapshot.quotes.isNotEmpty
+        ? snapshot.quotes.first.lastPrice
+        : 3420.0;
+    advancedGrids.addAll([
+      AdvancedGridStrategy(
+        id: 'ADV001',
+        symbol: firstSym,
+        name: 'Long 做多动态网格',
+        direction: 'Long',
+        planLots: 10,
+        lotsPerOrder: 1,
+        gridStepPoints: 2,
+        sellGap: 7,
+        buyGap: 5,
+        gearEnable: true,
+        stepWidenEnable: true,
+        pxFloor: null,
+        pxCeil: null,
+        active: false,
+        nextOpenPrice: firstQuote - 2,
+        activeSellGap: 7,
+        activeBuyGap: 6,
+        effectiveStepTicks: 2,
+        entries: const [],
+        pairCount: 0,
+        realizedPoints: 0.0,
+        lastEvent: '待启动 · 单击卡片调整参数',
+      ),
+      AdvancedGridStrategy(
+        id: 'ADV002',
+        symbol: firstSym,
+        name: 'Short 做空动态网格',
+        direction: 'Short',
+        planLots: 10,
+        lotsPerOrder: 1,
+        gridStepPoints: 2,
+        sellGap: 7,
+        buyGap: 5,
+        gearEnable: true,
+        stepWidenEnable: true,
+        pxFloor: null,
+        pxCeil: null,
+        active: false,
+        nextOpenPrice: firstQuote + 2,
+        activeSellGap: 6,
+        activeBuyGap: 7,
+        effectiveStepTicks: 2,
+        entries: const [],
+        pairCount: 0,
+        realizedPoints: 0.0,
+        lastEvent: '待启动 · 单击卡片调整参数',
+      ),
+    ]);
+    _advGridSeq = 3;
+  }
+
+  void updateAdvancedGrid(String id, AdvancedGridStrategy updated) {
+    final idx = advancedGrids.indexWhere((g) => g.id == id);
+    if (idx < 0) return;
+    final (sGap, bGap) = _resolveGear(updated, updated.heldLots);
+    final effStep = _resolveStepTicks(updated, updated.heldLots);
+    advancedGrids[idx] = updated.copyWith(
+      activeSellGap: sGap,
+      activeBuyGap: bGap,
+      effectiveStepTicks: effStep,
+    );
+    notifyListeners();
+  }
+
+  Map<String, dynamic> quickBacktestAdvancedGrid(String id) {
+    final g = advancedGrids.firstWhere((e) => e.id == id);
+    final iMatches = snapshot.instruments.where((e) => e.symbol == g.symbol);
+    final qMatches = snapshot.quotes.where((q) => q.symbol == g.symbol);
+    final tick = iMatches.isNotEmpty ? iMatches.first.tickSize : 1.0;
+    final startP = qMatches.isNotEmpty ? qMatches.first.lastPrice : 3420.0;
+    var p = startP;
+    final rng = Random(DateTime.now().millisecondsSinceEpoch);
+    final isLong = g.direction == 'Long';
+    final entries = <AdvancedGridEntry>[];
+    final initStep = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
+    var nextOpen = _roundToTick(isLong ? p - initStep : p + initStep, tick);
+    var pairs = 0;
+    var pts = 0.0;
+    var maxHeld = 0;
+    final gears = <String>{};
+
+    for (var t = 0; t < 500; t++) {
+      p = _roundToTick(
+        max(tick * 10, p + (startP - p) * 0.014 + (rng.nextDouble() - 0.5) * tick * 4.8),
+        tick,
+      );
+      final remain = <AdvancedGridEntry>[];
+      for (final e in entries) {
+        if (isLong ? p >= e.targetClosePrice : p <= e.targetClosePrice) {
+          pairs++;
+          pts += (isLong ? (p - e.entryPrice) : (e.entryPrice - p)) * e.volume;
+          final heldNow = remain.fold<int>(0, (s, x) => s + x.volume);
+          final (sg, bg) = _resolveGear(g, heldNow);
+          final refill = isLong ? bg : sg;
+          nextOpen = _roundToTick(isLong ? p - refill * tick : p + refill * tick, tick);
+        } else {
+          remain.add(e);
+        }
+      }
+      entries
+        ..clear()
+        ..addAll(remain);
+      final held = entries.fold<int>(0, (s, x) => s + x.volume);
+      if (held > maxHeld) maxHeld = held;
+      final (sg, bg) = _resolveGear(g, held);
+      gears.add('$sg/$bg');
+      final inBand = (g.pxFloor == null || p >= g.pxFloor!) &&
+          (g.pxCeil == null || p <= g.pxCeil!);
+      if (inBand && held + g.lotsPerOrder <= g.planLots && (isLong ? p <= nextOpen : p >= nextOpen)) {
+        final closeGap = isLong ? sg : bg;
+        final tc = _roundToTick(isLong ? p + closeGap * tick : p - closeGap * tick, tick);
+        entries.add(AdvancedGridEntry(id: t, entryPrice: p, targetClosePrice: tc, volume: g.lotsPerOrder));
+        final nextStepPts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick)) +
+            (_resolveStepTicks(g, held + g.lotsPerOrder) - g.gridStepPoints) * tick;
+        nextOpen = _roundToTick(isLong ? p - nextStepPts : p + nextStepPts, tick);
+      }
+    }
+    final floatPts = entries.fold<double>(
+      0.0,
+      (s, e) => s + (isLong ? (p - e.entryPrice) : (e.entryPrice - p)) * e.volume,
+    );
+    return {
+      'pairs': pairs,
+      'pts': pts,
+      'floatPts': floatPts,
+      'maxHeld': maxHeld,
+      'remainHeld': entries.fold<int>(0, (s, x) => s + x.volume),
+      'gears': gears.join(' → '),
+    };
   }
 
   String get backendLabel =>
