@@ -8,45 +8,87 @@ class UpdateInfo {
   final String version;
   final int buildNumber;
   final String apkUrl;
+  final bool isGitHubApiAsset;
   final String releaseNotes;
 
   const UpdateInfo({
     required this.version,
     required this.buildNumber,
     required this.apkUrl,
+    this.isGitHubApiAsset = false,
     required this.releaseNotes,
   });
 }
 
-class AppUpdater {
-  static const String currentVersion = '0.2.2';
-  static const int currentBuild = 4;
+class SavedUpdateConfig {
+  final String checkUrl;
+  final String token;
 
-  /// Default GitHub Releases latest endpoint (works directly if repo is public,
-  /// or with an optional token / custom server version.json URL).
+  const SavedUpdateConfig({required this.checkUrl, required this.token});
+}
+
+class AppUpdater {
+  static const String currentVersion = '0.2.3';
+  static const int currentBuild = 5;
+
   static const String defaultCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';
+  static const String lanCheckUrl =
+      'http://10.131.118.60:8788/release/version.json';
+
+  static Future<File> _configFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/update_config.json');
+  }
+
+  static Future<SavedUpdateConfig> loadConfig() async {
+    try {
+      final f = await _configFile();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        return SavedUpdateConfig(
+          checkUrl: (j['check_url'] as String?) ?? defaultCheckUrl,
+          token: (j['token'] as String?) ?? '',
+        );
+      }
+    } catch (_) {}
+    return const SavedUpdateConfig(checkUrl: defaultCheckUrl, token: '');
+  }
+
+  static Future<void> saveConfig(String checkUrl, String token) async {
+    try {
+      final f = await _configFile();
+      await f.writeAsString(jsonEncode({
+        'check_url': checkUrl.trim(),
+        'token': token.trim(),
+      }));
+    } catch (_) {}
+  }
 
   static Future<UpdateInfo?> checkForUpdate({
     String checkUrl = defaultCheckUrl,
     String? bearerToken,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    final hasToken = bearerToken != null && bearerToken.trim().isNotEmpty;
     try {
       final req = await client.getUrl(Uri.parse(checkUrl));
       req.headers.set('User-Agent', 'QuantMobileTrader/$currentVersion');
-      req.headers.set('Accept', 'application/json');
-      if (bearerToken != null && bearerToken.trim().isNotEmpty) {
+      req.headers.set('Accept', 'application/vnd.github+json');
+      if (hasToken) {
         req.headers.set('Authorization', 'Bearer ${bearerToken.trim()}');
       }
       final resp = await req.close();
       final body = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode == 404) {
+        throw Exception('私有仓库需填写一次 GitHub Token（或点下方切换局域网更新源）');
+      }
       if (resp.statusCode != 200) {
-        throw Exception('HTTP ${resp.statusCode}: 请确认仓库已设为公开或填写有效更新地址/Token');
+        throw Exception('HTTP ${resp.statusCode}');
       }
       final data = jsonDecode(body) as Map<String, dynamic>;
 
-      // Case 1: Custom version.json format {version, build, apk_url, notes}
+      // Case 1: Custom / LAN version.json format
       if (data.containsKey('apk_url')) {
         final remoteBuild = (data['build'] as num?)?.toInt() ?? 0;
         final remoteVer = (data['version'] as String?) ?? '0.0.0';
@@ -55,21 +97,29 @@ class AppUpdater {
             version: remoteVer,
             buildNumber: remoteBuild,
             apkUrl: data['apk_url'] as String,
+            isGitHubApiAsset: false,
             releaseNotes: (data['notes'] as String?) ?? '修复与功能优化',
           );
         }
         return null;
       }
 
-      // Case 2: GitHub Releases API format
+      // Case 2: GitHub Releases API format (supports Private repos via asset API url!)
       final tag = ((data['tag_name'] as String?) ?? '').replaceFirst(RegExp(r'^v'), '');
       final notes = (data['body'] as String?) ?? '新版本可用';
       final assets = (data['assets'] as List?) ?? const [];
       String? apkUrl;
+      bool useApiAsset = false;
       for (final a in assets) {
         final name = (a['name'] as String?) ?? '';
         if (name.endsWith('.apk')) {
-          apkUrl = a['browser_download_url'] as String?;
+          if (hasToken && a['url'] != null) {
+            // Private repo requires API asset URL + Accept: application/octet-stream
+            apkUrl = a['url'] as String?;
+            useApiAsset = true;
+          } else {
+            apkUrl = a['browser_download_url'] as String?;
+          }
           break;
         }
       }
@@ -78,6 +128,7 @@ class AppUpdater {
           version: tag,
           buildNumber: currentBuild + 1,
           apkUrl: apkUrl,
+          isGitHubApiAsset: useApiAsset,
           releaseNotes: notes,
         );
       }
@@ -88,14 +139,17 @@ class AppUpdater {
   }
 
   static Future<void> downloadAndInstall({
-    required String apkUrl,
+    required UpdateInfo info,
     String? bearerToken,
     required void Function(double progress) onProgress,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
     try {
-      final req = await client.getUrl(Uri.parse(apkUrl));
+      final req = await client.getUrl(Uri.parse(info.apkUrl));
       req.headers.set('User-Agent', 'QuantMobileTrader/$currentVersion');
+      if (info.isGitHubApiAsset) {
+        req.headers.set('Accept', 'application/octet-stream');
+      }
       if (bearerToken != null && bearerToken.trim().isNotEmpty) {
         req.headers.set('Authorization', 'Bearer ${bearerToken.trim()}');
       }

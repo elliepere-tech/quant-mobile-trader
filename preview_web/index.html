@@ -564,7 +564,7 @@ function resolveStepPts(basePts, tick, plan, held, widenOn) {
 }
 
 function openUpdateInfo() {
-  alert('当前版本：v0.2.2\n\n网页预览直接刷新即最新；\n手机安卓 APK 顶部也有相同的「🔄 更新」按钮，可直接在 App 内检查并下载覆盖安装新版本。');
+  alert('当前版本：v0.2.3\n\n仓库保持 Private 私有（别人无法查看或下载，代码里绝不含任何账号密码）。\n手机安卓 APK 支持私有 Token 更新与局域网秒更。');
 }
 function openContractModal() {
   renderContractModalList();
@@ -891,38 +891,40 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
       }
     } else { s.rollSide = ''; s.rollNeedPts = 0; }
 
-    // 4. 无成交重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 60s冷却 + 更优价校验）
+    // 4. 真空重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 每次搬计划5%(至少1笔)挂对手价直接成交 + 60s冷却）
     if (s.rearrangeOn && s.plan > 0) {
       const noFillSec = (nowMs - s.lastFillMs) / 1000;
       const coolSec = (nowMs - s.lastRearrangeMs) / 1000;
       const vac = 8 * inst.tick;
       if ((occ <= 0.10 || occ >= 0.90) && noFillSec >= 60 && coolSec >= 60) {
+        const batchOrders = Math.max(1, Math.round(s.plan * 0.05 / s.lot));
+        const qObj = state.quotes[inst.symbol];
+        const ask1 = qObj?.asks?.[0]?.p || lastP;
+        const bid1 = qObj?.bids?.[0]?.p || lastP;
         if (occ <= 0.10 && Math.abs(s.nextOpen - lastP) > vac) {
-          const nt = roundTick(lastP, inst.tick);
-          // 开仓单重排要求入场更好：做多新买价 < 原买价；做空新卖价 > 原卖价
-          const improves = isLong ? nt < s.nextOpen : nt > s.nextOpen;
-          if (improves) {
+          const nt = roundTick(isLong ? ask1 : bid1, inst.tick);
+          const pullsToward = isLong ? nt > s.nextOpen : nt < s.nextOpen;
+          if (pullsToward) {
             s.nextOpen = nt;
             s.lastRearrangeMs = nowMs; s.rearrangeCount++;
-            s.lastEvent = `[无成交重排] 低仓真空>8t，开仓单改更优价 ${s.nextOpen} (冷却60s)`;
+            s.lastEvent = `[真空重排] 低仓60s无成交，拉远单至对手价 ${s.nextOpen} (5%=${batchOrders}笔)`;
           }
         } else if (occ >= 0.90 && s.entries.length) {
-          let hasNear = false, sIdx = -1, sDist = Infinity;
-          s.entries.forEach((e, idx) => {
-            if (Math.abs(e.targetClose - lastP) <= vac) hasNear = true;
-            const d = isLong ? (e.entryPx - lastP) : (lastP - e.entryPx);
-            if (d > 0 && d < sDist) { sDist = d; sIdx = idx; }
-          });
-          if (!hasNear && sIdx >= 0) {
-            const cand = s.entries[sIdx];
-            const nc = roundTick(lastP, inst.tick);
-            // 平仓单重排要求躲单多赚：做多新卖平价 > 原挂价；做空新买平价 < 原挂价
-            const improves = isLong ? nc > cand.targetClose : nc < cand.targetClose;
-            if (improves) {
-              const oldC = cand.targetClose;
-              cand.targetClose = nc;
+          const hasNear = s.entries.some(e => Math.abs(e.targetClose - lastP) <= vac);
+          if (!hasNear) {
+            const tc = roundTick(isLong ? bid1 : ask1, inst.tick);
+            const cands = s.entries
+              .map((e, idx) => ({ e, idx, d: isLong ? (e.entryPx - lastP) : (lastP - e.entryPx) }))
+              .filter(x => x.d > 0 && (isLong ? tc < x.e.targetClose : tc > x.e.targetClose))
+              .sort((a, b) => a.d - b.d);
+            let moved = 0;
+            for (const item of cands.slice(0, batchOrders)) {
+              item.e.targetClose = tc;
+              moved++;
+            }
+            if (moved > 0) {
               s.lastRearrangeMs = nowMs; s.rearrangeCount++;
-              s.lastEvent = `[无成交重排] 满套真空>8t，搬最浅套单 ${oldC}→${nc} (冷却60s)`;
+              s.lastEvent = `[真空重排] 满套60s无成交，拉最浅 ${moved} 笔至对手价 ${tc} (冷却60s)`;
             }
           }
         }
@@ -1320,8 +1322,8 @@ function renderStrategyZone(box) {
 
       <div class="switch-row">
         <div>
-          <div>无成交重排 (60s无成交 + 上下8t真空)</div>
-          <div class="small">仅≤10%或≥90%触发，重排须更优价(做多卖平更高/买开更低)，60秒冷却 (已重排 ${s.rearrangeCount||0}次)</div>
+          <div>真空重排 (60s无成交 + 上下8t真空)</div>
+          <div class="small">仅≤10%或≥90%触发，每次拉计划5%(至少1笔)最浅套单挂对手价成交，60秒冷却 (已重排 ${s.rearrangeCount||0}次)</div>
         </div>
         <input type="checkbox" ${s.rearrangeOn!==false?'checked':''} onchange="updateStrat('${s.id}','rearrangeOn',this.checked)">
       </div>
@@ -1332,7 +1334,7 @@ function renderStrategyZone(box) {
         2. <b>自动调档(${s.gearOn?'开':'关'})</b>：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。<br>
         3. <b>步长放大(${s.widenOn?'开':'关'})</b>：持仓50%~90%步长叠加 +1~+5 tick。<br>
         4. <b>滚动移单(${s.rollOn!==false?'开 · 门槛'+(s.rollPoolPct??100)+'%':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${s.rollPoolPct??100}%（0%=无需盈利）即直接改挂贴价排队。<br>
-        5. <b>无成交重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时重排，要求更优价（做多：卖平须高于原挂价以躲单多赚，买开须低于原挂价以更好入场；做空镜像），60秒冷却。
+        5. <b>真空重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时，按计划5%(至少1笔)把最浅套单(或远端开仓单)拉到对手价直接成交解锁链条，60秒冷却。
       </div>
 
       <div class="row">

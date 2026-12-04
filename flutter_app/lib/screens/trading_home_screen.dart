@@ -560,9 +560,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     );
   }
 
-  void _showUpdateDialog() {
-    final urlCtrl = TextEditingController(text: AppUpdater.defaultCheckUrl);
-    final tokCtrl = TextEditingController();
+  Future<void> _showUpdateDialog() async {
+    final saved = await AppUpdater.loadConfig();
+    if (!mounted) return;
+    final urlCtrl = TextEditingController(text: saved.checkUrl);
+    final tokCtrl = TextEditingController(text: saved.token);
     String status = '当前版本：v${AppUpdater.currentVersion} (build ${AppUpdater.currentBuild})';
     UpdateInfo? found;
     double? progress;
@@ -573,47 +575,63 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
           backgroundColor: const Color(0xFF131722),
-          title: const Text('应用自动更新', style: TextStyle(fontSize: 16)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(status, style: const TextStyle(fontSize: 12, color: Color(0xFFFFCA28))),
-              const SizedBox(height: 10),
-              TextField(
-                controller: urlCtrl,
-                style: const TextStyle(fontSize: 11),
-                decoration: const InputDecoration(
-                  labelText: '更新源 (GitHub Release 或 version.json)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
+          title: const Text('私有安全自动更新', style: TextStyle(fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(status, style: const TextStyle(fontSize: 12, color: Color(0xFFFFCA28))),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    ActionChip(
+                      label: const Text('GitHub 私有源', style: TextStyle(fontSize: 11)),
+                      onPressed: () => setDlgState(() => urlCtrl.text = AppUpdater.defaultCheckUrl),
+                    ),
+                    ActionChip(
+                      label: const Text('局域网秒更源', style: TextStyle(fontSize: 11)),
+                      onPressed: () => setDlgState(() => urlCtrl.text = AppUpdater.lanCheckUrl),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: tokCtrl,
-                obscureText: true,
-                style: const TextStyle(fontSize: 11),
-                decoration: const InputDecoration(
-                  labelText: '可选 Token (私有仓库时填写)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: urlCtrl,
+                  style: const TextStyle(fontSize: 11),
+                  decoration: const InputDecoration(
+                    labelText: '更新源地址',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              if (found != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  '发现新版本 v${found!.version}\n${found!.releaseNotes}',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF4FC3F7)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: tokCtrl,
+                  obscureText: true,
+                  style: const TextStyle(fontSize: 11),
+                  decoration: const InputDecoration(
+                    labelText: '私有仓库 Token (填一次自动记住)',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
                 ),
+                if (found != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '发现新版本 v${found!.version}\n${found!.releaseNotes}',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF4FC3F7)),
+                  ),
+                ],
+                if (progress != null) ...[
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(value: progress),
+                  const SizedBox(height: 4),
+                  Text('下载中 ${(progress! * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11)),
+                ],
               ],
-              if (progress != null) ...[
-                const SizedBox(height: 10),
-                LinearProgressIndicator(value: progress),
-                const SizedBox(height: 4),
-                Text('下载中 ${(progress! * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11)),
-              ],
-            ],
+            ),
           ),
           actions: [
             TextButton(
@@ -627,8 +645,9 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                     : () async {
                         setDlgState(() {
                           busy = true;
-                          status = '正在检查最新版本...';
+                          status = '正在保存配置并检查新版本...';
                         });
+                        await AppUpdater.saveConfig(urlCtrl.text, tokCtrl.text);
                         try {
                           final info = await AppUpdater.checkForUpdate(
                             checkUrl: urlCtrl.text.trim(),
@@ -656,11 +675,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                         setDlgState(() {
                           busy = true;
                           progress = 0.0;
-                          status = '正在下载安装包...';
+                          status = '正在下载私有安装包...';
                         });
                         try {
                           await AppUpdater.downloadAndInstall(
-                            apkUrl: found!.apkUrl,
+                            info: found!,
                             bearerToken: tokCtrl.text.trim(),
                             onProgress: (p) => setDlgState(() => progress = p),
                           );
@@ -685,39 +704,65 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
 
   void _showTqGatewayDialog() {
     final urlCtrl = TextEditingController(
-      text: _ctrl.tqGatewayUrl ?? 'ws://192.168.1.100:8765',
+      text: _ctrl.tqGatewayUrl ?? 'ws://10.131.118.60:8765',
     );
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF131722),
-        title: const Text('连接天勤 (TqSdk) 模拟网关', style: TextStyle(fontSize: 16)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '请先在电脑或服务器运行 tq_gateway/server.py（在本地 .env 配置你的天勤账号密码），然后在下方填写网关地址：',
-              style: TextStyle(fontSize: 12, color: Color(0xFF8C96AD)),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'WebSocket 地址',
-                hintText: 'ws://192.168.x.x:8765',
-                isDense: true,
-                border: OutlineInputBorder(),
+        title: const Text('连接天勤 (TqSdk) 实时网关', style: TextStyle(fontSize: 16)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '填写运行 tq_gateway/server.py 的电脑局域网 IP 或云服务器地址（若网关尚未登录，可在下方一并填入天勤账号密码）：',
+                style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
               ),
-            ),
-            if (_ctrl.tqStatusMessage != null) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: urlCtrl,
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: 'WebSocket 网关地址',
+                  hintText: 'ws://10.131.118.60:8765',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(
-                _ctrl.tqStatusMessage!,
-                style: const TextStyle(fontSize: 11, color: Color(0xFFFFB74D)),
+              TextField(
+                controller: userCtrl,
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: '天勤账号 (网关已登录可留空)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                style: const TextStyle(fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: '天勤密码 (网关已登录可留空)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (_ctrl.tqStatusMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _ctrl.tqStatusMessage!,
+                  style: const TextStyle(fontSize: 11, color: Color(0xFFFFB74D)),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
         actions: [
           if (_ctrl.isTqConnected)
@@ -726,7 +771,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                 _ctrl.disconnectTqGateway();
                 Navigator.of(ctx).pop();
               },
-              child: const Text('断开并切回本地模拟', style: TextStyle(color: Color(0xFFEF5350))),
+              child: const Text('断开切回本地模拟', style: TextStyle(color: Color(0xFFEF5350))),
             ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -736,7 +781,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             onPressed: () {
               final url = urlCtrl.text.trim();
               if (url.isNotEmpty) {
-                _ctrl.connectTqGateway(url);
+                _ctrl.connectTqGateway(
+                  url,
+                  username: userCtrl.text,
+                  password: passCtrl.text,
+                );
               }
               Navigator.of(ctx).pop();
             },

@@ -32,10 +32,9 @@ except ImportError as exc:
 
 DEFAULT_SYMBOLS = [
     "DCE.p2705",
-    "KQ.m@DCE.p",
-    "KQ.m@SHFE.rb",
-    "KQ.m@SHFE.ag",
-    "KQ.m@CFFEX.IF",
+    "SHFE.rb2705",
+    "DCE.SPC y2705&p2705",
+    "SHFE.ag2703",
 ]
 
 
@@ -191,7 +190,8 @@ class TqGatewayCore:
             klines: Dict[str, Any] = {}
             positions: Dict[str, Any] = {}
 
-            for sym in self.symbols:
+            for raw_sym in self.symbols:
+                sym = "DCE.SPC y2705&p2705" if raw_sym == "SPC y2705&p2705" else raw_sym
                 try:
                     quotes[sym] = api.get_quote(sym)
                     klines[sym] = api.get_kline_serial(sym, duration_seconds=60, data_length=60)
@@ -466,17 +466,24 @@ class TqGatewayCore:
 
         for sym in self.symbols:
             q = quotes[sym]
-            last_p = safe_float(q.last_price)
-            pre_close = safe_float(q.pre_settlement, safe_float(q.pre_close, last_p))
+            pre_close = safe_float(q.pre_settlement, safe_float(q.pre_close, 0.0))
+            raw_last = safe_float(q.last_price, float("nan"))
+            # 休市/未成交合约回退到昨收/昨结，避免显示 0.0（注意 SPC 价差允许负数！）
+            if math.isnan(raw_last) or (not sym.startswith("DCE.SPC") and "SPC" not in sym and raw_last <= 0):
+                last_p = safe_float(q.close, pre_close)
+            else:
+                last_p = raw_last
             tick = safe_float(q.price_tick, 1.0)
             mult = safe_float(q.volume_multiple, 10.0)
-            chg = last_p - pre_close if last_p > 0 and pre_close > 0 else 0.0
-            chg_pct = (chg / pre_close * 100.0) if pre_close > 0 else 0.0
+            chg = (last_p - pre_close) if pre_close != 0 else 0.0
+            chg_pct = (chg / abs(pre_close) * 100.0) if pre_close != 0 else 0.0
+            # 对前端统一合约名（把 DCE.SPC y2705&p2705 兼容显示为 SPC y2705&p2705）
+            ui_sym = "SPC y2705&p2705" if sym == "DCE.SPC y2705&p2705" else sym
 
             instruments_out.append(
                 {
-                    "symbol": sym,
-                    "name": getattr(q, "instrument_name", "") or sym,
+                    "symbol": ui_sym,
+                    "name": getattr(q, "instrument_name", "") or ui_sym,
                     "exchange": sym.split(".")[0] if "." in sym else "TQ",
                     "tick_size": tick,
                     "multiplier": mult,
@@ -503,7 +510,7 @@ class TqGatewayCore:
 
             quotes_out.append(
                 {
-                    "symbol": sym,
+                    "symbol": ui_sym,
                     "last_price": last_p,
                     "pre_close": pre_close,
                     "open": safe_float(q.open, last_p),
@@ -521,8 +528,8 @@ class TqGatewayCore:
             df = klines[sym]
             bars = []
             for _, row in df.tail(60).iterrows():
-                c = safe_float(row.get("close"))
-                if c <= 0:
+                c = safe_float(row.get("close"), float("nan"))
+                if math.isnan(c) or ("SPC" not in sym and c <= 0):
                     continue
                 bars.append(
                     {
@@ -534,7 +541,7 @@ class TqGatewayCore:
                         "volume": safe_int(row.get("volume")),
                     }
                 )
-            klines_out[sym] = bars
+            klines_out[ui_sym] = bars
 
         positions_out = []
         for sym, pos in positions.items():
@@ -619,7 +626,7 @@ async def run_server() -> None:
     init_balance = float(os.getenv("TQ_INIT_BALANCE", "500000"))
     raw_symbols = os.getenv("TQ_SYMBOLS", ",".join(DEFAULT_SYMBOLS))
     default_symbols = [s.strip() for s in raw_symbols.split(",") if s.strip()]
-    host = os.getenv("GATEWAY_HOST", "127.0.0.1")
+    host = os.getenv("GATEWAY_HOST", "0.0.0.0")
     port = int(os.getenv("GATEWAY_PORT", "8765"))
 
     core_holder: Dict[str, Optional[TqGatewayCore]] = {"core": None}

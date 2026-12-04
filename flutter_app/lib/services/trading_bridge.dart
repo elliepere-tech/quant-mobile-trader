@@ -767,9 +767,10 @@ class TradingController extends ChangeNotifier {
   // Optional remote TqSdk WebSocket gateway connection
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSub;
+  bool _hasReceivedTqSnapshot = false;
   String? tqGatewayUrl;
   String? tqStatusMessage;
-  bool get isTqConnected => _wsChannel != null;
+  bool get isTqConnected => _wsChannel != null && _hasReceivedTqSnapshot;
 
   // Advanced dynamic chain grid strategies (LongP2705_pure.py parameter model)
   final List<AdvancedGridStrategy> advancedGrids = [];
@@ -922,14 +923,31 @@ class TradingController extends ChangeNotifier {
   String get backendLabel =>
       isTqConnected ? '天勤 TqSim' : _localBackend.backendLabel;
 
-  Future<void> connectTqGateway(String url) async {
+  Future<void> connectTqGateway(
+    String url, {
+    String? username,
+    String? password,
+  }) async {
     await disconnectTqGateway();
     try {
       final channel = WebSocketChannel.connect(Uri.parse(url));
       _wsChannel = channel;
+      _hasReceivedTqSnapshot = false;
       tqGatewayUrl = url;
       tqStatusMessage = '正在连接天勤网关...';
       notifyListeners();
+
+      if (username != null &&
+          username.trim().isNotEmpty &&
+          password != null &&
+          password.trim().isNotEmpty) {
+        channel.sink.add(jsonEncode({
+          'action': 'login',
+          'username': username.trim(),
+          'password': password.trim(),
+          'symbols': snapshot.instruments.map((i) => i.symbol).toList(),
+        }));
+      }
 
       _wsSub = channel.stream.listen(
         (raw) {
@@ -937,11 +955,18 @@ class TradingController extends ChangeNotifier {
           if (msg['type'] == 'snapshot' && msg['data'] != null) {
             snapshot =
                 EngineSnapshot.fromJson(msg['data'] as Map<String, dynamic>);
+            _hasReceivedTqSnapshot = true;
             if (!snapshot.quotes.any((q) => q.symbol == selectedSymbol) &&
                 snapshot.quotes.isNotEmpty) {
               selectedSymbol = snapshot.quotes.first.symbol;
             }
             tqStatusMessage = null;
+            notifyListeners();
+          } else if (msg['type'] == 'need_login') {
+            tqStatusMessage = msg['message'] as String? ?? '请输入天勤账号密码登录';
+            notifyListeners();
+          } else if (msg['type'] == 'status') {
+            tqStatusMessage = msg['message'] as String?;
             notifyListeners();
           } else if (msg['type'] == 'error') {
             tqStatusMessage = msg['error'] as String?;
@@ -970,6 +995,7 @@ class TradingController extends ChangeNotifier {
     _wsSub = null;
     await _wsChannel?.sink.close();
     _wsChannel = null;
+    _hasReceivedTqSnapshot = false;
     snapshot = _localBackend.getSnapshot();
     if (!snapshot.quotes.any((q) => q.symbol == selectedSymbol) &&
         snapshot.quotes.isNotEmpty) {
@@ -1327,8 +1353,8 @@ class TradingController extends ChangeNotifier {
         rollNeedPts = 0.0;
       }
 
-      // 4. 无成交重排（与 LongP2705_pure.py _vacuum_move_tick 一致：
-      //    60秒无成交 + 60秒节流 + 仅在 <=10% 或 >=90% 极端仓位 + 上下8tick真空）
+      // 4. 真空重排（与 LongP2705_pure.py _vacuum_move_tick 一致：
+      //    60秒无成交 + 60秒冷却 + 仅<=10%或>=90% + 上下8tick真空 + 每次搬计划5%(至少1笔)挂对手价直接成交）
       if (g.rearrangeEnable && g.planLots > 0) {
         final noFillElapsedSec = (nowMs - lastFillMs) / 1000.0;
         final cooldownElapsedSec = (nowMs - lastRearrangeMs) / 1000.0;
@@ -1337,48 +1363,56 @@ class TradingController extends ChangeNotifier {
             noFillElapsedSec >= g.noFillRearrangeSec &&
             cooldownElapsedSec >= 60.0) {
           final vacuumDist = 8.0 * tick;
+          final batchOrders = max(1, (g.planLots * 0.05 / g.lotsPerOrder).round());
+          final ask1 = quote.asks.isNotEmpty ? quote.asks.first.price : lastP;
+          final bid1 = quote.bids.isNotEmpty ? quote.bids.first.price : lastP;
+
           if (occ <= 0.10 && (nextOpenPx - lastP).abs() > vacuumDist) {
-            final targetOpen = _roundToTick(lastP, tick);
-            // 开仓单重排要求入场价更好：做多新买价 < 原买价，做空新卖价 > 原卖价
-            final openImproves = isLong ? targetOpen < nextOpenPx : targetOpen > nextOpenPx;
-            if (openImproves) {
+            // 低仓/空仓重排：把远端开仓单拉向对手价直接成交（做多挂卖一 ask1，做空挂买一 bid1）
+            final targetOpen = _roundToTick(isLong ? ask1 : bid1, tick);
+            final pullsTowardMarket = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
+            if (pullsTowardMarket) {
               nextOpenPx = targetOpen;
               lastRearrangeMs = nowMs;
               rearrangeCount += 1;
-              lastEvent = '[无成交重排] 低仓真空>8t，开仓单改更优价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
+              lastEvent = '[真空重排] 低仓60s无成交，拉远单至对手价 ${nextOpenPx.toStringAsFixed(1)} (5%计划=${batchOrders}笔)';
             }
           } else if (occ >= 0.90 && remaining.isNotEmpty) {
-            int? shallowIdx;
-            double shallowDist = double.infinity;
-            bool hasNearClose = false;
-            for (var ei = 0; ei < remaining.length; ei++) {
-              final e = remaining[ei];
-              if ((e.targetClosePrice - lastP).abs() <= vacuumDist) {
-                hasNearClose = true;
+            final hasNearClose = remaining.any((e) => (e.targetClosePrice - lastP).abs() <= vacuumDist);
+            if (!hasNearClose) {
+              // 满套重排：挑套得最浅的 batchOrders 笔平仓单，拉到对手价（做多卖平挂买一 bid1，做空买平挂卖一 ask1）
+              final targetClose = _roundToTick(isLong ? bid1 : ask1, tick);
+              final candidates = <int>[];
+              for (var ei = 0; ei < remaining.length; ei++) {
+                final e = remaining[ei];
+                final dist = isLong ? (e.entryPrice - lastP) : (lastP - e.entryPrice);
+                final pullsTowardMarket = isLong
+                    ? targetClose < e.targetClosePrice
+                    : targetClose > e.targetClosePrice;
+                if (dist > 0 && pullsTowardMarket) {
+                  candidates.add(ei);
+                }
               }
-              final dist = isLong ? (e.entryPrice - lastP) : (lastP - e.entryPrice);
-              if (dist > 0 && dist < shallowDist) {
-                shallowDist = dist;
-                shallowIdx = ei;
-              }
-            }
-            if (!hasNearClose && shallowIdx != null) {
-              final cand = remaining[shallowIdx];
-              final newClose = _roundToTick(lastP, tick);
-              // 平仓单重排要求价格更优（躲单多赚）：做多卖平新价 > 原挂价；做空买平新价 < 原挂价
-              final closeImproves = isLong
-                  ? newClose > cand.targetClosePrice
-                  : newClose < cand.targetClosePrice;
-              if (closeImproves) {
-                remaining[shallowIdx] = AdvancedGridEntry(
+              candidates.sort((a, b) {
+                final da = isLong ? (remaining[a].entryPrice - lastP) : (lastP - remaining[a].entryPrice);
+                final db = isLong ? (remaining[b].entryPrice - lastP) : (lastP - remaining[b].entryPrice);
+                return da.compareTo(db);
+              });
+              var moved = 0;
+              for (final idx in candidates.take(batchOrders)) {
+                final cand = remaining[idx];
+                remaining[idx] = AdvancedGridEntry(
                   id: cand.id,
                   entryPrice: cand.entryPrice,
-                  targetClosePrice: newClose,
+                  targetClosePrice: targetClose,
                   volume: cand.volume,
                 );
+                moved++;
+              }
+              if (moved > 0) {
                 lastRearrangeMs = nowMs;
                 rearrangeCount += 1;
-                lastEvent = '[无成交重排] 满套真空>8t，搬最浅套单 ${cand.targetClosePrice.toStringAsFixed(1)}→${newClose.toStringAsFixed(1)} (冷却60s)';
+                lastEvent = '[真空重排] 满套60s无成交，拉最浅 $moved 笔至对手价 ${targetClose.toStringAsFixed(1)} (冷却60s)';
               }
             }
           }
