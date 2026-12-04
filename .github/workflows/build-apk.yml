@@ -29,6 +29,7 @@ jobs:
         run: |
           flutter create . --platforms=android
           python3 -c '
+          import re
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p).read()
           perms = [
@@ -41,6 +42,11 @@ jobs:
           if "usesCleartextTraffic" not in s:
               s = s.replace("<application", "<application android:usesCleartextTraffic=\"true\"", 1)
           open(p, "w").write(s)
+
+          sp = "android/settings.gradle"
+          ss = open(sp).read()
+          ss = re.sub(r"(id\s+\"org\.jetbrains\.kotlin\.android\"\s+version\s+\")[0-9.]+(\")", r"\g<1>1.9.24\g<2>", ss)
+          open(sp, "w").write(ss)
           '
           flutter pub get
           flutter build apk --release
