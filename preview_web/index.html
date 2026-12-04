@@ -891,7 +891,7 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
       }
     } else { s.rollSide = ''; s.rollNeedPts = 0; }
 
-    // 4. 无成交重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 60s冷却 + 价格方向校验）
+    // 4. 无成交重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 60s冷却 + 更优价校验）
     if (s.rearrangeOn && s.plan > 0) {
       const noFillSec = (nowMs - s.lastFillMs) / 1000;
       const coolSec = (nowMs - s.lastRearrangeMs) / 1000;
@@ -899,11 +899,12 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
       if ((occ <= 0.10 || occ >= 0.90) && noFillSec >= 60 && coolSec >= 60) {
         if (occ <= 0.10 && Math.abs(s.nextOpen - lastP) > vac) {
           const nt = roundTick(lastP, inst.tick);
-          const improves = isLong ? nt > s.nextOpen : nt < s.nextOpen;
+          // 开仓单重排要求入场更好：做多新买价 < 原买价；做空新卖价 > 原卖价
+          const improves = isLong ? nt < s.nextOpen : nt > s.nextOpen;
           if (improves) {
             s.nextOpen = nt;
             s.lastRearrangeMs = nowMs; s.rearrangeCount++;
-            s.lastEvent = `[无成交重排] 低仓真空>8t，拉开仓单至 ${s.nextOpen} (冷却60s)`;
+            s.lastEvent = `[无成交重排] 低仓真空>8t，开仓单改更优价 ${s.nextOpen} (冷却60s)`;
           }
         } else if (occ >= 0.90 && s.entries.length) {
           let hasNear = false, sIdx = -1, sDist = Infinity;
@@ -915,7 +916,8 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
           if (!hasNear && sIdx >= 0) {
             const cand = s.entries[sIdx];
             const nc = roundTick(lastP, inst.tick);
-            const improves = isLong ? nc < cand.targetClose : nc > cand.targetClose;
+            // 平仓单重排要求躲单多赚：做多新卖平价 > 原挂价；做空新买平价 < 原挂价
+            const improves = isLong ? nc > cand.targetClose : nc < cand.targetClose;
             if (improves) {
               const oldC = cand.targetClose;
               cand.targetClose = nc;
@@ -1319,7 +1321,7 @@ function renderStrategyZone(box) {
       <div class="switch-row">
         <div>
           <div>无成交重排 (60s无成交 + 上下8t真空)</div>
-          <div class="small">仅≤10%或≥90%触发，重排卖平价须低于原价，60秒冷却 (已重排 ${s.rearrangeCount||0}次)</div>
+          <div class="small">仅≤10%或≥90%触发，重排须更优价(做多卖平更高/买开更低)，60秒冷却 (已重排 ${s.rearrangeCount||0}次)</div>
         </div>
         <input type="checkbox" ${s.rearrangeOn!==false?'checked':''} onchange="updateStrat('${s.id}','rearrangeOn',this.checked)">
       </div>
@@ -1329,8 +1331,8 @@ function renderStrategyZone(box) {
         1. <b>链式挂单</b>：开仓成交按方向参数挂止盈，平仓后链式回补。<br>
         2. <b>自动调档(${s.gearOn?'开':'关'})</b>：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。<br>
         3. <b>步长放大(${s.widenOn?'开':'关'})</b>：持仓50%~90%步长叠加 +1~+5 tick。<br>
-        4. <b>滚动移单(${s.rollOn!==false?'开 · 门槛'+(s.rollPoolPct??100)+'%':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%进/≤85%退；盈利池攒够最浅套单套牢点数的${s.rollPoolPct??100}%（0%=无需盈利）即直接改挂贴价排队（做多须低于原卖价，做空须高于原买价）。<br>
-        5. <b>无成交重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时拉单贴盘口（满套做多卖平须低于原价、做空买平须高于原价），60秒节流防连环割肉。
+        4. <b>滚动移单(${s.rollOn!==false?'开 · 门槛'+(s.rollPoolPct??100)+'%':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${s.rollPoolPct??100}%（0%=无需盈利）即直接改挂贴价排队。<br>
+        5. <b>无成交重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时重排，要求更优价（做多：卖平须高于原挂价以躲单多赚，买开须低于原挂价以更好入场；做空镜像），60秒冷却。
       </div>
 
       <div class="row">

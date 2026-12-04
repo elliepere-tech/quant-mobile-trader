@@ -399,7 +399,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 dense: true,
                 title: const Text('无成交重排 (60s无成交 + 上下8t真空)', style: TextStyle(fontSize: 12)),
                 subtitle: Text(
-                  '仅≤10%或≥90%触发，重排卖平价严格低于原挂价，60秒冷却（已重排 ${g.rearrangeCount}次）',
+                  '仅≤10%或≥90%触发，重排须更优价（做多卖平更高/买开更低），60秒冷却（已重排 ${g.rearrangeCount}次）',
                   style: const TextStyle(fontSize: 10, color: Color(0xFF8C96AD)),
                 ),
                 value: g.rearrangeEnable,
@@ -429,8 +429,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       '1. 链式挂单：每价位最多1笔，开仓成交按方向参数挂止盈平仓，平仓后再链式回补。\n'
                       '2. 自动调档(${g.gearEnable ? "开" : "关"})：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。\n'
                       '3. 步长放大(${g.stepWidenEnable ? "开" : "关"})：持仓50%~90%时开仓步长递增 +1~+5 tick，止盈间距不变。\n'
-                      '4. 滚动移单(${g.rollEnable ? "开 · 门槛${g.rollPoolPct}%" : "关"})：低仓<10%进/≥15%退，满仓≥90%进/≤85%退；平仓利润入池，攒够最浅套单套牢点数的${g.rollPoolPct}%（0%=无需盈利）即直接改挂贴价排队（做多须低于原卖价，做空须高于原买价）。\n'
-                      '5. 无成交重排(${g.rearrangeEnable ? "开" : "关"})：仅≤10%或≥90%仓位，满${g.noFillRearrangeSec}秒无成交且上下8tick真空时拉单贴盘口（满套做多卖平须低于原价、做空买平须高于原价），60秒冷却防连环割肉。',
+                      '4. 滚动移单(${g.rollEnable ? "开 · 门槛${g.rollPoolPct}%" : "关"})：低仓<10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${g.rollPoolPct}%（0%=无需盈利）即直接改挂贴价排队。\n'
+                      '5. 无成交重排(${g.rearrangeEnable ? "开" : "关"})：仅≤10%或≥90%仓位，满${g.noFillRearrangeSec}秒无成交且上下8tick真空时重排，要求更优价（做多：卖平须高于原挂价以躲单多赚，买开须低于原挂价以更好入场；做空镜像），60秒冷却。',
                       style: const TextStyle(fontSize: 10.5, height: 1.45, color: Color(0xFFB0BAC9)),
                     ),
                   ],

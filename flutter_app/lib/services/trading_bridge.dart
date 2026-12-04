@@ -1339,12 +1339,13 @@ class TradingController extends ChangeNotifier {
           final vacuumDist = 8.0 * tick;
           if (occ <= 0.10 && (nextOpenPx - lastP).abs() > vacuumDist) {
             final targetOpen = _roundToTick(lastP, tick);
-            final openImproves = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
+            // 开仓单重排要求入场价更好：做多新买价 < 原买价，做空新卖价 > 原卖价
+            final openImproves = isLong ? targetOpen < nextOpenPx : targetOpen > nextOpenPx;
             if (openImproves) {
               nextOpenPx = targetOpen;
               lastRearrangeMs = nowMs;
               rearrangeCount += 1;
-              lastEvent = '[无成交重排] 低仓真空>8t，拉开仓单贴价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
+              lastEvent = '[无成交重排] 低仓真空>8t，开仓单改更优价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
             }
           } else if (occ >= 0.90 && remaining.isNotEmpty) {
             int? shallowIdx;
@@ -1364,10 +1365,10 @@ class TradingController extends ChangeNotifier {
             if (!hasNearClose && shallowIdx != null) {
               final cand = remaining[shallowIdx];
               final newClose = _roundToTick(lastP, tick);
-              // 做多卖平重排要求新价严格低于原挂价；做空买平要求新价严格高于原挂价
+              // 平仓单重排要求价格更优（躲单多赚）：做多卖平新价 > 原挂价；做空买平新价 < 原挂价
               final closeImproves = isLong
-                  ? newClose < cand.targetClosePrice
-                  : newClose > cand.targetClosePrice;
+                  ? newClose > cand.targetClosePrice
+                  : newClose < cand.targetClosePrice;
               if (closeImproves) {
                 remaining[shallowIdx] = AdvancedGridEntry(
                   id: cand.id,
