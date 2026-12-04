@@ -251,10 +251,9 @@
 <script>
 let INSTRUMENTS = [
   { symbol: 'DCE.p2705', name: '棕榈油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8420 },
-  { symbol: 'KQ.m@DCE.p', name: '棕榈油主力', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8650 },
-  { symbol: 'KQ.m@SHFE.rb', name: '螺纹钢主力', tick: 1, mult: 10, margin: 0.10, fee: 4.5, base: 3420 },
-  { symbol: 'KQ.m@SHFE.ag', name: '沪银主力', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 7850 },
-  { symbol: 'KQ.m@CFFEX.IF', name: '沪深300主力', tick: 0.2, mult: 300, margin: 0.12, fee: 28.0, base: 3960 },
+  { symbol: 'SHFE.rb2705', name: '螺纹钢2705', tick: 1, mult: 10, margin: 0.10, fee: 4.5, base: 3420 },
+  { symbol: 'SPC y2705&p2705', name: '豆棕价差 y-p', tick: 2, mult: 10, margin: 0.10, fee: 5.0, base: -380, allowNeg: true },
+  { symbol: 'SHFE.ag2703', name: '沪银主力2703', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 7850 },
 ];
 
 const state = {
@@ -283,14 +282,14 @@ const state = {
   lastBacktest: null,
   strategies: [
     {
-      id: 'STR001',
+      id: 'STR_P_LONG',
       type: 'adv',
       name: 'LongP2705 做多动态网格',
       symbol: 'DCE.p2705',
       dir: 'Long',
       plan: 10,
       lot: 1,
-      stepPoints: 2,   // 单位：点（自动按合约 tick 对齐，不再多乘 tick）
+      stepPoints: 2,
       gearOn: true,
       sellGap: 7,
       buyGap: 5,
@@ -304,13 +303,13 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: '待启动 · 单击卡片调整参数',
+      lastEvent: 'p2705 专属 · 单击修改参数',
     },
     {
-      id: 'STR002',
+      id: 'STR_P_SHORT',
       type: 'adv',
-      name: 'ShortP 做空动态网格',
-      symbol: 'KQ.m@DCE.p',
+      name: 'ShortP2705 做空动态网格',
+      symbol: 'DCE.p2705',
       dir: 'Short',
       plan: 10,
       lot: 1,
@@ -328,13 +327,37 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: '待启动 · 单击卡片调整参数',
+      lastEvent: 'p2705 专属 · 单击修改参数',
     },
     {
-      id: 'STR003',
+      id: 'STR_RB_LONG',
+      type: 'adv',
+      name: 'rb2705 做多动态网格',
+      symbol: 'SHFE.rb2705',
+      dir: 'Long',
+      plan: 10,
+      lot: 1,
+      stepPoints: 2,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '7/6',
+      effStepPts: 2,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: 'rb2705 专属 · 单击修改参数',
+    },
+    {
+      id: 'STR_RB_BASIC',
       type: 'basic',
-      name: '螺纹钢 中性区间网格',
-      symbol: 'KQ.m@SHFE.rb',
+      name: 'rb2705 中性区间网格',
+      symbol: 'SHFE.rb2705',
       mode: 'Neutral',
       lower: 3360,
       upper: 3480,
@@ -343,7 +366,103 @@ const state = {
       active: false,
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: '待启动 · 单击卡片调整参数',
+      lastEvent: 'rb2705 专属 · 单击修改参数',
+    },
+    {
+      id: 'STR_SPC_SHORT',
+      type: 'adv',
+      name: 'SPC y2705&p2705 做空价差网格',
+      symbol: 'SPC y2705&p2705',
+      dir: 'Short',
+      plan: 10,
+      lot: 1,
+      stepPoints: 2,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '6/7',
+      effStepPts: 2,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: '豆棕价差专属 · 支持负价差区间',
+    },
+    {
+      id: 'STR_SPC_LONG',
+      type: 'adv',
+      name: 'SPC y2705&p2705 做多价差网格',
+      symbol: 'SPC y2705&p2705',
+      dir: 'Long',
+      plan: 10,
+      lot: 1,
+      stepPoints: 2,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '7/6',
+      effStepPts: 2,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: '豆棕价差专属 · 支持负价差区间',
+    },
+    {
+      id: 'STR_AG_LONG',
+      type: 'adv',
+      name: 'ag2703 白银做多动态网格',
+      symbol: 'SHFE.ag2703',
+      dir: 'Long',
+      plan: 10,
+      lot: 1,
+      stepPoints: 3,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '7/6',
+      effStepPts: 3,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: 'ag2703 专属 · 单击修改参数',
+    },
+    {
+      id: 'STR_AG_SHORT',
+      type: 'adv',
+      name: 'ag2703 白银做空动态网格',
+      symbol: 'SHFE.ag2703',
+      dir: 'Short',
+      plan: 10,
+      lot: 1,
+      stepPoints: 3,
+      gearOn: true,
+      sellGap: 7,
+      buyGap: 5,
+      widenOn: true,
+      floor: '',
+      ceil: '',
+      active: false,
+      activeGear: '6/7',
+      effStepPts: 3,
+      nextOpen: 0,
+      entries: [],
+      pairCount: 0,
+      realizedPts: 0,
+      lastEvent: 'ag2703 专属 · 单击修改参数',
     },
   ],
 };
@@ -364,7 +483,8 @@ function initMarket() {
     for (let i = 0; i < 48; i++) {
       const o = p; let h = o, l = o;
       for (let j = 0; j < 4; j++) {
-        p = roundTick(Math.max(inst.tick * 10, p + (Math.random() - 0.5) * inst.tick * 5), inst.tick);
+        const raw = p + (Math.random() - 0.5) * inst.tick * 5;
+        p = roundTick(inst.allowNeg ? raw : Math.max(inst.tick * 10, raw), inst.tick);
         h = Math.max(h, p); l = Math.min(l, p);
       }
       bars.push({ o, h, l, c: p });
@@ -567,7 +687,8 @@ function stepMarket() {
     const prev = state.quotes[inst.symbol];
     const drift = (inst.base - prev.last) * 0.015;
     const shock = (Math.random() - 0.5) * inst.tick * 4.5;
-    const next = roundTick(Math.max(inst.tick * 10, prev.last + drift + shock), inst.tick);
+    const rawNext = prev.last + drift + shock;
+    const next = roundTick(inst.allowNeg ? rawNext : Math.max(inst.tick * 10, rawNext), inst.tick);
     state.quotes[inst.symbol] = buildQuote(inst, next);
     const bars = state.klines[inst.symbol];
     if (state.tickSeq % 6 === 0) {
@@ -733,7 +854,12 @@ function toggleFeed() {
   document.getElementById('pauseBtn').textContent = state.running ? '⏸' : '▶';
 }
 function setTab(i) { state.tab = i; render(); }
-function selectSym(sym) { state.symbol = sym; render(); }
+function selectSym(sym) {
+  state.symbol = sym;
+  state.editingId = null; // 切换合约自动切回该合约的策略列表
+  state.lastBacktest = null;
+  render();
+}
 function pickPx(px) { state.priceMode = 'Limit'; state.limitPrice = px; render(); }
 
 function render() {
@@ -854,20 +980,21 @@ function renderPosTab(box) {
 }
 
 function renderStrategyZone(box) {
-  // 视图 A：策略列表（单击任意一条进入参数修改页）
+  // 只展示当前选中合约对应的策略
+  const scoped = state.strategies.filter(s => s.symbol === state.symbol);
+
+  // 视图 A：当前合约的策略列表（单击任意一条进入参数修改页）
   if (!state.editingId) {
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
         <div>
-          <b style="font-size:14px">策略列表 (${state.strategies.length})</b>
-          <div class="small">单击任意策略即可修改参数与测试</div>
-        </div>
-        <div style="display:flex;gap:5px">
-          <button class="icon-btn" style="background:var(--pri);border-color:var(--pri)" onclick="addNewStrategy('adv')">+ 动态网格</button>
-          <button class="icon-btn" onclick="addNewStrategy('basic')">+ 区间网格</button>
+          <b style="font-size:14px">${state.symbol} 可用策略 (${scoped.length})</b>
+          <div class="small">切换上方合约即可查看对应策略 · 单击改参</div>
         </div>
       </div>
-      ${state.strategies.map(s => {
+      ${scoped.length === 0
+        ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
+        : scoped.map(s => {
         const held = s.type === 'adv' ? s.entries.reduce((a, b) => a + b.vol, 0) : 0;
         const typeTag = s.type === 'adv'
           ? `<span class="tag ${s.dir==='Long'?'tag-long':'tag-short'}">${s.dir==='Long'?'动态做多':'动态做空'}</span>`
@@ -881,7 +1008,7 @@ function renderStrategyZone(box) {
             <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
             <span class="small" style="color:var(--acc)">改参 ›</span>
           </div>
-          <div class="small" style="color:#c9d1d9">${s.symbol} · ${meta}</div>
+          <div class="small" style="color:#c9d1d9">${meta}</div>
           <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
         </div>`;
       }).join('')}

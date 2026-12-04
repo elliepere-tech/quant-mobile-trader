@@ -16,30 +16,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   String? _editingId; // null = Strategy List view; non-null = click-to-edit detail view
   Map<String, dynamic>? _lastBacktest;
 
-  void _addNewAdvancedStrategy() {
-    final err = widget.controller.createAdvancedGrid(
-      name: '${widget.controller.currentInstrument.name} 动态网格',
-      direction: 'Long',
-      planLots: 10,
-      lotsPerOrder: 1,
-      gridStepPoints: widget.controller.currentInstrument.tickSize.round().clamp(1, 10),
-      sellGap: 7,
-      buyGap: 5,
-      gearEnable: true,
-      stepWidenEnable: true,
-    );
-    if (err == null && widget.controller.advancedGrids.isNotEmpty) {
-      setState(() {
-        _editingId = widget.controller.advancedGrids.first.id;
-        _lastBacktest = null;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final selectedSym = widget.controller.selectedSymbol;
     if (_editingId != null) {
-      final matches = widget.controller.advancedGrids.where((g) => g.id == _editingId);
+      final matches = widget.controller.advancedGrids
+          .where((g) => g.id == _editingId && g.symbol == selectedSym);
       if (matches.isNotEmpty) {
         return _buildEditorView(matches.first);
       }
@@ -49,8 +31,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   }
 
   Widget _buildStrategyListView() {
-    final advGrids = widget.controller.advancedGrids;
-    final basicGrids = widget.controller.snapshot.grids;
+    final selectedSym = widget.controller.selectedSymbol;
+    final advGrids = widget.controller.currentSymbolAdvancedGrids;
+    final basicGrids = widget.controller.currentSymbolGrids;
 
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -62,28 +45,28 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '策略列表 (${advGrids.length + basicGrids.length})',
+                  '$selectedSym 可用策略 (${advGrids.length + basicGrids.length})',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
                 const Text(
-                  '单击任意策略卡片即可修改参数与测试',
+                  '切换上方合约查看对应策略 · 单击改参',
                   style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
                 ),
               ],
             ),
-            ElevatedButton.icon(
-              onPressed: _addNewAdvancedStrategy,
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('新建动态网格', style: TextStyle(fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF2962FF),
-                foregroundColor: Colors.white,
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
           ],
         ),
         const SizedBox(height: 10),
+        if (advGrids.isEmpty && basicGrids.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                '当前合约暂无已维护策略',
+                style: TextStyle(color: Colors.white38, fontSize: 13),
+              ),
+            ),
+          ),
         for (final g in advGrids) _buildStrategyListCard(g),
         for (final g in basicGrids) _buildBasicListCard(g),
       ],

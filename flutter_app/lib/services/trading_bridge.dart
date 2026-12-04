@@ -300,8 +300,17 @@ class LocalDartFallbackBackend implements TradingBackend {
   final Random _rng = Random(2026);
   final List<Instrument> _instruments = const [
     Instrument(
-      symbol: 'rb2605',
-      name: '螺纹钢2605',
+      symbol: 'DCE.p2705',
+      name: '棕榈油2705',
+      exchange: 'DCE',
+      tickSize: 2.0,
+      multiplier: 10.0,
+      marginRate: 0.10,
+      commissionPerLot: 2.5,
+    ),
+    Instrument(
+      symbol: 'SHFE.rb2705',
+      name: '螺纹钢2705',
       exchange: 'SHFE',
       tickSize: 1.0,
       multiplier: 10.0,
@@ -309,31 +318,22 @@ class LocalDartFallbackBackend implements TradingBackend {
       commissionPerLot: 4.5,
     ),
     Instrument(
-      symbol: 'ag2606',
-      name: '沪银2606',
+      symbol: 'SPC y2705&p2705',
+      name: '豆棕价差 y-p',
+      exchange: 'DCE',
+      tickSize: 2.0,
+      multiplier: 10.0,
+      marginRate: 0.10,
+      commissionPerLot: 5.0,
+    ),
+    Instrument(
+      symbol: 'SHFE.ag2703',
+      name: '沪银主力2703',
       exchange: 'SHFE',
       tickSize: 1.0,
       multiplier: 15.0,
       marginRate: 0.12,
       commissionPerLot: 6.0,
-    ),
-    Instrument(
-      symbol: 'au2606',
-      name: '沪金2606',
-      exchange: 'SHFE',
-      tickSize: 0.02,
-      multiplier: 1000.0,
-      marginRate: 0.10,
-      commissionPerLot: 10.0,
-    ),
-    Instrument(
-      symbol: 'IF2606',
-      name: '沪深300股指2606',
-      exchange: 'CFFEX',
-      tickSize: 0.2,
-      multiplier: 300.0,
-      marginRate: 0.12,
-      commissionPerLot: 28.0,
     ),
   ];
 
@@ -353,20 +353,22 @@ class LocalDartFallbackBackend implements TradingBackend {
 
   LocalDartFallbackBackend() {
     const basePrices = {
-      'rb2605': 3420.0,
-      'ag2606': 7850.0,
-      'au2606': 628.40,
-      'IF2606': 3960.0,
+      'DCE.p2705': 8420.0,
+      'SHFE.rb2705': 3420.0,
+      'SPC y2705&p2705': -380.0,
+      'SHFE.ag2703': 7850.0,
     };
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final inst in _instruments) {
+      final allowNeg = inst.symbol.startsWith('SPC');
       var p = basePrices[inst.symbol]!;
       final bars = <KlineBar>[];
       for (var i = 0; i < 60; i++) {
         final o = p;
         var h = o, l = o;
         for (var j = 0; j < 4; j++) {
-          p = _roundTick(max(inst.tickSize * 10, p + (_rng.nextDouble() - 0.5) * inst.tickSize * 6), inst.tickSize);
+          final raw = p + (_rng.nextDouble() - 0.5) * inst.tickSize * 6;
+          p = _roundTick(allowNeg ? raw : max(inst.tickSize * 10, raw), inst.tickSize);
           h = max(h, p);
           l = min(l, p);
         }
@@ -420,10 +422,12 @@ class LocalDartFallbackBackend implements TradingBackend {
   EngineSnapshot stepTick() {
     _tickCount++;
     for (final inst in _instruments) {
+      final allowNeg = inst.symbol.startsWith('SPC');
       final prev = _quotes[inst.symbol]!;
       final drift = (prev.preClose - prev.lastPrice) * 0.015;
       final shock = (_rng.nextDouble() - 0.5) * inst.tickSize * 4.5;
-      final nextP = _roundTick(max(inst.tickSize * 10, prev.lastPrice + drift + shock), inst.tickSize);
+      final rawNext = prev.lastPrice + drift + shock;
+      final nextP = _roundTick(allowNeg ? rawNext : max(inst.tickSize * 10, rawNext), inst.tickSize);
       final q = _buildQuote(inst, nextP, prev.preClose, prev.open, prev.high, prev.low, prev.volume + 30 + _rng.nextInt(120));
       _quotes[inst.symbol] = q;
 
@@ -718,7 +722,7 @@ class LocalDartFallbackBackend implements TradingBackend {
 class TradingController extends ChangeNotifier {
   late final TradingBackend _localBackend;
   late EngineSnapshot snapshot;
-  String selectedSymbol = 'rb2605';
+  String selectedSymbol = 'DCE.p2705';
   double? selectedLimitPrice;
   bool isRunning = true;
   Timer? _timer;
@@ -751,63 +755,51 @@ class TradingController extends ChangeNotifier {
 
   void _seedDefaultStrategies() {
     if (advancedGrids.isNotEmpty) return;
-    final firstSym = snapshot.instruments.isNotEmpty
-        ? snapshot.instruments.first.symbol
-        : 'rb2605';
-    final firstQuote = snapshot.quotes.isNotEmpty
-        ? snapshot.quotes.first.lastPrice
-        : 3420.0;
+    double qOf(String sym, double fallback) {
+      final m = snapshot.quotes.where((q) => q.symbol == sym);
+      return m.isNotEmpty ? m.first.lastPrice : fallback;
+    }
+
+    AdvancedGridStrategy mk(String id, String sym, String name, String dir, int step, String note) {
+      final isLong = dir == 'Long';
+      final p = qOf(sym, 3420.0);
+      return AdvancedGridStrategy(
+        id: id,
+        symbol: sym,
+        name: name,
+        direction: dir,
+        planLots: 10,
+        lotsPerOrder: 1,
+        gridStepPoints: step,
+        sellGap: 7,
+        buyGap: 5,
+        gearEnable: true,
+        stepWidenEnable: true,
+        pxFloor: null,
+        pxCeil: null,
+        active: false,
+        nextOpenPrice: isLong ? p - step : p + step,
+        activeSellGap: isLong ? 7 : 6,
+        activeBuyGap: isLong ? 6 : 7,
+        effectiveStepTicks: step,
+        entries: const [],
+        pairCount: 0,
+        realizedPoints: 0.0,
+        lastEvent: note,
+      );
+    }
+
     advancedGrids.addAll([
-      AdvancedGridStrategy(
-        id: 'ADV001',
-        symbol: firstSym,
-        name: 'Long 做多动态网格',
-        direction: 'Long',
-        planLots: 10,
-        lotsPerOrder: 1,
-        gridStepPoints: 2,
-        sellGap: 7,
-        buyGap: 5,
-        gearEnable: true,
-        stepWidenEnable: true,
-        pxFloor: null,
-        pxCeil: null,
-        active: false,
-        nextOpenPrice: firstQuote - 2,
-        activeSellGap: 7,
-        activeBuyGap: 6,
-        effectiveStepTicks: 2,
-        entries: const [],
-        pairCount: 0,
-        realizedPoints: 0.0,
-        lastEvent: '待启动 · 单击卡片调整参数',
-      ),
-      AdvancedGridStrategy(
-        id: 'ADV002',
-        symbol: firstSym,
-        name: 'Short 做空动态网格',
-        direction: 'Short',
-        planLots: 10,
-        lotsPerOrder: 1,
-        gridStepPoints: 2,
-        sellGap: 7,
-        buyGap: 5,
-        gearEnable: true,
-        stepWidenEnable: true,
-        pxFloor: null,
-        pxCeil: null,
-        active: false,
-        nextOpenPrice: firstQuote + 2,
-        activeSellGap: 6,
-        activeBuyGap: 7,
-        effectiveStepTicks: 2,
-        entries: const [],
-        pairCount: 0,
-        realizedPoints: 0.0,
-        lastEvent: '待启动 · 单击卡片调整参数',
-      ),
+      mk('STR_P_LONG', 'DCE.p2705', 'LongP2705 做多动态网格', 'Long', 2, 'p2705 专属 · 单击修改参数'),
+      mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 2, 'p2705 专属 · 单击修改参数'),
+      mk('STR_RB_LONG', 'SHFE.rb2705', 'rb2705 做多动态网格', 'Long', 2, 'rb2705 专属 · 单击修改参数'),
+      mk('STR_RB_SHORT', 'SHFE.rb2705', 'rb2705 做空动态网格', 'Short', 2, 'rb2705 专属 · 单击修改参数'),
+      mk('STR_SPC_SHORT', 'SPC y2705&p2705', 'SPC y2705&p2705 做空价差网格', 'Short', 2, '豆棕价差专属 · 支持负价差'),
+      mk('STR_SPC_LONG', 'SPC y2705&p2705', 'SPC y2705&p2705 做多价差网格', 'Long', 2, '豆棕价差专属 · 支持负价差'),
+      mk('STR_AG_LONG', 'SHFE.ag2703', 'ag2703 白银做多动态网格', 'Long', 3, 'ag2703 专属 · 单击修改参数'),
+      mk('STR_AG_SHORT', 'SHFE.ag2703', 'ag2703 白银做空动态网格', 'Short', 3, 'ag2703 专属 · 单击修改参数'),
     ]);
-    _advGridSeq = 3;
+    _advGridSeq = 10;
   }
 
   void updateAdvancedGrid(String id, AdvancedGridStrategy updated) {
