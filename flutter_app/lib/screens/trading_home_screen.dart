@@ -63,7 +63,12 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                   ),
                   child: Text(
                     _ctrl.backendLabel,
-                    style: const TextStyle(fontSize: 10, color: Color(0xFF4FC3F7)),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: _ctrl.isTqConnected
+                          ? const Color(0xFF4ADE80)
+                          : const Color(0xFF4FC3F7),
+                    ),
                   ),
                 ),
               ],
@@ -71,26 +76,65 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             actions: [
               TextButton.icon(
                 onPressed: _showUpdateDialog,
-                icon: const Icon(Icons.system_update, size: 15, color: Color(0xFFFFCA28)),
-                label: const Text('更新', style: TextStyle(fontSize: 12, color: Color(0xFFFFCA28))),
+                icon: const Icon(Icons.system_update, size: 14, color: Color(0xFFFFCA28)),
+                label: const Text('更新', style: TextStyle(fontSize: 11, color: Color(0xFFFFCA28))),
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
                   minimumSize: Size.zero,
                 ),
               ),
-              IconButton(
-                icon: Icon(
-                  _ctrl.isTqConnected ? Icons.cloud_done : Icons.cloud_off,
-                  size: 20,
-                  color: _ctrl.isTqConnected ? const Color(0xFF4FC3F7) : Colors.white70,
+              const SizedBox(width: 2),
+              // 交易上云开关：点亮=云端交易，点灭=手机本地交易（长按可改云服务器配置）
+              GestureDetector(
+                onLongPress: _showTqGatewayDialog,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _onTapCloudToggle,
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _ctrl.isTqConnected
+                          ? const Color(0xFF14532D)
+                          : (_ctrl.cloudDesired
+                              ? const Color(0xFF3E2723)
+                              : const Color(0xFF1C2233)),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: _ctrl.isTqConnected
+                            ? const Color(0xFF4ADE80)
+                            : const Color(0xFF2E3852),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _ctrl.isTqConnected ? Icons.cloud_done : Icons.cloud_outlined,
+                          size: 14,
+                          color: _ctrl.isTqConnected
+                              ? const Color(0xFF4ADE80)
+                              : Colors.white54,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _ctrl.isTqConnected ? '已上云' : '交易上云',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _ctrl.isTqConnected
+                                ? const Color(0xFF4ADE80)
+                                : Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                tooltip: '连接天勤网关',
-                onPressed: _showTqGatewayDialog,
-                visualDensity: VisualDensity.compact,
               ),
               IconButton(
-                icon: Icon(_ctrl.isRunning ? Icons.pause : Icons.play_arrow, size: 20),
-                tooltip: _ctrl.isRunning ? '暂停模拟行情' : '恢复模拟行情',
+                icon: Icon(_ctrl.isRunning ? Icons.pause : Icons.play_arrow, size: 18),
+                tooltip: _ctrl.isRunning ? '暂停行情刷新' : '恢复行情刷新',
                 onPressed: _ctrl.toggleFeed,
                 visualDensity: VisualDensity.compact,
               ),
@@ -702,54 +746,80 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     );
   }
 
+  void _onTapCloudToggle() {
+    if (_ctrl.isTqConnected || _ctrl.cloudDesired) {
+      // 已点亮 -> 点一下直接点灭，切回手机本地交易（行情仍保持自动实时直连！）
+      _ctrl.turnOffCloudTrading();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(milliseconds: 1400),
+          content: Text('已切回手机本地交易（实时行情保持自动直连）'),
+        ),
+      );
+      return;
+    }
+    if (_ctrl.hasSavedCloudConfig) {
+      _ctrl.saveAndConnectCloud(
+        url: _ctrl.tqGatewayUrl!,
+        username: _ctrl.savedCloudUser,
+        password: _ctrl.savedCloudPass,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(milliseconds: 1400),
+          content: Text('正在连接云端交易服务器...（长按「交易上云」可修改服务器配置）'),
+        ),
+      );
+    } else {
+      _showTqGatewayDialog();
+    }
+  }
+
   void _showTqGatewayDialog() {
-    final urlCtrl = TextEditingController(
-      text: _ctrl.tqGatewayUrl ?? 'ws://10.131.118.60:8765',
-    );
-    final userCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
+    var initUrl = _ctrl.tqGatewayUrl ?? '';
+    var initTok = _ctrl.savedCloudUser ?? '';
+    if (initUrl.contains('?token=')) {
+      final u = Uri.tryParse(initUrl);
+      if (u != null && u.queryParameters['token'] != null) {
+        initTok = u.queryParameters['token']!;
+        initUrl = '${u.scheme}://${u.host}${u.hasPort ? ':${u.port}' : ''}';
+      }
+    }
+    final urlCtrl = TextEditingController(text: initUrl);
+    final tokCtrl = TextEditingController(text: initTok);
+    final passCtrl = TextEditingController(text: _ctrl.savedCloudPass ?? '');
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF131722),
-        title: const Text('连接天勤 (TqSdk) 实时网关', style: TextStyle(fontSize: 16)),
+        title: const Text('交易上云配置', style: TextStyle(fontSize: 16)),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '填写运行 tq_gateway/server.py 的电脑局域网 IP 或云服务器地址（若网关尚未登录，可在下方一并填入天勤账号密码）：',
-                style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
+                '行情已默认自动直连交易所实时盘口。\n填入你的 8766 云端地址与 Token（仅保存在手机本地，填一次永久记住；长按「交易上云」可重设）：',
+                style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD), height: 1.4),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: urlCtrl,
                 style: const TextStyle(fontSize: 12),
                 decoration: const InputDecoration(
-                  labelText: 'WebSocket 网关地址',
-                  hintText: 'ws://10.131.118.60:8765',
+                  labelText: '云服务器地址 (支持整条粘贴)',
+                  hintText: 'http://x.x.x.x:8766 或带 ?token=...',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
               TextField(
-                controller: userCtrl,
-                style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
-                  labelText: '天勤账号 (网关已登录可留空)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: passCtrl,
+                controller: tokCtrl,
                 obscureText: true,
                 style: const TextStyle(fontSize: 12),
                 decoration: const InputDecoration(
-                  labelText: '天勤密码 (网关已登录可留空)',
+                  labelText: '云端 Token (上方链接已含可留空)',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
@@ -765,13 +835,13 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           ),
         ),
         actions: [
-          if (_ctrl.isTqConnected)
+          if (_ctrl.isTqConnected || _ctrl.cloudDesired)
             TextButton(
               onPressed: () {
-                _ctrl.disconnectTqGateway();
+                _ctrl.turnOffCloudTrading();
                 Navigator.of(ctx).pop();
               },
-              child: const Text('断开切回本地模拟', style: TextStyle(color: Color(0xFFEF5350))),
+              child: const Text('点灭切回本地', style: TextStyle(color: Color(0xFFEF5350))),
             ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -779,17 +849,32 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           ),
           ElevatedButton(
             onPressed: () {
-              final url = urlCtrl.text.trim();
-              if (url.isNotEmpty) {
-                _ctrl.connectTqGateway(
-                  url,
-                  username: userCtrl.text,
+              var finalUrl = urlCtrl.text.trim();
+              final tok = tokCtrl.text.trim();
+              if (finalUrl.isNotEmpty) {
+                if (!finalUrl.startsWith('http://') &&
+                    !finalUrl.startsWith('https://') &&
+                    !finalUrl.startsWith('ws://') &&
+                    !finalUrl.startsWith('wss://')) {
+                  finalUrl = 'http://$finalUrl';
+                }
+                final parsed = Uri.tryParse(finalUrl);
+                if (parsed != null && !parsed.hasPort && parsed.scheme.startsWith('http')) {
+                  finalUrl = '${parsed.scheme}://${parsed.host}:8766${parsed.path}';
+                }
+                if (tok.isNotEmpty && !finalUrl.contains('token=')) {
+                  final sep = finalUrl.contains('?') ? '&' : '?';
+                  finalUrl = '$finalUrl${sep}token=${Uri.encodeComponent(tok)}';
+                }
+                _ctrl.saveAndConnectCloud(
+                  url: finalUrl,
+                  username: tok,
                   password: passCtrl.text,
                 );
               }
               Navigator.of(ctx).pop();
             },
-            child: const Text('连接'),
+            child: const Text('点亮上云'),
           ),
         ],
       ),

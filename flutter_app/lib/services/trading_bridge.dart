@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../models/trading_models.dart';
@@ -1037,31 +1038,91 @@ class TradingController extends ChangeNotifier {
   bool isRunning = true;
   Timer? _timer;
 
-  // Optional remote TqSdk WebSocket gateway connection
+  // Cloud trading switch state (行情自动直连；点亮=云端交易，点灭=手机本地交易)
   WebSocketChannel? _wsChannel;
   StreamSubscription? _wsSub;
   bool _hasReceivedTqSnapshot = false;
+  bool _isHttpHubConnected = false;
+  Timer? _httpHubTimer;
+  bool _pollingHub = false;
+  final Map<String, int> _hubSymbolPort = {}; // symbol -> cloud strategy port
+  List<AdvancedGridStrategy> cloudStrategies = [];
+  AccountSummary? _cloudAccount;
+  List<PositionRecord> _cloudPositions = [];
+  List<OrderRecord> _cloudOrders = [];
+
+  bool cloudDesired = false;
   String? tqGatewayUrl;
+  String? savedCloudUser;
+  String? savedCloudPass;
   String? tqStatusMessage;
-  bool get isTqConnected => _wsChannel != null && _hasReceivedTqSnapshot;
+
+  bool get isTqConnected =>
+      (_wsChannel != null && _hasReceivedTqSnapshot) || _isHttpHubConnected;
+
+  String get quoteStatusLabel {
+    if (isTqConnected) return '实时·已上云';
+    if (cloudDesired) return '连接云端中...';
+    if (_localBackend is LocalDartFallbackBackend &&
+        (_localBackend as LocalDartFallbackBackend).isLiveQuoteActive) {
+      return '实时·本地';
+    }
+    return _localBackend.backendLabel;
+  }
 
   // Advanced dynamic chain grid strategies (LongP2705_pure.py parameter model)
   final List<AdvancedGridStrategy> advancedGrids = [];
   int _advGridSeq = 1;
   int _advEntrySeq = 1;
 
-  List<AdvancedGridStrategy> get currentSymbolAdvancedGrids =>
-      advancedGrids.where((g) => g.symbol == selectedSymbol).toList();
+  List<AdvancedGridStrategy> get currentSymbolAdvancedGrids {
+    if (_isHttpHubConnected && cloudStrategies.isNotEmpty) {
+      final matched = cloudStrategies.where((g) => g.symbol == selectedSymbol).toList();
+      return matched.isNotEmpty ? matched : cloudStrategies;
+    }
+    return advancedGrids.where((g) => g.symbol == selectedSymbol).toList();
+  }
 
-  int get activeStrategyCount =>
-      snapshot.grids.where((g) => g.active).length +
-      advancedGrids.where((g) => g.active).length;
+  int get activeStrategyCount => _isHttpHubConnected
+      ? cloudStrategies.where((g) => g.active).length
+      : (snapshot.grids.where((g) => g.active).length +
+          advancedGrids.where((g) => g.active).length);
 
   TradingController() {
     _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
     snapshot = _localBackend.getSnapshot();
     _seedDefaultStrategies();
+    _loadSavedCloudConfig();
     _startTimer();
+  }
+
+  Future<File> _cloudConfigFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/cloud_trading_config.json');
+  }
+
+  Future<void> _loadSavedCloudConfig() async {
+    try {
+      final f = await _cloudConfigFile();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        tqGatewayUrl = j['url'] as String?;
+        savedCloudUser = j['user'] as String?;
+        savedCloudPass = j['pass'] as String?;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistCloudConfig() async {
+    try {
+      final f = await _cloudConfigFile();
+      await f.writeAsString(jsonEncode({
+        'url': tqGatewayUrl ?? '',
+        'user': savedCloudUser ?? '',
+        'pass': savedCloudPass ?? '',
+      }));
+    } catch (_) {}
   }
 
   void _seedDefaultStrategies() {
@@ -1193,8 +1254,306 @@ class TradingController extends ChangeNotifier {
     };
   }
 
-  String get backendLabel =>
-      isTqConnected ? '天勤 TqSim' : _localBackend.backendLabel;
+  String get backendLabel => quoteStatusLabel;
+
+  bool get hasSavedCloudConfig =>
+      tqGatewayUrl != null && tqGatewayUrl!.trim().isNotEmpty;
+
+  Future<void> saveAndConnectCloud({
+    required String url,
+    String? username,
+    String? password,
+  }) async {
+    tqGatewayUrl = url.trim();
+    savedCloudUser = username?.trim();
+    savedCloudPass = password?.trim();
+    await _persistCloudConfig();
+    cloudDesired = true;
+    if (tqGatewayUrl!.startsWith('http://') || tqGatewayUrl!.startsWith('https://')) {
+      await _connectHttpHub(tqGatewayUrl!);
+    } else {
+      await connectTqGateway(
+        tqGatewayUrl!,
+        username: savedCloudUser,
+        password: savedCloudPass,
+      );
+    }
+  }
+
+  Future<void> turnOffCloudTrading() async {
+    cloudDesired = false;
+    tqStatusMessage = null;
+    await disconnectTqGateway();
+  }
+
+  Uri _buildHubUri(String rawBase, String targetPath) {
+    final u = Uri.parse(rawBase.trim());
+    final qp = Map<String, String>.from(u.queryParameters);
+    return u.replace(path: targetPath, queryParameters: qp.isEmpty ? null : qp);
+  }
+
+  String _matchOrNormalizeCloudSymbol(String rawNameOrInst) {
+    final lower = rawNameOrInst.toLowerCase();
+    for (final inst in snapshot.instruments) {
+      final code = inst.symbol.contains('.')
+          ? inst.symbol.split('.').last.toLowerCase()
+          : inst.symbol.toLowerCase();
+      if (lower.contains(code)) return inst.symbol;
+    }
+    if (lower.contains('spc') || (lower.contains('y27') && lower.contains('p27'))) {
+      return 'SPC y2705&p2705';
+    }
+    return selectedSymbol;
+  }
+
+  Future<void> _connectHttpHub(String rawUrl) async {
+    await disconnectTqGateway();
+    cloudDesired = true;
+    tqGatewayUrl = rawUrl;
+    tqStatusMessage = '正在连接 8766 云端合一页...';
+    notifyListeners();
+
+    await _pollHttpHubOnce();
+    _httpHubTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+      if (!cloudDesired) return;
+      _pollHttpHubOnce();
+    });
+  }
+
+  Future<void> _pollHttpHubOnce() async {
+    if (_pollingHub || tqGatewayUrl == null) return;
+    _pollingHub = true;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      var uri = _buildHubUri(tqGatewayUrl!, '/hubstate');
+      var req = await client.getUrl(uri);
+      var resp = await req.close();
+      if (resp.statusCode == 401) {
+        tqStatusMessage = '云端鉴权失败(401)：请检查链接中的 ?token= 是否正确';
+        _isHttpHubConnected = false;
+        notifyListeners();
+        return;
+      }
+      var body = await resp.transform(utf8.decoder).join();
+      var decoded = jsonDecode(body) as Map<String, dynamic>;
+
+      List peers = (decoded['peers'] as List?) ?? const [];
+      if (peers.isEmpty) {
+        // Fallback to single-strategy /state endpoint
+        final stUri = _buildHubUri(tqGatewayUrl!, '/state');
+        final stReq = await client.getUrl(stUri);
+        final stResp = await stReq.close();
+        if (stResp.statusCode == 200) {
+          final stMap = jsonDecode(await stResp.transform(utf8.decoder).join()) as Map<String, dynamic>;
+          if (stMap.containsKey('direction') || stMap.containsKey('spread')) {
+            peers = [
+              {'port': 0, 'name': stMap['name'] ?? '云端策略', 'state': stMap}
+            ];
+          }
+        }
+      }
+
+      AccountSummary? acct;
+      final posOut = <PositionRecord>[];
+      final ordOut = <OrderRecord>[];
+      final stratOut = <AdvancedGridStrategy>[];
+      final seenPosKeys = <String>{};
+
+      for (final p in peers) {
+        final pm = p as Map<String, dynamic>;
+        final port = (pm['port'] as num?)?.toInt() ?? 0;
+        final st = pm['state'] as Map<String, dynamic>?;
+        if (st == null) continue;
+
+        final name = '${st['name'] ?? pm['name'] ?? '云端策略'}';
+        final sym = _matchOrNormalizeCloudSymbol(name);
+        _hubSymbolPort[sym] = port;
+
+        final spreadPx = (st['spread'] as num?)?.toDouble() ?? currentQuote.lastPrice;
+        final isShort = '${st['direction']}'.toLowerCase() == 'short';
+
+        // Account summary
+        final rawAcc = st['account'] as Map<String, dynamic>?;
+        if (rawAcc != null && acct == null) {
+          final eq = (rawAcc['equity'] as num?)?.toDouble() ?? 0.0;
+          final av = (rawAcc['available'] as num?)?.toDouble() ?? 0.0;
+          final td = (rawAcc['today_pnl'] as num?)?.toDouble() ?? 0.0;
+          acct = AccountSummary(
+            initialBalance: eq - td,
+            balance: eq,
+            equity: eq,
+            available: av,
+            marginUsed: max(0.0, eq - av),
+            unrealizedPnl: td,
+            realizedPnl: td,
+            commission: 0.0,
+          );
+        }
+
+        // Account positions
+        final ap = st['acc'] as Map<String, dynamic>?;
+        if (ap != null) {
+          final lVol = (ap['long'] as num?)?.toInt() ?? 0;
+          final sVol = (ap['short'] as num?)?.toInt() ?? 0;
+          final lAvg = (ap['long_avg'] as num?)?.toDouble() ?? spreadPx;
+          final sAvg = (ap['short_avg'] as num?)?.toDouble() ?? spreadPx;
+          if (lVol > 0 && seenPosKeys.add('$sym|Long')) {
+            posOut.add(PositionRecord(
+              symbol: sym,
+              direction: 'Long',
+              volume: lVol,
+              avgPrice: lAvg,
+              lastPrice: spreadPx,
+              unrealizedPnl: (spreadPx - lAvg) * 10 * lVol,
+              marginUsed: 0,
+            ));
+          }
+          if (sVol > 0 && seenPosKeys.add('$sym|Short')) {
+            posOut.add(PositionRecord(
+              symbol: sym,
+              direction: 'Short',
+              volume: sVol,
+              avgPrice: sAvg,
+              lastPrice: spreadPx,
+              unrealizedPnl: (sAvg - spreadPx) * 10 * sVol,
+              marginUsed: 0,
+            ));
+          }
+        }
+
+        // Orders on ladder
+        final rawOrders = (st['orders'] as List?) ?? const [];
+        var oIdx = 1;
+        for (final ro in rawOrders) {
+          final om = ro as Map<String, dynamic>;
+          final volLeft = (om['vol_left'] as num?)?.toInt() ?? (om['volume'] as num?)?.toInt() ?? 0;
+          if (volLeft <= 0) continue;
+          ordOut.add(OrderRecord(
+            id: '$port-${oIdx++}',
+            symbol: sym,
+            side: '${om['direction']}'.toUpperCase() == 'BUY' ? 'Buy' : 'Sell',
+            offset: '${om['offset']}'.toUpperCase() == 'OPEN' ? 'Open' : 'Close',
+            priceMode: 'Limit',
+            price: (om['price'] as num?)?.toDouble() ?? spreadPx,
+            volume: (om['volume'] as num?)?.toInt() ?? volLeft,
+            filledVolume: 0,
+            filledPrice: 0,
+            status: 'Working',
+            source: '云:${om['tag'] ?? name}',
+            message: '在场挂单 ×$volLeft',
+          ));
+        }
+
+        // Map cloud strategy state
+        final gearList = st['gear'] as List?;
+        final sg = gearList != null && gearList.isNotEmpty ? (gearList[0] as num).toInt() : 7;
+        final bg = gearList != null && gearList.length > 1 ? (gearList[1] as num).toInt() : 6;
+        final held = ((st['open_pairs'] as num?)?.toInt() ?? (st['net'] as num?)?.toInt() ?? 0).abs();
+        final plan = (st['plan'] as num?)?.toInt() ?? 10;
+
+        stratOut.add(AdvancedGridStrategy(
+          id: 'CLOUD_$port',
+          symbol: sym,
+          name: '☁️ $name',
+          direction: isShort ? 'Short' : 'Long',
+          planLots: max(1, plan),
+          lotsPerOrder: 1,
+          gridStepPoints: ((st['tick'] as num?)?.toDouble() ?? 2.0).round(),
+          sellGap: sg,
+          buyGap: bg,
+          gearEnable: true,
+          stepWidenEnable: true,
+          pxFloor: ((st['px_floor'] as num?)?.toDouble() ?? 0) != 0 ? (st['px_floor'] as num).toDouble() : null,
+          pxCeil: ((st['px_ceil'] as num?)?.toDouble() ?? 0) != 0 ? (st['px_ceil'] as num).toDouble() : null,
+          active: true,
+          nextOpenPrice: spreadPx,
+          activeSellGap: sg,
+          activeBuyGap: bg,
+          effectiveStepTicks: ((st['tick'] as num?)?.toDouble() ?? 2.0).round(),
+          entries: List.generate(
+            held,
+            (k) => AdvancedGridEntry(id: k, entryPrice: spreadPx, targetClosePrice: spreadPx, volume: 1),
+          ),
+          pairCount: (st['pair_count'] as num?)?.toInt() ?? 0,
+          realizedPoints: (st['realized_points'] as num?)?.toDouble() ?? 0.0,
+          rollAccPts: (st['roll_pool'] as num?)?.toDouble() ?? 0.0,
+          rollNeedPts: (st['roll_need'] as num?)?.toDouble() ?? 0.0,
+          lastEvent: '云端实时同步 · 行情 ${st['qts'] ?? st['ts'] ?? ''}',
+        ));
+      }
+
+      _cloudAccount = acct;
+      _cloudPositions = posOut;
+      _cloudOrders = ordOut;
+      cloudStrategies = stratOut;
+      _isHttpHubConnected = true;
+      tqStatusMessage = null;
+      _mergeCloudIntoSnapshot();
+      notifyListeners();
+    } catch (e) {
+      tqStatusMessage = '云端连接异常: $e';
+      _isHttpHubConnected = false;
+      notifyListeners();
+    } finally {
+      client.close();
+      _pollingHub = false;
+    }
+  }
+
+  void _mergeCloudIntoSnapshot() {
+    if (!_isHttpHubConnected) return;
+    final base = _localBackend.getSnapshot();
+    snapshot = EngineSnapshot(
+      instruments: base.instruments,
+      quotes: base.quotes,
+      klines: base.klines,
+      account: _cloudAccount ?? base.account,
+      positions: _cloudPositions,
+      orders: _cloudOrders,
+      grids: base.grids,
+    );
+  }
+
+  Future<void> _postDirectPeerCmd(int port, String path, String body) async {
+    if (tqGatewayUrl == null) return;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final base = Uri.parse(tqGatewayUrl!.trim());
+      final targetUri = base.replace(
+        port: port > 0 ? port : base.port,
+        path: path,
+      );
+      final req = await client.postUrl(targetUri);
+      req.headers.set('Content-Type', 'text/plain; charset=utf-8');
+      req.add(utf8.encode(body));
+      await req.close();
+      await _pollHttpHubOnce();
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _postHubCmd(String path, String body, {String? symbol}) async {
+    if (tqGatewayUrl == null) return;
+    final port = _hubSymbolPort[symbol ?? selectedSymbol] ?? 0;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
+      final req = await client.postUrl(uri);
+      req.headers.set('Content-Type', 'application/json; charset=utf-8');
+      req.add(utf8.encode(jsonEncode({
+        'target': port,
+        'path': path,
+        'body': body,
+      })));
+      await req.close();
+      await _pollHttpHubOnce();
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+  }
 
   Future<void> connectTqGateway(
     String url, {
@@ -1264,6 +1623,13 @@ class TradingController extends ChangeNotifier {
   }
 
   Future<void> disconnectTqGateway() async {
+    _httpHubTimer?.cancel();
+    _httpHubTimer = null;
+    _isHttpHubConnected = false;
+    cloudStrategies = [];
+    _cloudAccount = null;
+    _cloudPositions = [];
+    _cloudOrders = [];
     await _wsSub?.cancel();
     _wsSub = null;
     await _wsChannel?.sink.close();
@@ -1303,7 +1669,8 @@ class TradingController extends ChangeNotifier {
     // Kick off immediate real-time quote fetch on startup
     _pollTick();
     _timer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
-      if (!isRunning || isTqConnected) return;
+      if (!isRunning) return;
+      if (_wsChannel != null && _hasReceivedTqSnapshot) return;
       _pollTick();
     });
   }
@@ -1317,12 +1684,15 @@ class TradingController extends ChangeNotifier {
         gotLive = await (_localBackend as LocalDartFallbackBackend)
             .syncLiveQuotesFromPublicApi();
       }
-      if (gotLive) {
+      if (_isHttpHubConnected) {
+        _mergeCloudIntoSnapshot();
+      } else if (gotLive) {
         snapshot = _localBackend.getSnapshot();
+        _evaluateAdvancedGrids();
       } else {
         snapshot = _localBackend.stepTick();
+        _evaluateAdvancedGrids();
       }
-      _evaluateAdvancedGrids();
       notifyListeners();
     } finally {
       _syncingLive = false;
@@ -1436,6 +1806,12 @@ class TradingController extends ChangeNotifier {
   }
 
   void adjustAdvancedGridPlan(String id, int delta) {
+    if (_isHttpHubConnected && id.startsWith('CLOUD_')) {
+      final port = int.tryParse(id.replaceFirst('CLOUD_', '')) ?? 0;
+      final path = delta >= 0 ? '/planup' : '/plandown';
+      _postDirectPeerCmd(port, path, '${delta.abs()}');
+      return;
+    }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
     if (idx < 0) return;
     final g = advancedGrids[idx];
@@ -1806,6 +2182,24 @@ class TradingController extends ChangeNotifier {
     double? limitPrice,
     required int volume,
   }) {
+    if (_isHttpHubConnected) {
+      final q = currentQuote;
+      final px = priceMode == 'Limit' && limitPrice != null
+          ? limitPrice
+          : (side == 'Buy'
+              ? (q.asks.isNotEmpty ? q.asks.first.price : q.lastPrice)
+              : (q.bids.isNotEmpty ? q.bids.first.price : q.lastPrice));
+      _postHubCmd(
+        '/trade',
+        jsonEncode({
+          'side': side.toLowerCase(),
+          'price': px,
+          'vol': volume,
+        }),
+        symbol: selectedSymbol,
+      );
+      return null;
+    }
     if (isTqConnected) {
       _sendWs({
         'action': 'place_order',
@@ -1930,6 +2324,7 @@ class TradingController extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _httpHubTimer?.cancel();
     _wsSub?.cancel();
     _wsChannel?.sink.close();
     _localBackend.dispose();

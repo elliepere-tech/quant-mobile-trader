@@ -18,10 +18,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final selectedSym = widget.controller.selectedSymbol;
+    final activeList = widget.controller.currentSymbolAdvancedGrids;
     if (_editingId != null) {
-      final matches = widget.controller.advancedGrids
-          .where((g) => g.id == _editingId && g.symbol == selectedSym);
+      final matches = activeList.where((g) => g.id == _editingId);
       if (matches.isNotEmpty) {
         return _buildEditorView(matches.first);
       }

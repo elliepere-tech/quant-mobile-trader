@@ -188,10 +188,10 @@
 
 <div class="phone">
   <div class="appbar">
-    <h1>QuantMobile <span class="pill" id="modePill">本地模拟</span></h1>
+    <h1>QuantMobile <span class="pill live" id="modePill">实时·本地</span></h1>
     <div style="display:flex;gap:4px">
       <button class="icon-btn" style="color:var(--warn);border-color:#6b5d38" onclick="openUpdateInfo()">🔄 更新</button>
-      <button class="icon-btn" id="tqBtn" onclick="openTqModal()">☁️ 连天勤</button>
+      <button class="icon-btn" id="tqBtn" onclick="onTapCloudToggle()" title="点亮=云端交易，点灭=手机本地">☁️ 交易上云</button>
       <button class="icon-btn" id="pauseBtn" onclick="toggleFeed()">⏸</button>
     </div>
   </div>
@@ -620,6 +620,13 @@ function removeContract(sym) {
 }
 
 // --- 天勤 WebSocket 实时行情连接 ---
+function onTapCloudToggle() {
+  if (state.tqLive) {
+    disconnectTq();
+  } else {
+    openTqModal();
+  }
+}
 function openTqModal() {
   document.getElementById('tqMsg').textContent = state.tqStatus || '';
   document.getElementById('tqModal').classList.add('open');
@@ -1053,10 +1060,10 @@ function pickPx(px) { state.priceMode = 'Limit'; state.limitPrice = px; render()
 
 function render() {
   const pill = document.getElementById('modePill');
-  pill.textContent = state.tqLive ? '天勤实时' : '本地模拟';
-  pill.className = 'pill' + (state.tqLive ? ' live' : '');
+  pill.textContent = state.tqLive ? '实时·已上云' : '实时·本地';
+  pill.className = 'pill live';
   const tqBtn = document.getElementById('tqBtn');
-  tqBtn.textContent = state.tqLive ? '☁️ 天勤已连' : '☁️ 连天勤';
+  tqBtn.textContent = state.tqLive ? '☁️ 已上云' : '☁️ 交易上云';
   tqBtn.className = 'icon-btn' + (state.tqLive ? ' live' : '');
 
   if (!state.tqLive) {
