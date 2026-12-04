@@ -367,6 +367,62 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   g.copyWith(stepWidenEnable: v),
                 ),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('满套/低仓滚动移单 (盈利池驱动)', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  '低仓<10% / 满仓≥90% 盈利池达标搬最浅套单贴价排队（已移 ${g.rollCount}次 · 池 ${g.rollAccPts.toStringAsFixed(0)}/${g.rollNeedPts.toStringAsFixed(0)}点）',
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF8C96AD)),
+                ),
+                value: g.rollEnable,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(rollEnable: v),
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('无成交重排 (60s无成交 + 上下8t真空)', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  '仅在低仓≤10%或满套≥90%触发，60秒节流防连搬（已重排 ${g.rearrangeCount}次）',
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF8C96AD)),
+                ),
+                value: g.rearrangeEnable,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(rearrangeEnable: v),
+                ),
+              ),
+              // 策略逻辑注释卡片
+              Container(
+                margin: const EdgeInsets.only(top: 6, bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0E1420),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFF23304A)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '📋 策略核心规则注释',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '1. 链式挂单：每价位最多1笔，开仓成交按方向参数挂止盈平仓，平仓后再向下/上链式回补。\n'
+                      '2. 自动调档(${g.gearEnable ? "开" : "关"})：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。\n'
+                      '3. 步长放大(${g.stepWidenEnable ? "开" : "关"})：持仓50%~90%时开仓步长递增 +1~+5 tick，止盈间距不变。\n'
+                      '4. 滚动移单(${g.rollEnable ? "开" : "关"})：低仓<10%进/≥15%退，满仓≥90%进/≤85%退；平仓利润入池，够最浅套单套牢点数（套≥1%则门槛×3）后改挂贴价排队并清池。\n'
+                      '5. 无成交重排(${g.rearrangeEnable ? "开" : "关"})：仅≤10%或≥90%仓位，满${g.noFillRearrangeSec}秒无成交且上下8tick真空时拉单贴盘口，60秒冷却防连环割肉。',
+                      style: const TextStyle(fontSize: 10.5, height: 1.45, color: Color(0xFFB0BAC9)),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 6),
               // Hot plan adjustment
               Row(

@@ -1147,6 +1147,7 @@ class TradingController extends ChangeNotifier {
   }
 
   void _evaluateAdvancedGrids() {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < advancedGrids.length; i++) {
       var g = advancedGrids[i];
       if (!g.active) continue;
@@ -1163,6 +1164,13 @@ class TradingController extends ChangeNotifier {
       var pairCount = g.pairCount;
       var realizedPts = g.realizedPoints;
       var nextOpenPx = g.nextOpenPrice;
+      var rollAccPts = g.rollAccPts;
+      var rollNeedPts = g.rollNeedPts;
+      var rollSide = g.rollSide;
+      var rollCount = g.rollCount;
+      var rearrangeCount = g.rearrangeCount;
+      var lastFillMs = g.lastFillMs == 0 ? nowMs : g.lastFillMs;
+      var lastRearrangeMs = g.lastRearrangeMs;
       var lastEvent = g.lastEvent;
 
       // 1. Check take-profit closes first (never blocked by pxFloor/pxCeil)
@@ -1178,6 +1186,8 @@ class TradingController extends ChangeNotifier {
               : (entry.entryPrice - lastP) * entry.volume;
           pairCount += 1;
           realizedPts += pts;
+          if (pts > 0) rollAccPts += pts; // 盈利累加进移单池
+          lastFillMs = nowMs;
           closedAny = true;
           _localBackend.placeOrder(
             symbol: g.symbol,
@@ -1186,8 +1196,8 @@ class TradingController extends ChangeNotifier {
             priceMode: 'Counterparty',
             volume: entry.volume,
           );
-          final (_, bGapNow) = _resolveGear(g, remaining.fold(0, (s, e) => s + e.volume));
-          final (sGapNow, _) = _resolveGear(g, remaining.fold(0, (s, e) => s + e.volume));
+          final heldRem = remaining.fold<int>(0, (s, e) => s + e.volume);
+          final (sGapNow, bGapNow) = _resolveGear(g, heldRem);
           final refillGap = isLong ? bGapNow : sGapNow;
           nextOpenPx = _roundToTick(
             isLong ? lastP - refillGap * tick : lastP + refillGap * tick,
@@ -1200,9 +1210,8 @@ class TradingController extends ChangeNotifier {
       }
 
       // 2. Check new ladder open (guarded by planLots & pxFloor/pxCeil)
-      final held = remaining.fold<int>(0, (s, e) => s + e.volume);
+      var held = remaining.fold<int>(0, (s, e) => s + e.volume);
       final (sGap, bGap) = _resolveGear(g, held);
-      final effStep = _resolveStepTicks(g, held);
       final inBand = (g.pxFloor == null || lastP >= g.pxFloor!) &&
           (g.pxCeil == null || lastP <= g.pxCeil!);
 
@@ -1222,6 +1231,7 @@ class TradingController extends ChangeNotifier {
               volume: g.lotsPerOrder,
             ),
           );
+          lastFillMs = nowMs;
           _localBackend.placeOrder(
             symbol: g.symbol,
             side: isLong ? 'Buy' : 'Sell',
@@ -1229,13 +1239,132 @@ class TradingController extends ChangeNotifier {
             priceMode: 'Counterparty',
             volume: g.lotsPerOrder,
           );
-          final newHeld = held + g.lotsPerOrder;
-          final nextStep = _resolveStepTicks(g, newHeld);
+          held += g.lotsPerOrder;
+          final basePts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
+          final extraTicks = _resolveStepTicks(g, held) - g.gridStepPoints;
+          final nextStepPts = _roundToTick(basePts + extraTicks * tick, tick);
           nextOpenPx = _roundToTick(
-            isLong ? lastP - nextStep * tick : lastP + nextStep * tick,
+            isLong ? lastP - nextStepPts : lastP + nextStepPts,
             tick,
           );
           lastEvent = '${isLong ? '买开' : '卖开'} ${g.lotsPerOrder}手 @ ${lastP.toStringAsFixed(1)} → 挂平 ${targetClose.toStringAsFixed(1)}';
+        }
+      }
+
+      // 3. 满套/低仓滚动移单（与 LongP2705_pure.py _check_roll 一致：10/15% 低仓、90/85% 满仓）
+      final occ = g.planLots > 0 ? held / g.planLots : 0.0;
+      if (g.rollEnable && g.planLots > 0) {
+        if (rollSide == 'low' && (held <= 0 || occ >= 0.15)) {
+          rollSide = '';
+          if (rollAccPts > 0) rollAccPts = 0.0; // 只清正数，保留负数亏欠
+        } else if (rollSide == 'high' && occ <= 0.85) {
+          rollSide = '';
+          if (rollAccPts > 0) rollAccPts = 0.0;
+        }
+        if (rollSide.isEmpty) {
+          if (held > 0 && occ < 0.10) {
+            rollSide = 'low';
+          } else if (occ >= 0.90) {
+            rollSide = 'high';
+          }
+        }
+        if (rollSide.isEmpty) {
+          rollNeedPts = 0.0;
+        } else if (rollSide == 'high') {
+          // 挑最浅套牢单（仍在水中且离现价最近）
+          int? shallowIdx;
+          double shallowDist = double.infinity;
+          for (var ei = 0; ei < remaining.length; ei++) {
+            final e = remaining[ei];
+            final dist = isLong ? (e.entryPrice - lastP) : (lastP - e.entryPrice);
+            if (dist > 0 && dist < shallowDist) {
+              shallowDist = dist;
+              shallowIdx = ei;
+            }
+          }
+          if (shallowIdx != null) {
+            final cand = remaining[shallowIdx];
+            // 单笔 1% 亏损保护：套牢 >= 开仓价 1% 时门槛 ×3（最缓档）
+            final guardTh = max(1.0, (cand.entryPrice.abs() * 0.01).roundToDouble());
+            final mult = shallowDist >= guardTh ? 3.0 : 1.0;
+            rollNeedPts = shallowDist * cand.volume * mult;
+            if (rollAccPts >= rollNeedPts && rollNeedPts > 0) {
+              final closeGap = isLong ? sGap : bGap;
+              final newTarget = _roundToTick(
+                isLong ? lastP + closeGap * tick : lastP - closeGap * tick,
+                tick,
+              );
+              remaining[shallowIdx] = AdvancedGridEntry(
+                id: cand.id,
+                entryPrice: cand.entryPrice,
+                targetClosePrice: newTarget,
+                volume: cand.volume,
+              );
+              rollAccPts = 0.0;
+              rollCount += 1;
+              lastEvent = '[滚动移单] 满仓搬最浅套单 → 贴价排队 ${newTarget.toStringAsFixed(1)} (池清0)';
+            }
+          } else {
+            rollNeedPts = 0.0;
+          }
+        } else if (rollSide == 'low') {
+          final giveUp = (lastP - nextOpenPx).abs();
+          rollNeedPts = giveUp * g.lotsPerOrder;
+          if (rollAccPts >= rollNeedPts && giveUp >= tick) {
+            nextOpenPx = _roundToTick(lastP, tick);
+            rollAccPts = 0.0;
+            rollCount += 1;
+            lastEvent = '[滚动移单] 低仓拉远单至盘口 ${nextOpenPx.toStringAsFixed(1)} (池清0)';
+          }
+        }
+      } else {
+        rollSide = '';
+        rollNeedPts = 0.0;
+      }
+
+      // 4. 无成交重排（与 LongP2705_pure.py _vacuum_move_tick 一致：
+      //    60秒无成交 + 60秒节流 + 仅在 <=10% 或 >=90% 极端仓位 + 上下8tick真空）
+      if (g.rearrangeEnable && g.planLots > 0) {
+        final noFillElapsedSec = (nowMs - lastFillMs) / 1000.0;
+        final cooldownElapsedSec = (nowMs - lastRearrangeMs) / 1000.0;
+        final isExtreme = occ <= 0.10 || occ >= 0.90;
+        if (isExtreme &&
+            noFillElapsedSec >= g.noFillRearrangeSec &&
+            cooldownElapsedSec >= 60.0) {
+          final vacuumDist = 8.0 * tick;
+          if (occ <= 0.10 && (nextOpenPx - lastP).abs() > vacuumDist) {
+            nextOpenPx = _roundToTick(lastP, tick);
+            lastRearrangeMs = nowMs;
+            rearrangeCount += 1;
+            lastEvent = '[无成交重排] 低仓真空>8t，拉开仓单贴价 ${nextOpenPx.toStringAsFixed(1)} (冷却60s)';
+          } else if (occ >= 0.90 && remaining.isNotEmpty) {
+            int? shallowIdx;
+            double shallowDist = double.infinity;
+            bool hasNearClose = false;
+            for (var ei = 0; ei < remaining.length; ei++) {
+              final e = remaining[ei];
+              if ((e.targetClosePrice - lastP).abs() <= vacuumDist) {
+                hasNearClose = true;
+              }
+              final dist = isLong ? (e.entryPrice - lastP) : (lastP - e.entryPrice);
+              if (dist > 0 && dist < shallowDist) {
+                shallowDist = dist;
+                shallowIdx = ei;
+              }
+            }
+            if (!hasNearClose && shallowIdx != null) {
+              final cand = remaining[shallowIdx];
+              remaining[shallowIdx] = AdvancedGridEntry(
+                id: cand.id,
+                entryPrice: cand.entryPrice,
+                targetClosePrice: _roundToTick(lastP, tick),
+                volume: cand.volume,
+              );
+              lastRearrangeMs = nowMs;
+              rearrangeCount += 1;
+              lastEvent = '[无成交重排] 满套真空>8t，搬最浅套单贴盘口 ${lastP.toStringAsFixed(1)} (冷却60s)';
+            }
+          }
         }
       }
 
@@ -1254,6 +1383,13 @@ class TradingController extends ChangeNotifier {
         entries: remaining,
         pairCount: pairCount,
         realizedPoints: realizedPts,
+        rollAccPts: rollAccPts,
+        rollNeedPts: rollNeedPts,
+        rollSide: rollSide,
+        rollCount: rollCount,
+        rearrangeCount: rearrangeCount,
+        lastFillMs: lastFillMs,
+        lastRearrangeMs: lastRearrangeMs,
         lastEvent: lastEvent,
       );
     }

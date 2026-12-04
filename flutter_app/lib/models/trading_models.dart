@@ -334,6 +334,9 @@ class AdvancedGridStrategy {
   final int buyGap; // 空单参数 (fixed when gearEnable == false)
   final bool gearEnable;
   final bool stepWidenEnable;
+  final bool rollEnable; // 满套/低仓滚动移单（盈利池达标搬最浅套单）
+  final bool rearrangeEnable; // 无成交重排（60秒无成交+上下8tick真空）
+  final int noFillRearrangeSec; // 无成交重排超时秒数（默认60s）
   final double? pxFloor;
   final double? pxCeil;
   final bool active;
@@ -346,6 +349,13 @@ class AdvancedGridStrategy {
   final List<AdvancedGridEntry> entries;
   final int pairCount;
   final double realizedPoints;
+  final double rollAccPts; // 滚动移单累积盈利池（点）
+  final double rollNeedPts; // 当前移单所需门槛（点）
+  final String rollSide; // '' | 'low' | 'high'
+  final int rollCount; // 已完成移单次数
+  final int rearrangeCount; // 已完成无成交重排次数
+  final int lastFillMs; // 最近一次成交时间戳
+  final int lastRearrangeMs; // 最近一次重排时间戳（60s 节流）
   final String lastEvent;
 
   const AdvancedGridStrategy({
@@ -360,6 +370,9 @@ class AdvancedGridStrategy {
     required this.buyGap,
     required this.gearEnable,
     required this.stepWidenEnable,
+    this.rollEnable = true,
+    this.rearrangeEnable = true,
+    this.noFillRearrangeSec = 60,
     required this.pxFloor,
     required this.pxCeil,
     required this.active,
@@ -370,6 +383,13 @@ class AdvancedGridStrategy {
     required this.entries,
     required this.pairCount,
     required this.realizedPoints,
+    this.rollAccPts = 0.0,
+    this.rollNeedPts = 0.0,
+    this.rollSide = '',
+    this.rollCount = 0,
+    this.rearrangeCount = 0,
+    this.lastFillMs = 0,
+    this.lastRearrangeMs = 0,
     required this.lastEvent,
   });
 
@@ -388,6 +408,9 @@ class AdvancedGridStrategy {
     int? buyGap,
     bool? gearEnable,
     bool? stepWidenEnable,
+    bool? rollEnable,
+    bool? rearrangeEnable,
+    int? noFillRearrangeSec,
     double? pxFloor,
     double? pxCeil,
     bool clearFloor = false,
@@ -400,6 +423,13 @@ class AdvancedGridStrategy {
     List<AdvancedGridEntry>? entries,
     int? pairCount,
     double? realizedPoints,
+    double? rollAccPts,
+    double? rollNeedPts,
+    String? rollSide,
+    int? rollCount,
+    int? rearrangeCount,
+    int? lastFillMs,
+    int? lastRearrangeMs,
     String? lastEvent,
   }) =>
       AdvancedGridStrategy(
@@ -414,6 +444,9 @@ class AdvancedGridStrategy {
         buyGap: buyGap ?? this.buyGap,
         gearEnable: gearEnable ?? this.gearEnable,
         stepWidenEnable: stepWidenEnable ?? this.stepWidenEnable,
+        rollEnable: rollEnable ?? this.rollEnable,
+        rearrangeEnable: rearrangeEnable ?? this.rearrangeEnable,
+        noFillRearrangeSec: noFillRearrangeSec ?? this.noFillRearrangeSec,
         pxFloor: clearFloor ? null : (pxFloor ?? this.pxFloor),
         pxCeil: clearCeil ? null : (pxCeil ?? this.pxCeil),
         active: active ?? this.active,
@@ -424,6 +457,13 @@ class AdvancedGridStrategy {
         entries: entries ?? this.entries,
         pairCount: pairCount ?? this.pairCount,
         realizedPoints: realizedPoints ?? this.realizedPoints,
+        rollAccPts: rollAccPts ?? this.rollAccPts,
+        rollNeedPts: rollNeedPts ?? this.rollNeedPts,
+        rollSide: rollSide ?? this.rollSide,
+        rollCount: rollCount ?? this.rollCount,
+        rearrangeCount: rearrangeCount ?? this.rearrangeCount,
+        lastFillMs: lastFillMs ?? this.lastFillMs,
+        lastRearrangeMs: lastRearrangeMs ?? this.lastRearrangeMs,
         lastEvent: lastEvent ?? this.lastEvent,
       );
 }

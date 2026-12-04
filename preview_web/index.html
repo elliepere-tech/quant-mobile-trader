@@ -787,9 +787,19 @@ function stepMarket() {
   render();
 }
 
-function evalStrategies(inst, lastP) {
+function evalStrategies(inst, lastP, nowMs = Date.now()) {
   for (const s of state.strategies) {
     if (!s.active || s.symbol !== inst.symbol || s.type !== 'adv') continue;
+    if (s.rollOn === undefined) s.rollOn = true;
+    if (s.rearrangeOn === undefined) s.rearrangeOn = true;
+    if (s.rollAccPts === undefined) s.rollAccPts = 0;
+    if (s.rollNeedPts === undefined) s.rollNeedPts = 0;
+    if (s.rollSide === undefined) s.rollSide = '';
+    if (s.rollCount === undefined) s.rollCount = 0;
+    if (s.rearrangeCount === undefined) s.rearrangeCount = 0;
+    if (!s.lastFillMs) s.lastFillMs = nowMs;
+    if (!s.lastRearrangeMs) s.lastRearrangeMs = 0;
+
     const isLong = s.dir === 'Long';
     if (!s.nextOpen) {
       const sp = resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn);
@@ -800,6 +810,8 @@ function evalStrategies(inst, lastP) {
       if (isLong ? lastP >= e.targetClose : lastP <= e.targetClose) {
         const pts = (isLong ? (lastP - e.entryPx) : (e.entryPx - lastP)) * e.vol;
         s.pairCount++; s.realizedPts += pts;
+        if (pts > 0) s.rollAccPts += pts;
+        s.lastFillMs = nowMs;
         placeOrder(s.symbol, isLong ? 'Sell' : 'Buy', 'Close', e.vol, 'Counterparty', null, s.id);
         const heldNow = remain.reduce((a, b) => a + b.vol, 0);
         const [sg, bg] = resolveGear(s.dir, s.plan, heldNow, s.gearOn, s.sellGap, s.buyGap);
@@ -809,7 +821,7 @@ function evalStrategies(inst, lastP) {
       } else remain.push(e);
     }
     s.entries = remain;
-    const held = s.entries.reduce((a, b) => a + b.vol, 0);
+    let held = s.entries.reduce((a, b) => a + b.vol, 0);
     const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
     s.activeGear = `${sg}/${bg}`;
     s.effStepPts = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
@@ -820,10 +832,82 @@ function evalStrategies(inst, lastP) {
       const closeGap = isLong ? sg : bg;
       const tc = roundTick(isLong ? lastP + closeGap * inst.tick : lastP - closeGap * inst.tick, inst.tick);
       s.entries.push({ entryPx: lastP, targetClose: tc, vol: s.lot });
+      s.lastFillMs = nowMs;
       placeOrder(s.symbol, isLong ? 'Buy' : 'Sell', 'Open', s.lot, 'Counterparty', null, s.id);
-      const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held + s.lot, s.widenOn);
+      held += s.lot;
+      const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
       s.nextOpen = roundTick(isLong ? lastP - ns : lastP + ns, inst.tick);
       s.lastEvent = `${isLong ? '买开' : '卖开'} ${s.lot}手 @ ${lastP} → 挂平 ${tc}`;
+    }
+
+    // 3. 满套/低仓滚动移单（低仓 <10%进/≥15%退；满仓 ≥90%进/≤85%退）
+    const occ = s.plan > 0 ? held / s.plan : 0;
+    if (s.rollOn && s.plan > 0) {
+      if (s.rollSide === 'low' && (held <= 0 || occ >= 0.15)) {
+        s.rollSide = ''; if (s.rollAccPts > 0) s.rollAccPts = 0;
+      } else if (s.rollSide === 'high' && occ <= 0.85) {
+        s.rollSide = ''; if (s.rollAccPts > 0) s.rollAccPts = 0;
+      }
+      if (!s.rollSide) {
+        if (held > 0 && occ < 0.10) s.rollSide = 'low';
+        else if (occ >= 0.90) s.rollSide = 'high';
+      }
+      if (!s.rollSide) {
+        s.rollNeedPts = 0;
+      } else if (s.rollSide === 'high') {
+        let sIdx = -1, sDist = Infinity;
+        s.entries.forEach((e, idx) => {
+          const d = isLong ? (e.entryPx - lastP) : (lastP - e.entryPx);
+          if (d > 0 && d < sDist) { sDist = d; sIdx = idx; }
+        });
+        if (sIdx >= 0) {
+          const cand = s.entries[sIdx];
+          const guardTh = Math.max(1, Math.round(Math.abs(cand.entryPx) * 0.01));
+          const mult = sDist >= guardTh ? 3 : 1;
+          s.rollNeedPts = sDist * cand.vol * mult;
+          if (s.rollAccPts >= s.rollNeedPts && s.rollNeedPts > 0) {
+            const closeGap = isLong ? sg : bg;
+            const nt = roundTick(isLong ? lastP + closeGap * inst.tick : lastP - closeGap * inst.tick, inst.tick);
+            cand.targetClose = nt;
+            s.rollAccPts = 0; s.rollCount++;
+            s.lastEvent = `[滚动移单] 满仓搬最浅套单 → 贴价排队 ${nt} (池清0)`;
+          }
+        } else s.rollNeedPts = 0;
+      } else if (s.rollSide === 'low') {
+        const giveUp = Math.abs(lastP - s.nextOpen);
+        s.rollNeedPts = giveUp * s.lot;
+        if (s.rollAccPts >= s.rollNeedPts && giveUp >= inst.tick) {
+          s.nextOpen = roundTick(lastP, inst.tick);
+          s.rollAccPts = 0; s.rollCount++;
+          s.lastEvent = `[滚动移单] 低仓拉远单贴盘口 ${s.nextOpen} (池清0)`;
+        }
+      }
+    } else { s.rollSide = ''; s.rollNeedPts = 0; }
+
+    // 4. 无成交重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 60s冷却）
+    if (s.rearrangeOn && s.plan > 0) {
+      const noFillSec = (nowMs - s.lastFillMs) / 1000;
+      const coolSec = (nowMs - s.lastRearrangeMs) / 1000;
+      const vac = 8 * inst.tick;
+      if ((occ <= 0.10 || occ >= 0.90) && noFillSec >= 60 && coolSec >= 60) {
+        if (occ <= 0.10 && Math.abs(s.nextOpen - lastP) > vac) {
+          s.nextOpen = roundTick(lastP, inst.tick);
+          s.lastRearrangeMs = nowMs; s.rearrangeCount++;
+          s.lastEvent = `[无成交重排] 低仓真空>8t，拉开仓单至 ${s.nextOpen} (冷却60s)`;
+        } else if (occ >= 0.90 && s.entries.length) {
+          let hasNear = false, sIdx = -1, sDist = Infinity;
+          s.entries.forEach((e, idx) => {
+            if (Math.abs(e.targetClose - lastP) <= vac) hasNear = true;
+            const d = isLong ? (e.entryPx - lastP) : (lastP - e.entryPx);
+            if (d > 0 && d < sDist) { sDist = d; sIdx = idx; }
+          });
+          if (!hasNear && sIdx >= 0) {
+            s.entries[sIdx].targetClose = roundTick(lastP, inst.tick);
+            s.lastRearrangeMs = nowMs; s.rearrangeCount++;
+            s.lastEvent = `[无成交重排] 满套真空>8t，搬最浅套单贴盘口 ${lastP} (冷却60s)`;
+          }
+        }
+      }
     }
   }
 }
@@ -1198,6 +1282,31 @@ function renderStrategyZone(box) {
           <div class="small">持仓 50/60/70/80/90% 逐步加宽开仓步长</div>
         </div>
         <input type="checkbox" ${s.widenOn?'checked':''} onchange="updateStrat('${s.id}','widenOn',this.checked)">
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div>满套/低仓滚动移单 (盈利池驱动)</div>
+          <div class="small">低仓&lt;10%/满仓≥90% 池达标搬最浅套单 (已移 ${s.rollCount||0}次 · 池 ${(s.rollAccPts||0).toFixed(0)}/${(s.rollNeedPts||0).toFixed(0)}点)</div>
+        </div>
+        <input type="checkbox" ${s.rollOn!==false?'checked':''} onchange="updateStrat('${s.id}','rollOn',this.checked)">
+      </div>
+
+      <div class="switch-row">
+        <div>
+          <div>无成交重排 (60s无成交 + 上下8t真空)</div>
+          <div class="small">仅≤10%或≥90%触发，60秒冷却防连搬 (已重排 ${s.rearrangeCount||0}次)</div>
+        </div>
+        <input type="checkbox" ${s.rearrangeOn!==false?'checked':''} onchange="updateStrat('${s.id}','rearrangeOn',this.checked)">
+      </div>
+
+      <div style="background:#0e1420;border:1px solid #23304a;border-radius:7px;padding:8px;margin:6px 0;font-size:10.5px;line-height:1.5;color:#b0bac9">
+        <b style="color:var(--acc)">📋 策略核心规则注释</b><br>
+        1. <b>链式挂单</b>：开仓成交按方向参数挂止盈，平仓后链式回补。<br>
+        2. <b>自动调档(${s.gearOn?'开':'关'})</b>：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。<br>
+        3. <b>步长放大(${s.widenOn?'开':'关'})</b>：持仓50%~90%步长叠加 +1~+5 tick。<br>
+        4. <b>滚动移单(${s.rollOn!==false?'开':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%进/≤85%退；平仓利润入池，够最浅套单套牢点数(套≥1%则门槛×3)后改挂贴价排队并清池。<br>
+        5. <b>无成交重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时拉单贴盘口，60秒节流防连环割肉。
       </div>
 
       <div class="row">
