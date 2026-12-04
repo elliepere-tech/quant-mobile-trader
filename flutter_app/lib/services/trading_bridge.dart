@@ -353,10 +353,10 @@ class LocalDartFallbackBackend implements TradingBackend {
 
   LocalDartFallbackBackend() {
     const basePrices = {
-      'DCE.p2705': 8420.0,
-      'SHFE.rb2705': 3420.0,
-      'SPC y2705&p2705': -380.0,
-      'SHFE.ag2703': 7850.0,
+      'DCE.p2705': 8948.0,
+      'SHFE.rb2705': 3042.0,
+      'SPC y2705&p2705': -592.0,
+      'SHFE.ag2703': 10954.0,
     };
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final inst in _instruments) {
@@ -387,7 +387,280 @@ class LocalDartFallbackBackend implements TradingBackend {
   }
 
   @override
-  String get backendLabel => 'Dart 模拟';
+  String get backendLabel => isLiveQuoteActive ? '实时行情' : '离线模拟';
+
+  bool isLiveQuoteActive = false;
+  int _lastKlineSyncMs = 0;
+
+  static String _toSinaCode(String symbol) {
+    final s = symbol.trim();
+    if (s.startsWith('KQ.m@')) {
+      final code = s.split('.').last.replaceAll(RegExp(r'[^a-zA-Z]'), '').toUpperCase();
+      return '${code}0';
+    }
+    final clean = s.contains('.') ? s.split('.').last : s;
+    return clean.trim().toUpperCase();
+  }
+
+  /// Pulls real-time Chinese futures 5-level quotes & 1-min K-lines directly on the phone
+  /// (no computer or LAN gateway needed; works over 4G/5G/Wi-Fi anywhere).
+  Future<bool> syncLiveQuotesFromPublicApi() async {
+    final neededCodes = <String>{};
+    final spreadLegs = <String, (String, String)>{};
+
+    for (final inst in _instruments) {
+      final spcMatch = RegExp(r'SPC\s*([a-zA-Z0-9]+)&([a-zA-Z0-9]+)', caseSensitive: false)
+          .firstMatch(inst.symbol);
+      if (spcMatch != null) {
+        final leg1 = spcMatch.group(1)!.toUpperCase();
+        final leg2 = spcMatch.group(2)!.toUpperCase();
+        spreadLegs[inst.symbol] = (leg1, leg2);
+        neededCodes.add(leg1);
+        neededCodes.add(leg2);
+      } else {
+        neededCodes.add(_toSinaCode(inst.symbol));
+      }
+    }
+    if (neededCodes.isEmpty) return false;
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final listParam = neededCodes.map((c) => 'nf_$c').join(',');
+      final req = await client.getUrl(Uri.parse('https://hq.sinajs.cn/list=$listParam'));
+      req.headers.set('Referer', 'https://finance.sina.com.cn');
+      req.headers.set('User-Agent', 'Mozilla/5.0');
+      final resp = await req.close();
+      if (resp.statusCode != 200) return false;
+      final bytes = await resp.fold<List<int>>(<int>[], (acc, b) => acc..addAll(b));
+      // Use latin1 so GBK Chinese bytes never cause UTF-8 FormatException; numbers are pure ASCII
+      final text = latin1.decode(bytes);
+
+      final parsed = <String, List<String>>{};
+      for (final line in text.split('\n')) {
+        final m = RegExp(r'hq_str_nf_([A-Z0-9]+)="([^"]*)"').firstMatch(line);
+        if (m != null && m.group(2)!.isNotEmpty) {
+          parsed[m.group(1)!] = m.group(2)!.split(',');
+        }
+      }
+      if (parsed.isEmpty) return false;
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      for (final inst in _instruments) {
+        if (spreadLegs.containsKey(inst.symbol)) {
+          final (c1, c2) = spreadLegs[inst.symbol]!;
+          final f1 = parsed[c1];
+          final f2 = parsed[c2];
+          if (f1 == null || f2 == null || f1.length < 15 || f2.length < 15) continue;
+          final l1 = _numOr(f1[8], _numOr(f1[10], 0));
+          final l2 = _numOr(f2[8], _numOr(f2[10], 0));
+          final pre1 = _numOr(f1[10], l1);
+          final pre2 = _numOr(f2[10], l2);
+          final b1 = _numOr(f1[6], l1);
+          final a1 = _numOr(f1[7], l1);
+          final b2 = _numOr(f2[6], l2);
+          final a2 = _numOr(f2[7], l2);
+
+          final last = _roundTick(l1 - l2, inst.tickSize);
+          final pre = _roundTick(pre1 - pre2, inst.tickSize);
+          final bid1 = _roundTick(b1 - a2, inst.tickSize);
+          final ask1 = _roundTick(a1 - b2, inst.tickSize);
+          final asks = List.generate(
+            5,
+            (i) => PriceLevel(price: _roundTick(ask1 + i * inst.tickSize, inst.tickSize), volume: 10 + i * 3),
+          );
+          final bids = List.generate(
+            5,
+            (i) => PriceLevel(price: _roundTick(bid1 - i * inst.tickSize, inst.tickSize), volume: 10 + i * 3),
+          );
+          final prevQ = _quotes[inst.symbol];
+          final chg = last - pre;
+          _quotes[inst.symbol] = QuoteTick(
+            symbol: inst.symbol,
+            lastPrice: last,
+            preClose: pre,
+            open: prevQ?.open ?? last,
+            high: prevQ != null ? max(prevQ.high, last) : last,
+            low: prevQ != null ? min(prevQ.low, last) : last,
+            volume: (_numOr(f1[14], 0) + _numOr(f2[14], 0)).round(),
+            change: chg,
+            changePct: pre.abs() > 0 ? (chg / pre.abs()) * 100 : 0,
+            asks: asks,
+            bids: bids,
+            timestampMs: nowMs,
+          );
+          _appendLiveTickToKlines(inst.symbol, last, nowMs);
+        } else {
+          final code = _toSinaCode(inst.symbol);
+          final f = parsed[code];
+          if (f == null || f.length < 15) continue;
+          final pre = _numOr(f[10], 0);
+          var last = _numOr(f[8], pre);
+          if (last <= 0 && pre > 0) last = pre;
+          if (last <= 0) continue;
+          final open = _numOr(f[2], last);
+          final high = _numOr(f[3], last);
+          final low = _numOr(f[4], last);
+          final bid1 = _numOr(f[6], last);
+          final ask1 = _numOr(f[7], last);
+          final bid1Vol = _numOr(f[11], 10).round();
+          final ask1Vol = _numOr(f[12], 10).round();
+          final vol = _numOr(f[14], 0).round();
+
+          final bids = <PriceLevel>[PriceLevel(price: bid1 > 0 ? bid1 : last, volume: bid1Vol)];
+          final asks = <PriceLevel>[PriceLevel(price: ask1 > 0 ? ask1 : last, volume: ask1Vol)];
+          // Levels 2..5 at indices 28..35 (bids) and 36..43 (asks) when present
+          for (var lv = 0; lv < 4; lv++) {
+            final bp = f.length > 29 + lv * 2 ? _numOr(f[28 + lv * 2], 0) : 0.0;
+            final bv = f.length > 29 + lv * 2 ? _numOr(f[29 + lv * 2], 0).round() : 0;
+            bids.add(PriceLevel(
+              price: bp > 0 ? bp : _roundTick((bid1 > 0 ? bid1 : last) - (lv + 1) * inst.tickSize, inst.tickSize),
+              volume: bv > 0 ? bv : max(1, bid1Vol ~/ 2),
+            ));
+            final ap = f.length > 37 + lv * 2 ? _numOr(f[36 + lv * 2], 0) : 0.0;
+            final av = f.length > 37 + lv * 2 ? _numOr(f[37 + lv * 2], 0).round() : 0;
+            asks.add(PriceLevel(
+              price: ap > 0 ? ap : _roundTick((ask1 > 0 ? ask1 : last) + (lv + 1) * inst.tickSize, inst.tickSize),
+              volume: av > 0 ? av : max(1, ask1Vol ~/ 2),
+            ));
+          }
+
+          final chg = pre > 0 ? last - pre : 0.0;
+          _quotes[inst.symbol] = QuoteTick(
+            symbol: inst.symbol,
+            lastPrice: last,
+            preClose: pre > 0 ? pre : last,
+            open: open > 0 ? open : last,
+            high: high > 0 ? high : last,
+            low: low > 0 ? low : last,
+            volume: vol,
+            change: chg,
+            changePct: pre > 0 ? (chg / pre) * 100 : 0,
+            asks: asks,
+            bids: bids,
+            timestampMs: nowMs,
+          );
+          _appendLiveTickToKlines(inst.symbol, last, nowMs);
+        }
+      }
+
+      // Periodically sync real 5-min K-line history (every 20s or first connect)
+      if (!isLiveQuoteActive || nowMs - _lastKlineSyncMs > 20000) {
+        _lastKlineSyncMs = nowMs;
+        await _syncRealKlines(client, spreadLegs);
+      }
+
+      isLiveQuoteActive = true;
+      _recalcPositions();
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _syncRealKlines(
+    HttpClient client,
+    Map<String, (String, String)> spreadLegs,
+  ) async {
+    Future<List<KlineBar>> fetchBars(String sinaCode) async {
+      try {
+        final u = Uri.parse(
+          'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_k=/InnerFuturesNewService.getFewMinLine?symbol=$sinaCode&type=5',
+        );
+        final req = await client.getUrl(u);
+        req.headers.set('Referer', 'https://finance.sina.com.cn');
+        req.headers.set('User-Agent', 'Mozilla/5.0');
+        final resp = await req.close();
+        if (resp.statusCode != 200) return const [];
+        final body = await resp.transform(utf8.decoder).join();
+        final start = body.indexOf('[');
+        final end = body.lastIndexOf(']');
+        if (start < 0 || end <= start) return const [];
+        final arr = jsonDecode(body.substring(start, end + 1)) as List;
+        final out = <KlineBar>[];
+        for (final item in arr.skip(max(0, arr.length - 60))) {
+          final m = item as Map<String, dynamic>;
+          final c = double.tryParse('${m['c']}') ?? 0;
+          if (c == 0) continue;
+          out.add(KlineBar(
+            timestampMs: DateTime.tryParse('${m['d']}')?.millisecondsSinceEpoch ?? 0,
+            open: double.tryParse('${m['o']}') ?? c,
+            high: double.tryParse('${m['h']}') ?? c,
+            low: double.tryParse('${m['l']}') ?? c,
+            close: c,
+            volume: int.tryParse('${m['v']}') ?? 0,
+          ));
+        }
+        return out;
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    for (final inst in _instruments) {
+      if (spreadLegs.containsKey(inst.symbol)) {
+        final (c1, c2) = spreadLegs[inst.symbol]!;
+        final b1 = await fetchBars(c1);
+        final b2 = await fetchBars(c2);
+        final n = min(b1.length, b2.length);
+        if (n >= 5) {
+          final spBars = <KlineBar>[];
+          for (var i = 0; i < n; i++) {
+            final x1 = b1[b1.length - n + i];
+            final x2 = b2[b2.length - n + i];
+            final o = _roundTick(x1.open - x2.open, inst.tickSize);
+            final c = _roundTick(x1.close - x2.close, inst.tickSize);
+            spBars.add(KlineBar(
+              timestampMs: x1.timestampMs,
+              open: o,
+              high: max(o, c) + inst.tickSize,
+              low: min(o, c) - inst.tickSize,
+              close: c,
+              volume: x1.volume + x2.volume,
+            ));
+          }
+          _klines[inst.symbol] = spBars;
+        }
+      } else {
+        final bars = await fetchBars(_toSinaCode(inst.symbol));
+        if (bars.length >= 5) {
+          _klines[inst.symbol] = bars;
+        }
+      }
+    }
+  }
+
+  void _appendLiveTickToKlines(String symbol, double price, int nowMs) {
+    final bars = _klines[symbol];
+    if (bars == null || bars.isEmpty) return;
+    final last = bars.last;
+    if (nowMs - last.timestampMs > 300000 && last.timestampMs > 0) {
+      bars.add(KlineBar(
+        timestampMs: nowMs,
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        volume: 1,
+      ));
+      if (bars.length > 120) bars.removeAt(0);
+    } else {
+      bars[bars.length - 1] = KlineBar(
+        timestampMs: last.timestampMs,
+        open: last.open,
+        high: max(last.high, price),
+        low: min(last.low, price),
+        close: price,
+        volume: last.volume,
+      );
+    }
+  }
+
+  double _numOr(String raw, double fallback) {
+    final v = double.tryParse(raw.trim());
+    return (v == null || v.isNaN || v.isInfinite) ? fallback : v;
+  }
 
   double _roundTick(double price, double tick) =>
       ((price / tick).round() * tick * 1e6).round() / 1e6;
@@ -1023,14 +1296,37 @@ class TradingController extends ChangeNotifier {
   List<GridStrategy> get currentSymbolGrids =>
       snapshot.grids.where((g) => g.symbol == selectedSymbol).toList();
 
+  bool _syncingLive = false;
+
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 900), (_) {
+    // Kick off immediate real-time quote fetch on startup
+    _pollTick();
+    _timer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
       if (!isRunning || isTqConnected) return;
-      snapshot = _localBackend.stepTick();
+      _pollTick();
+    });
+  }
+
+  Future<void> _pollTick() async {
+    if (_syncingLive) return;
+    _syncingLive = true;
+    try {
+      var gotLive = false;
+      if (_localBackend is LocalDartFallbackBackend) {
+        gotLive = await (_localBackend as LocalDartFallbackBackend)
+            .syncLiveQuotesFromPublicApi();
+      }
+      if (gotLive) {
+        snapshot = _localBackend.getSnapshot();
+      } else {
+        snapshot = _localBackend.stepTick();
+      }
       _evaluateAdvancedGrids();
       notifyListeners();
-    });
+    } finally {
+      _syncingLive = false;
+    }
   }
 
   /// Auto-gear table from LongP2705_pure.py:
@@ -1481,6 +1777,7 @@ class TradingController extends ChangeNotifier {
     snapshot = _localBackend.getSnapshot();
     selectedSymbol = sym;
     notifyListeners();
+    _pollTick();
     return null;
   }
 
