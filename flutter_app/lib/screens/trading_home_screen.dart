@@ -44,13 +44,19 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            titleSpacing: 12,
+            titleSpacing: 10,
             title: Row(
               children: [
-                const Text('QuantMobile 模拟盘', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                const SizedBox(width: 8),
+                const Flexible(
+                  child: Text(
+                    'QuantMobile',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1F2B3D),
                     borderRadius: BorderRadius.circular(4),
@@ -63,23 +69,30 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               ],
             ),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.system_update, size: 20),
-                tooltip: '检查更新 (v${AppUpdater.currentVersion})',
+              TextButton.icon(
                 onPressed: _showUpdateDialog,
+                icon: const Icon(Icons.system_update, size: 15, color: Color(0xFFFFCA28)),
+                label: const Text('更新', style: TextStyle(fontSize: 12, color: Color(0xFFFFCA28))),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: Size.zero,
+                ),
               ),
               IconButton(
                 icon: Icon(
                   _ctrl.isTqConnected ? Icons.cloud_done : Icons.cloud_off,
+                  size: 20,
                   color: _ctrl.isTqConnected ? const Color(0xFF4FC3F7) : Colors.white70,
                 ),
                 tooltip: '连接天勤网关',
                 onPressed: _showTqGatewayDialog,
+                visualDensity: VisualDensity.compact,
               ),
               IconButton(
-                icon: Icon(_ctrl.isRunning ? Icons.pause : Icons.play_arrow),
+                icon: Icon(_ctrl.isRunning ? Icons.pause : Icons.play_arrow, size: 20),
                 tooltip: _ctrl.isRunning ? '暂停模拟行情' : '恢复模拟行情',
                 onPressed: _ctrl.toggleFeed,
+                visualDensity: VisualDensity.compact,
               ),
             ],
           ),
@@ -108,15 +121,35 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                 ),
               ),
 
-              // Contract selector strip
+              // Contract selector strip + "+ 合约" manager button
               SizedBox(
                 height: 44,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  itemCount: _ctrl.snapshot.quotes.length,
+                  itemCount: _ctrl.snapshot.quotes.length + 1,
                   separatorBuilder: (_, __) => const SizedBox(width: 6),
                   itemBuilder: (context, idx) {
+                    if (idx == _ctrl.snapshot.quotes.length) {
+                      return InkWell(
+                        onTap: _showContractManagerDialog,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1C2233),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF2962FF)),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.add, size: 14, color: Color(0xFF4FC3F7)),
+                              SizedBox(width: 2),
+                              Text('合约', style: TextStyle(fontSize: 12, color: Color(0xFF4FC3F7), fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
                     final q = _ctrl.snapshot.quotes[idx];
                     final selected = q.symbol == _ctrl.selectedSymbol;
                     final qColor = q.change >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
@@ -384,6 +417,145 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           else
             Text(o.status, style: const TextStyle(fontSize: 11, color: Colors.white54)),
         ],
+      ),
+    );
+  }
+
+  void _showContractManagerDialog() {
+    final symCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    final tickCtrl = TextEditingController(text: '1');
+    final baseCtrl = TextEditingController(text: '5000');
+
+    const presets = [
+      ('DCE.y2705', '豆油2705', 2.0, 8040.0),
+      ('CZCE.OI705', '菜油2705', 1.0, 9120.0),
+      ('SHFE.au2706', '沪金2706', 0.02, 628.0),
+      ('CFFEX.IF2606', '沪深300股指', 0.2, 3960.0),
+      ('DCE.m2705', '豆粕2705', 1.0, 2980.0),
+    ];
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          backgroundColor: const Color(0xFF131722),
+          title: const Text('自选期货合约管理', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('当前已选合约（点 ✕ 删除）', style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _ctrl.snapshot.instruments.map((inst) {
+                      return InputChip(
+                        label: Text(inst.symbol, style: const TextStyle(fontSize: 11)),
+                        deleteIcon: const Icon(Icons.close, size: 14),
+                        onDeleted: _ctrl.snapshot.instruments.length > 1
+                            ? () {
+                                _ctrl.removeContract(inst.symbol);
+                                setDlgState(() {});
+                              }
+                            : null,
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('快捷添加常用合约', style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: presets.map((p) {
+                      return ActionChip(
+                        label: Text('+ ${p.$1}', style: const TextStyle(fontSize: 11)),
+                        onPressed: () {
+                          _ctrl.addContract(
+                            symbol: p.$1,
+                            name: p.$2,
+                            tickSize: p.$3,
+                            basePrice: p.$4,
+                          );
+                          setDlgState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('手动添加任意合约 / 价差合约', style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: symCtrl,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: const InputDecoration(
+                      labelText: '合约代码 (如 DCE.y2705 或 SPC y2705&p2705)',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: nameCtrl,
+                          style: const TextStyle(fontSize: 12),
+                          decoration: const InputDecoration(
+                            labelText: '名称 (可选)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: 72,
+                        child: TextField(
+                          controller: tickCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          style: const TextStyle(fontSize: 12),
+                          decoration: const InputDecoration(
+                            labelText: 'tick',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('完成'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final err = _ctrl.addContract(
+                  symbol: symCtrl.text,
+                  name: nameCtrl.text,
+                  tickSize: double.tryParse(tickCtrl.text) ?? 1.0,
+                  basePrice: double.tryParse(baseCtrl.text) ?? 5000.0,
+                );
+                if (err == null) {
+                  symCtrl.clear();
+                  nameCtrl.clear();
+                  setDlgState(() {});
+                }
+              },
+              child: const Text('添加合约'),
+            ),
+          ],
+        ),
       ),
     );
   }

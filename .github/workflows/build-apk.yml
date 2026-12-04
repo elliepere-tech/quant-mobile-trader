@@ -52,21 +52,24 @@ jobs:
           flutter build apk --release
 
       - name: Prepare version.json
+        id: ver
         working-directory: flutter_app
         run: |
           python3 -c '
-          import json, re
+          import json, re, os
           pub = open("pubspec.yaml").read()
           m = re.search(r"version:\s*([0-9.]+)\+([0-9]+)", pub)
-          ver, build = (m.group(1), int(m.group(2))) if m else ("0.2.0", 2)
+          ver, build = (m.group(1), int(m.group(2))) if m else ("0.2.1", 3)
           repo = "${{ github.repository }}"
           apk_url = f"https://github.com/{repo}/releases/download/v{ver}/app-release.apk"
           open("build/app/outputs/flutter-apk/version.json", "w").write(json.dumps({
               "version": ver,
               "build": build,
               "apk_url": apk_url,
-              "notes": "新增策略区列表(单击改参)、动态网格自动档参数滑块、500 Tick 快速测试及应用内自动更新"
+              "notes": "新增顶部显眼「更新」按钮、自选期货合约增删管理、按合约隔离的策略列表及白银 ag2703"
           }, ensure_ascii=False, indent=2))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"version={ver}\n")
           '
 
       - name: Upload APK artifact
@@ -80,9 +83,9 @@ jobs:
       - name: Publish GitHub Release for in-app auto-update
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: QuantMobile v0.2.0
-          body: "新增策略区列表（单击修改参数）、动态网格自动档滑块、500 Tick 快速测试，以及应用内一键检查更新。"
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: QuantMobile v${{ steps.ver.outputs.version }}
+          body: "新增顶部显眼「更新」按钮、自选期货合约增删管理（+ 合约）、按合约隔离策略列表（含 ag2703 / p2705 / rb2705 / SPC 豆棕价差）。"
           files: |
             flutter_app/build/app/outputs/flutter-apk/app-release.apk
             flutter_app/build/app/outputs/flutter-apk/version.json

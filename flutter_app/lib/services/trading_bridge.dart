@@ -298,8 +298,8 @@ class RustFfiBackend implements TradingBackend {
 /// Pure-Dart fallback mirroring `rust_core` so `flutter run` works even before compiling Rust.
 class LocalDartFallbackBackend implements TradingBackend {
   final Random _rng = Random(2026);
-  final List<Instrument> _instruments = const [
-    Instrument(
+  final List<Instrument> _instruments = [
+    const Instrument(
       symbol: 'DCE.p2705',
       name: '棕榈油2705',
       exchange: 'DCE',
@@ -308,7 +308,7 @@ class LocalDartFallbackBackend implements TradingBackend {
       marginRate: 0.10,
       commissionPerLot: 2.5,
     ),
-    Instrument(
+    const Instrument(
       symbol: 'SHFE.rb2705',
       name: '螺纹钢2705',
       exchange: 'SHFE',
@@ -317,7 +317,7 @@ class LocalDartFallbackBackend implements TradingBackend {
       marginRate: 0.10,
       commissionPerLot: 4.5,
     ),
-    Instrument(
+    const Instrument(
       symbol: 'SPC y2705&p2705',
       name: '豆棕价差 y-p',
       exchange: 'DCE',
@@ -326,7 +326,7 @@ class LocalDartFallbackBackend implements TradingBackend {
       marginRate: 0.10,
       commissionPerLot: 5.0,
     ),
-    Instrument(
+    const Instrument(
       symbol: 'SHFE.ag2703',
       name: '沪银主力2703',
       exchange: 'SHFE',
@@ -717,6 +717,43 @@ class LocalDartFallbackBackend implements TradingBackend {
 
   @override
   void dispose() {}
+
+  void addInstrument(Instrument inst, double basePrice) {
+    if (_instruments.any((e) => e.symbol == inst.symbol)) return;
+    _instruments.add(inst);
+    final allowNeg = inst.symbol.startsWith('SPC');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var p = basePrice;
+    final bars = <KlineBar>[];
+    for (var i = 0; i < 60; i++) {
+      final o = p;
+      var h = o, l = o;
+      for (var j = 0; j < 4; j++) {
+        final raw = p + (_rng.nextDouble() - 0.5) * inst.tickSize * 6;
+        p = _roundTick(allowNeg ? raw : max(inst.tickSize * 10, raw), inst.tickSize);
+        h = max(h, p);
+        l = min(l, p);
+      }
+      bars.add(KlineBar(
+        timestampMs: now - (60 - i) * 60000,
+        open: o,
+        high: h,
+        low: l,
+        close: p,
+        volume: 80 + _rng.nextInt(250),
+      ));
+    }
+    _klines[inst.symbol] = bars;
+    _quotes[inst.symbol] = _buildQuote(inst, p, basePrice, bars.first.open, p, p, 12000);
+  }
+
+  bool removeInstrument(String symbol) {
+    if (_instruments.length <= 1) return false;
+    _instruments.removeWhere((e) => e.symbol == symbol);
+    _quotes.remove(symbol);
+    _klines.remove(symbol);
+    return true;
+  }
 }
 
 class TradingController extends ChangeNotifier {
@@ -1231,6 +1268,46 @@ class TradingController extends ChangeNotifier {
     selectedSymbol = symbol;
     selectedLimitPrice = null;
     notifyListeners();
+  }
+
+  String? addContract({
+    required String symbol,
+    required String name,
+    required double tickSize,
+    required double basePrice,
+  }) {
+    final sym = symbol.trim();
+    if (sym.isEmpty) return '合约代码不能为空';
+    if (snapshot.instruments.any((i) => i.symbol == sym)) return '该合约已在列表中';
+    final inst = Instrument(
+      symbol: sym,
+      name: name.trim().isEmpty ? sym : name.trim(),
+      exchange: sym.contains('.') ? sym.split('.').first : 'FUT',
+      tickSize: tickSize > 0 ? tickSize : 1.0,
+      multiplier: 10.0,
+      marginRate: 0.10,
+      commissionPerLot: 5.0,
+    );
+    if (_localBackend is LocalDartFallbackBackend) {
+      (_localBackend as LocalDartFallbackBackend).addInstrument(inst, basePrice);
+    }
+    snapshot = _localBackend.getSnapshot();
+    selectedSymbol = sym;
+    notifyListeners();
+    return null;
+  }
+
+  String? removeContract(String symbol) {
+    if (snapshot.instruments.length <= 1) return '至少保留 1 个合约';
+    if (_localBackend is LocalDartFallbackBackend) {
+      (_localBackend as LocalDartFallbackBackend).removeInstrument(symbol);
+    }
+    snapshot = _localBackend.getSnapshot();
+    if (selectedSymbol == symbol && snapshot.instruments.isNotEmpty) {
+      selectedSymbol = snapshot.instruments.first.symbol;
+    }
+    notifyListeners();
+    return null;
   }
 
   void pickLimitPrice(double price) {

@@ -19,8 +19,8 @@ class UpdateInfo {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.0';
-  static const int currentBuild = 2;
+  static const String currentVersion = '0.2.1';
+  static const int currentBuild = 3;
 
   /// Default GitHub Releases latest endpoint (works directly if repo is public,
   /// or with an optional token / custom server version.json URL).

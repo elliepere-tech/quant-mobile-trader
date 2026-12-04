@@ -189,7 +189,8 @@
 <div class="phone">
   <div class="appbar">
     <h1>QuantMobile <span class="pill" id="modePill">本地模拟</span></h1>
-    <div style="display:flex;gap:5px">
+    <div style="display:flex;gap:4px">
+      <button class="icon-btn" style="color:var(--warn);border-color:#6b5d38" onclick="openUpdateInfo()">🔄 更新</button>
       <button class="icon-btn" id="tqBtn" onclick="openTqModal()">☁️ 连天勤</button>
       <button class="icon-btn" id="pauseBtn" onclick="toggleFeed()">⏸</button>
     </div>
@@ -215,6 +216,33 @@
     <button class="tab-btn" id="tab0" onclick="setTab(0)">📈<span>行情下单</span></button>
     <button class="tab-btn" id="tab1" onclick="setTab(1)">💼<span>持仓委托</span><span class="badge" id="posBadge" style="display:none">0</span></button>
     <button class="tab-btn active" id="tab2" onclick="setTab(2)">⚙️<span>策略区</span><span class="badge" id="strBadge" style="display:none">0</span></button>
+  </div>
+
+  <!-- 自选合约管理弹窗 -->
+  <div class="modal-bg" id="contractModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <b style="font-size:14px">自选期货合约管理</b>
+        <button class="icon-btn" onclick="closeContractModal()">✕</button>
+      </div>
+      <div class="small" style="margin-bottom:6px">已选合约（点 ✕ 删除）：</div>
+      <div id="curContracts" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px"></div>
+      <div class="small" style="margin-bottom:6px">快捷添加：</div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px">
+        <button class="icon-btn" onclick="addContract('DCE.y2705','豆油2705',2,8040)">+ DCE.y2705</button>
+        <button class="icon-btn" onclick="addContract('CZCE.OI705','菜油2705',1,9120)">+ CZCE.OI705</button>
+        <button class="icon-btn" onclick="addContract('SHFE.au2706','沪金2706',0.02,628)">+ SHFE.au2706</button>
+        <button class="icon-btn" onclick="addContract('CFFEX.IF2606','沪深300股指',0.2,3960)">+ CFFEX.IF2606</button>
+        <button class="icon-btn" onclick="addContract('DCE.m2705','豆粕2705',1,2980)">+ DCE.m2705</button>
+      </div>
+      <div class="small" style="margin-bottom:4px">手动添加合约（支持 SPC 价差）：</div>
+      <div class="row"><input type="text" id="newSym" placeholder="合约代码 如 DCE.y2705"></div>
+      <div class="row">
+        <input type="text" id="newName" placeholder="名称(可选)">
+        <input type="number" id="newTick" value="1" placeholder="tick" style="width:72px">
+      </div>
+      <button class="btn btn-pri" onclick="addContractFromInput()">添加合约</button>
+    </div>
   </div>
 
   <!-- 天勤实时行情登录弹窗（仅发往本机 127.0.0.1:8765） -->
@@ -533,6 +561,62 @@ function resolveStepPts(basePts, tick, plan, held, widenOn) {
   else if (r >= 0.60) extraTicks = 2;
   else if (r >= 0.50) extraTicks = 1;
   return roundTick(basePx + extraTicks * tick, tick);
+}
+
+function openUpdateInfo() {
+  alert('当前版本：v0.2.1\n\n网页预览直接刷新即最新；\n手机安卓 APK 顶部也有相同的「🔄 更新」按钮，可直接在 App 内检查并下载覆盖安装新版本。');
+}
+function openContractModal() {
+  renderContractModalList();
+  document.getElementById('contractModal').classList.add('open');
+}
+function closeContractModal() {
+  document.getElementById('contractModal').classList.remove('open');
+}
+function renderContractModalList() {
+  document.getElementById('curContracts').innerHTML = INSTRUMENTS.map(i =>
+    `<span class="icon-btn" style="display:inline-flex;align-items:center;gap:5px">${i.symbol}${INSTRUMENTS.length > 1 ? `<b style="color:#f87171;cursor:pointer" onclick="removeContract('${i.symbol}')">✕</b>` : ''}</span>`
+  ).join('');
+}
+function addContract(sym, name, tick, base) {
+  sym = (sym || '').trim();
+  if (!sym || INSTRUMENTS.some(i => i.symbol === sym)) return;
+  const allowNeg = sym.startsWith('SPC');
+  const inst = { symbol: sym, name: (name || sym).trim(), tick: Number(tick) || 1, mult: 10, margin: 0.1, fee: 5, base: Number(base) || 5000, allowNeg };
+  INSTRUMENTS.push(inst);
+  let p = inst.base;
+  const bars = [];
+  for (let i = 0; i < 48; i++) {
+    const o = p; let h = o, l = o;
+    for (let j = 0; j < 4; j++) {
+      const raw = p + (Math.random() - 0.5) * inst.tick * 5;
+      p = roundTick(allowNeg ? raw : Math.max(inst.tick * 10, raw), inst.tick);
+      h = Math.max(h, p); l = Math.min(l, p);
+    }
+    bars.push({ o, h, l, c: p });
+  }
+  state.klines[sym] = bars;
+  state.quotes[sym] = buildQuote(inst, p);
+  state.symbol = sym;
+  state.editingId = null;
+  renderContractModalList();
+  render();
+}
+function addContractFromInput() {
+  const sym = document.getElementById('newSym').value.trim();
+  const name = document.getElementById('newName').value.trim();
+  const tick = Number(document.getElementById('newTick').value) || 1;
+  if (!sym) return;
+  addContract(sym, name || sym, tick, sym.startsWith('SPC') ? -300 : 5000);
+  document.getElementById('newSym').value = '';
+  document.getElementById('newName').value = '';
+}
+function removeContract(sym) {
+  if (INSTRUMENTS.length <= 1) return;
+  INSTRUMENTS = INSTRUMENTS.filter(i => i.symbol !== sym);
+  if (state.symbol === sym) { state.symbol = INSTRUMENTS[0].symbol; state.editingId = null; }
+  renderContractModalList();
+  render();
 }
 
 // --- 天勤 WebSocket 实时行情连接 ---
@@ -896,7 +980,7 @@ function render() {
     const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
     return `<div class="sym-chip ${i.symbol === state.symbol ? 'active' : ''}" onclick="selectSym('${i.symbol}')">
       <b>${i.symbol}</b><span class="${q.chg >= 0 ? 'up' : 'dn'}">${q.last}</span></div>`;
-  }).join('');
+  }).join('') + `<div class="sym-chip" style="border-color:var(--pri);color:var(--acc)" onclick="openContractModal()"><b>+ 合约</b></div>`;
 
   const inst = getInst(state.symbol);
   const q = state.quotes[state.symbol] || { last: 0, chg: 0, pct: 0, asks: [], bids: [] };
