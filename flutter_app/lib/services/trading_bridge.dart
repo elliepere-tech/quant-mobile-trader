@@ -2020,13 +2020,14 @@ class TradingController extends ChangeNotifier {
 
   bool _isInTradingSession(String symbol, DateTime dt) {
     final hm = dt.hour * 100 + dt.minute;
-    final isDay = (hm >= 900 && hm <= 1015) ||
-        (hm >= 1030 && hm <= 1130) ||
-        (hm >= 1330 && hm <= 1500);
+    // 提前 1 分钟截止（10:14 / 11:29 / 14:59 / 22:59，贵金属夜盘 02:29），留足撤单窗口
+    final isDay = (hm >= 900 && hm < 1014) ||
+        (hm >= 1030 && hm < 1129) ||
+        (hm >= 1330 && hm < 1459);
     final isMetal = symbol.contains('ag') || symbol.contains('au');
     final isNight = isMetal
-        ? (hm >= 2100 || hm <= 230)
-        : (hm >= 2100 && hm <= 2300);
+        ? (hm >= 2100 || hm < 229)
+        : (hm >= 2100 && hm < 2259);
     return isDay || isNight;
   }
 
@@ -2037,10 +2038,16 @@ class TradingController extends ChangeNotifier {
       var g = advancedGrids[i];
       if (!g.active) continue;
       if (g.autoSessionEnable && isTqConnected && !_isInTradingSession(g.symbol, nowDt)) {
-        if (g.lastFillMs != nowMs) {
+        final workingOrders = snapshot.orders
+            .where((o) => o.symbol == g.symbol && o.status == 'Working')
+            .toList();
+        for (final o in workingOrders) {
+          cancelOrder(o.id);
+        }
+        if (g.lastFillMs != nowMs || workingOrders.isNotEmpty) {
           advancedGrids[i] = g.copyWith(
             lastFillMs: nowMs,
-            lastEvent: '[休市待机] 非交易时段自动暂停，开盘后恢复',
+            lastEvent: '[提前1分撤单] 收盘前1分钟自动撤单待机，开盘后恢复',
           );
         }
         continue;

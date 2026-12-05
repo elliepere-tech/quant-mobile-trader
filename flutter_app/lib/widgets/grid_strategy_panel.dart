@@ -441,7 +441,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 dense: true,
                 title: const Text('按交易时段自动停开 (日/夜盘)', style: TextStyle(fontSize: 12)),
                 subtitle: Text(
-                  '09:00-15:00 / 21:00-23:00(白银至02:30) 自动运行；休市暂停并重置真空计时',
+                  '09:00-14:59 / 21:00-22:59(白银至02:29)，收盘前1分钟自动撤单待机并重置真空计时',
                   style: TextStyle(fontSize: 10, color: widget.controller.palette.textSecondary),
                 ),
                 value: g.autoSessionEnable,
