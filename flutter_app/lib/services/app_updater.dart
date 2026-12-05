@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -28,8 +29,8 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.8';
-  static const int currentBuild = 10;
+  static const String currentVersion = '0.2.9';
+  static const int currentBuild = 11;
 
   static const String defaultCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';
@@ -141,19 +142,26 @@ class AppUpdater {
   static Future<void> downloadAndInstall({
     required UpdateInfo info,
     String? bearerToken,
-    required void Function(double progress) onProgress,
+    required void Function(double progress, int receivedBytes, int totalBytes) onProgress,
+    void Function(String stage)? onStage,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..idleTimeout = const Duration(seconds: 25);
     try {
-      final req = await client.getUrl(Uri.parse(info.apkUrl));
+      onStage?.call('正在连接下载服务器...');
+      final uri = Uri.parse(info.apkUrl);
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 20));
       req.headers.set('User-Agent', 'QuantMobileTrader/$currentVersion');
       if (info.isGitHubApiAsset) {
         req.headers.set('Accept', 'application/octet-stream');
       }
-      if (bearerToken != null && bearerToken.trim().isNotEmpty) {
+      if (bearerToken != null &&
+          bearerToken.trim().isNotEmpty &&
+          (info.isGitHubApiAsset || uri.host == 'api.github.com')) {
         req.headers.set('Authorization', 'Bearer ${bearerToken.trim()}');
       }
-      final resp = await req.close();
+      final resp = await req.close().timeout(const Duration(seconds: 25));
       if (resp.statusCode != 200) {
         throw Exception('下载失败 (HTTP ${resp.statusCode})');
       }
@@ -164,16 +172,25 @@ class AppUpdater {
       final total = resp.contentLength;
       var received = 0;
 
-      await for (final chunk in resp) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (total > 0) {
-          onProgress((received / total).clamp(0.0, 1.0));
+      onStage?.call('正在下载安装包...');
+      onProgress(0.0, 0, total);
+      try {
+        await for (final chunk in resp.timeout(
+          const Duration(seconds: 25),
+          onTimeout: (s) => s.addError(TimeoutException('下载数据流超时（25秒无响应）')),
+        )) {
+          sink.add(chunk);
+          received += chunk.length;
+          final pct = total > 0 ? (received / total).clamp(0.0, 1.0) : -1.0;
+          onProgress(pct, received, total);
         }
+        await sink.flush();
+      } finally {
+        await sink.close();
       }
-      await sink.flush();
-      await sink.close();
-      onProgress(1.0);
+
+      onProgress(1.0, received, total > 0 ? total : received);
+      onStage?.call('下载完成，正在拉起安卓安装器...');
 
       final result = await OpenFilex.open(
         apkFile.path,
@@ -182,8 +199,10 @@ class AppUpdater {
       if (result.type != ResultType.done) {
         throw Exception('拉起安装器失败: ${result.message}');
       }
+    } on TimeoutException catch (e) {
+      throw Exception('${e.message ?? "连接或下载超时"}，请重试或切换局域网秒更源');
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 

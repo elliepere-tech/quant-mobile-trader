@@ -669,10 +669,13 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     String status = '当前版本：v${AppUpdater.currentVersion} (build ${AppUpdater.currentBuild})';
     UpdateInfo? found;
     double? progress;
+    int receivedBytes = 0;
+    int totalBytes = 0;
     bool busy = false;
 
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
           backgroundColor: const Color(0xFF131722),
@@ -725,11 +728,20 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                     style: const TextStyle(fontSize: 12, color: Color(0xFF4FC3F7)),
                   ),
                 ],
-                if (progress != null) ...[
+                if (busy || progress != null) ...[
                   const SizedBox(height: 10),
-                  LinearProgressIndicator(value: progress),
+                  LinearProgressIndicator(
+                    value: (progress != null && progress! > 0) ? progress : null,
+                  ),
                   const SizedBox(height: 4),
-                  Text('下载中 ${(progress! * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11)),
+                  Text(
+                    totalBytes > 0
+                        ? '已下载 ${(receivedBytes / 1048576).toStringAsFixed(1)} / ${(totalBytes / 1048576).toStringAsFixed(1)} MB (${((progress ?? 0) * 100).toStringAsFixed(0)}%)'
+                        : receivedBytes > 0
+                            ? '已下载 ${(receivedBytes / 1048576).toStringAsFixed(1)} MB...'
+                            : '正在连接服务器...',
+                    style: const TextStyle(fontSize: 11),
+                  ),
                 ],
               ],
             ),
@@ -776,21 +788,37 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                         setDlgState(() {
                           busy = true;
                           progress = 0.0;
-                          status = '正在下载私有安装包...';
+                          receivedBytes = 0;
+                          totalBytes = 0;
+                          status = '正在连接下载服务器...';
                         });
                         try {
                           await AppUpdater.downloadAndInstall(
                             info: found!,
                             bearerToken: tokCtrl.text.trim(),
-                            onProgress: (p) => setDlgState(() => progress = p),
+                            onStage: (s) {
+                              if (!ctx.mounted) return;
+                              setDlgState(() => status = s);
+                            },
+                            onProgress: (p, r, t) {
+                              if (!ctx.mounted) return;
+                              setDlgState(() {
+                                progress = p >= 0 ? p : null;
+                                receivedBytes = r;
+                                totalBytes = t;
+                              });
+                            },
                           );
+                          if (!ctx.mounted) return;
                           setDlgState(() {
                             busy = false;
                             status = '已拉起安卓安装器';
                           });
                         } catch (e) {
+                          if (!ctx.mounted) return;
                           setDlgState(() {
                             busy = false;
+                            progress = null;
                             status = '更新失败: $e';
                           });
                         }
