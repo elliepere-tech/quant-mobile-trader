@@ -2018,8 +2018,8 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _hasEntryAtPrice(List<AdvancedGridEntry> list, double px, double tick) =>
-      list.any((e) => (e.entryPrice - px).abs() < tick * 0.4);
+  int _countEntriesAtPrice(List<AdvancedGridEntry> list, double px, double tick) =>
+      list.where((e) => (e.entryPrice - px).abs() < tick * 0.4).length;
 
   double _nextEmptyOpenPrice(
     double candidate,
@@ -2028,10 +2028,18 @@ class TradingController extends ChangeNotifier {
     double tick,
     List<AdvancedGridEntry> occupied,
   ) {
-    var px = _roundToTick(candidate, tick);
+    final base = _roundToTick(candidate, tick);
     final step = max(tick, _roundToTick(stepPts, tick));
+    // 1. 优先向前跳最多 3 格找完全空价位 (count == 0)
+    var px = base;
+    for (var k = 0; k <= 3; k++) {
+      if (_countEntriesAtPrice(occupied, px, tick) == 0) return px;
+      px = _roundToTick(isLong ? px - step : px + step, tick);
+    }
+    // 2. 前 3 格均有单时：回退到基准位，按硬上限 <= 2 笔找空位（禁止单价堆超 2 笔）
+    px = base;
     for (var k = 0; k < 50; k++) {
-      if (!_hasEntryAtPrice(occupied, px, tick)) return px;
+      if (_countEntriesAtPrice(occupied, px, tick) < 2) return px;
       px = _roundToTick(isLong ? px - step : px + step, tick);
     }
     return px;
@@ -2044,9 +2052,10 @@ class TradingController extends ChangeNotifier {
     List<AdvancedGridEntry> occupied,
   ) {
     var px = _roundToTick(candidate, tick);
+    // 止盈优先同价合并排队（最多 3 笔），超过 3 笔才向外推 1 tick
     for (var k = 0; k < 20; k++) {
-      final taken = occupied.any((e) => (e.targetClosePrice - px).abs() < tick * 0.4);
-      if (!taken) return px;
+      final count = occupied.where((e) => (e.targetClosePrice - px).abs() < tick * 0.4).length;
+      if (count < 3) return px;
       px = _roundToTick(isLong ? px + tick : px - tick, tick);
     }
     return px;
@@ -2156,12 +2165,12 @@ class TradingController extends ChangeNotifier {
         final basePts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
         final extraTicks = _resolveStepTicks(g, held) - g.gridStepPoints;
         final nextStepPts = _roundToTick(basePts + extraTicks * tick, tick);
-        // 堆叠重排：每价位最多1笔，若当前待开仓价已被占用，自动顺延到下一个空价位填空
-        if (_hasEntryAtPrice(remaining, nextOpenPx, tick)) {
+        // 堆叠重排：优先跳3格找空位，硬上限每价位最多2笔
+        if (_countEntriesAtPrice(remaining, nextOpenPx, tick) >= 2) {
           nextOpenPx = _nextEmptyOpenPrice(nextOpenPx, isLong, nextStepPts, tick, remaining);
         }
         final hitOpen = isLong ? lastP <= nextOpenPx : lastP >= nextOpenPx;
-        if (hitOpen && !_hasEntryAtPrice(remaining, lastP, tick)) {
+        if (hitOpen && _countEntriesAtPrice(remaining, lastP, tick) < 2) {
           final closeGap = isLong ? sGap : bGap;
           final rawClose = _roundToTick(
             isLong ? lastP + closeGap * tick : lastP - closeGap * tick,
