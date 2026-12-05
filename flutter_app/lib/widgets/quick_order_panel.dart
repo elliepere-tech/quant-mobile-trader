@@ -85,9 +85,27 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
           // Price mode selector
           SegmentedButton<String>(
             segments: const [
-              ButtonSegment(value: 'Counterparty', label: Text('对手价', style: TextStyle(fontSize: 11))),
-              ButtonSegment(value: 'Queue', label: Text('排队价', style: TextStyle(fontSize: 11))),
-              ButtonSegment(value: 'Limit', label: Text('限价', style: TextStyle(fontSize: 11))),
+              ButtonSegment(
+                value: 'Counterparty',
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('对手价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
+                ),
+              ),
+              ButtonSegment(
+                value: 'Queue',
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('排队价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
+                ),
+              ),
+              ButtonSegment(
+                value: 'Limit',
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('限价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
+                ),
+              ),
             ],
             selected: {_priceMode},
             onSelectionChanged: (s) => setState(() {
@@ -99,7 +117,8 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
             showSelectedIcon: false,
             style: ButtonStyle(
               visualDensity: VisualDensity.compact,
-              padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 4)),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 2, vertical: 4)),
             ),
           ),
           const SizedBox(height: 8),
@@ -218,11 +237,15 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
           const SizedBox(height: 6),
           OutlinedButton.icon(
             onPressed: () => widget.controller.closeAll(symbol: widget.controller.selectedSymbol),
-            icon: const Icon(Icons.flash_on, size: 15),
-            label: const Text('当前合约一键全平', style: TextStyle(fontSize: 12)),
+            icon: const Icon(Icons.flash_on, size: 14),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('当前合约一键全平', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11)),
+            ),
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFFFFB74D),
               side: const BorderSide(color: Color(0xFF423A27)),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               visualDensity: VisualDensity.compact,
             ),
           ),
@@ -257,14 +280,22 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-          Text(subtitle, style: const TextStyle(fontSize: 10, color: Colors.white70)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(title, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(subtitle, maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 10, color: Colors.white70)),
+          ),
         ],
       ),
     );

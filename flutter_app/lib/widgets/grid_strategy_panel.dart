@@ -270,8 +270,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               const SizedBox(height: 10),
               SegmentedButton<String>(
                 segments: const [
-                  ButtonSegment(value: 'Long', label: Text('做多 (低吸高抛)')),
-                  ButtonSegment(value: 'Short', label: Text('做空 (高抛低吸)')),
+                  ButtonSegment(
+                    value: 'Long',
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('做多 (低吸高抛)', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: 'Short',
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('做空 (高抛低吸)', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
                 ],
                 selected: {g.direction},
                 onSelectionChanged: (s) => widget.controller.updateAdvancedGrid(
@@ -456,10 +468,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: d < 0 ? const Color(0xFF5D2A2A) : const Color(0xFF1E3A8A),
                             foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
                             minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          child: Text(d > 0 ? '+$d' : '$d', style: const TextStyle(fontSize: 11)),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(d > 0 ? '+$d' : '$d', maxLines: 1, softWrap: false, style: const TextStyle(fontSize: 11)),
+                          ),
                         ),
                       ),
                     ),
