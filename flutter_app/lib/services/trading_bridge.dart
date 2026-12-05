@@ -1134,7 +1134,7 @@ class TradingController extends ChangeNotifier {
       final sym = m['symbol']?.toString() ?? 'DCE.p2705';
       final name = m['name']?.toString() ?? id;
       final dir = m['direction']?.toString() == 'Short' ? 'Short' : 'Long';
-      final plan = (m['planLots'] as num?)?.toInt() ?? 30;
+      final plan = (m['planLots'] as num?)?.toInt() ?? 100;
       final lot = (m['lotsPerOrder'] as num?)?.toInt() ?? 1;
       final step = (m['gridStepPoints'] as num?)?.toInt() ?? 2;
       final sGap = (m['sellGap'] as num?)?.toInt() ?? 7;
@@ -1146,6 +1146,7 @@ class TradingController extends ChangeNotifier {
       final rearrOn = m['rearrangeEnable'] as bool? ?? true;
       final rearrFullOn = m['rearrangeFullEnable'] as bool? ?? false;
       final noFillSec = (m['noFillRearrangeSec'] as num?)?.toInt() ?? 60;
+      final autoSessOn = m['autoSessionEnable'] as bool? ?? true;
 
       if (idx >= 0) {
         final cur = advancedGrids[idx];
@@ -1167,6 +1168,7 @@ class TradingController extends ChangeNotifier {
           rearrangeEnable: rearrOn,
           rearrangeFullEnable: rearrFullOn,
           noFillRearrangeSec: noFillSec,
+          autoSessionEnable: autoSessOn,
           activeSellGap: effSGap,
           activeBuyGap: effBGap,
           effectiveStepTicks: effStep,
@@ -1192,6 +1194,7 @@ class TradingController extends ChangeNotifier {
           rearrangeEnable: rearrOn,
           rearrangeFullEnable: rearrFullOn,
           noFillRearrangeSec: noFillSec,
+          autoSessionEnable: autoSessOn,
           pxFloor: null,
           pxCeil: null,
           active: false,
@@ -1311,7 +1314,7 @@ class TradingController extends ChangeNotifier {
         symbol: sym,
         name: name,
         direction: dir,
-        planLots: 30,
+        planLots: 100,
         lotsPerOrder: 1,
         gridStepPoints: step,
         sellGap: 7,
@@ -2015,11 +2018,33 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _isInTradingSession(String symbol, DateTime dt) {
+    final hm = dt.hour * 100 + dt.minute;
+    final isDay = (hm >= 900 && hm <= 1015) ||
+        (hm >= 1030 && hm <= 1130) ||
+        (hm >= 1330 && hm <= 1500);
+    final isMetal = symbol.contains('ag') || symbol.contains('au');
+    final isNight = isMetal
+        ? (hm >= 2100 || hm <= 230)
+        : (hm >= 2100 && hm <= 2300);
+    return isDay || isNight;
+  }
+
   void _evaluateAdvancedGrids() {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowDt = DateTime.now();
+    final nowMs = nowDt.millisecondsSinceEpoch;
     for (var i = 0; i < advancedGrids.length; i++) {
       var g = advancedGrids[i];
       if (!g.active) continue;
+      if (g.autoSessionEnable && isTqConnected && !_isInTradingSession(g.symbol, nowDt)) {
+        if (g.lastFillMs != nowMs) {
+          advancedGrids[i] = g.copyWith(
+            lastFillMs: nowMs,
+            lastEvent: '[休市待机] 非交易时段自动暂停，开盘后恢复',
+          );
+        }
+        continue;
+      }
       final qMatches = snapshot.quotes.where((q) => q.symbol == g.symbol);
       final iMatches = snapshot.instruments.where((e) => e.symbol == g.symbol);
       if (qMatches.isEmpty || iMatches.isEmpty) continue;

@@ -1,13 +1,13 @@
 {
-  "strategy_version": "2026.12.05.1",
-  "notes": "计划持仓默认30手，去掉满套对手价重排（保留90%滚动移单）",
+  "strategy_version": "2026.12.05.2",
+  "notes": "计划持仓默认100手、按交易时段自动停开、全仓位真空重排+90%滚动移单(去掉满套对手价重排)",
   "strategies": [
     {
       "id": "STR_P_LONG",
       "symbol": "DCE.p2705",
       "name": "LongP2705 做多动态网格",
       "direction": "Long",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -18,14 +18,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_P_SHORT",
       "symbol": "DCE.p2705",
       "name": "ShortP2705 做空动态网格",
       "direction": "Short",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -36,14 +37,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_RB_LONG",
       "symbol": "SHFE.rb2705",
       "name": "rb2705 做多动态网格",
       "direction": "Long",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -54,14 +56,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_RB_SHORT",
       "symbol": "SHFE.rb2705",
       "name": "rb2705 做空动态网格",
       "direction": "Short",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -72,14 +75,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_SPC_SHORT",
       "symbol": "SPC y2705&p2705",
       "name": "SPC y2705&p2705 做空价差网格",
       "direction": "Short",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -90,14 +94,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_SPC_LONG",
       "symbol": "SPC y2705&p2705",
       "name": "SPC y2705&p2705 做多价差网格",
       "direction": "Long",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 2,
       "sellGap": 7,
@@ -108,14 +113,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_AG_LONG",
       "symbol": "SHFE.ag2703",
       "name": "ag2703 白银做多动态网格",
       "direction": "Long",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 3,
       "sellGap": 7,
@@ -126,14 +132,15 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     },
     {
       "id": "STR_AG_SHORT",
       "symbol": "SHFE.ag2703",
       "name": "ag2703 白银做空动态网格",
       "direction": "Short",
-      "planLots": 30,
+      "planLots": 100,
       "lotsPerOrder": 1,
       "gridStepPoints": 3,
       "sellGap": 7,
@@ -144,7 +151,8 @@
       "rollPoolPct": 100,
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
-      "noFillRearrangeSec": 60
+      "noFillRearrangeSec": 60,
+      "autoSessionEnable": true
     }
   ]
 }

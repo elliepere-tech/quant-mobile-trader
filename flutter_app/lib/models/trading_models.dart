@@ -339,6 +339,7 @@ class AdvancedGridStrategy {
   final bool rearrangeEnable; // 无成交重排（60秒无成交+上下8tick真空）
   final bool rearrangeFullEnable; // 是否允许满套对手价重排（默认false，可通过strategies.json热更新）
   final int noFillRearrangeSec; // 无成交重排超时秒数（默认60s）
+  final bool autoSessionEnable; // 按期货交易时段自动停开（日盘09:00-15:00/夜盘21:00-23:00）
   final double? pxFloor;
   final double? pxCeil;
   final bool active;
@@ -377,6 +378,7 @@ class AdvancedGridStrategy {
     this.rearrangeEnable = true,
     this.rearrangeFullEnable = false,
     this.noFillRearrangeSec = 60,
+    this.autoSessionEnable = true,
     required this.pxFloor,
     required this.pxCeil,
     required this.active,
@@ -417,6 +419,7 @@ class AdvancedGridStrategy {
     bool? rearrangeEnable,
     bool? rearrangeFullEnable,
     int? noFillRearrangeSec,
+    bool? autoSessionEnable,
     double? pxFloor,
     double? pxCeil,
     bool clearFloor = false,
@@ -455,6 +458,7 @@ class AdvancedGridStrategy {
         rearrangeEnable: rearrangeEnable ?? this.rearrangeEnable,
         rearrangeFullEnable: rearrangeFullEnable ?? this.rearrangeFullEnable,
         noFillRearrangeSec: noFillRearrangeSec ?? this.noFillRearrangeSec,
+        autoSessionEnable: autoSessionEnable ?? this.autoSessionEnable,
         pxFloor: clearFloor ? null : (pxFloor ?? this.pxFloor),
         pxCeil: clearCeil ? null : (pxCeil ?? this.pxCeil),
         active: active ?? this.active,

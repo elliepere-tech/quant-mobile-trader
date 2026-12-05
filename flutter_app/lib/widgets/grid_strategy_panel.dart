@@ -325,10 +325,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               _sliderRow(
                 label: '计划持仓 (plan_lots)',
                 valueText: '${g.planLots} 手 (已持 ${g.heldLots}手)',
-                value: g.planLots.toDouble().clamp(1, 50),
+                value: g.planLots.toDouble().clamp(1, 200),
                 min: 1,
-                max: 50,
-                divisions: 49,
+                max: 200,
+                divisions: 199,
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(planLots: v.round()),
@@ -436,6 +436,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     g.copyWith(rollPoolPct: v.round()),
                   ),
                 ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('按交易时段自动停开 (日/夜盘)', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  '09:00-15:00 / 21:00-23:00(白银至02:30) 自动运行；休市暂停并重置真空计时',
+                  style: TextStyle(fontSize: 10, color: widget.controller.palette.textSecondary),
+                ),
+                value: g.autoSessionEnable,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(autoSessionEnable: v),
+                ),
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,

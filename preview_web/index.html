@@ -333,7 +333,7 @@ const state = {
       name: 'LongP2705 做多动态网格',
       symbol: 'DCE.p2705',
       dir: 'Long',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -357,7 +357,7 @@ const state = {
       name: 'ShortP2705 做空动态网格',
       symbol: 'DCE.p2705',
       dir: 'Short',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -381,7 +381,7 @@ const state = {
       name: 'rb2705 做多动态网格',
       symbol: 'SHFE.rb2705',
       dir: 'Long',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -420,7 +420,7 @@ const state = {
       name: 'SPC y2705&p2705 做空价差网格',
       symbol: 'SPC y2705&p2705',
       dir: 'Short',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -444,7 +444,7 @@ const state = {
       name: 'SPC y2705&p2705 做多价差网格',
       symbol: 'SPC y2705&p2705',
       dir: 'Long',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -468,7 +468,7 @@ const state = {
       name: 'ag2703 白银做多动态网格',
       symbol: 'SHFE.ag2703',
       dir: 'Long',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 3,
       gearOn: true,
@@ -492,7 +492,7 @@ const state = {
       name: 'ag2703 白银做空动态网格',
       symbol: 'SHFE.ag2703',
       dir: 'Short',
-      plan: 30,
+      plan: 100,
       lot: 1,
       stepPoints: 3,
       gearOn: true,
@@ -963,7 +963,7 @@ function addNewStrategy(type) {
   const q = state.quotes[state.symbol] || { last: inst.base };
   const obj = type === 'adv' ? {
     id, type: 'adv', name: `${inst.name} 自定义动态网格`, symbol: state.symbol,
-    dir: 'Long', plan: 30, lot: 1, stepPoints: inst.tick, gearOn: true, sellGap: 7, buyGap: 5,
+    dir: 'Long', plan: 100, lot: 1, stepPoints: inst.tick, gearOn: true, sellGap: 7, buyGap: 5,
     widenOn: true, floor: '', ceil: '', active: false, activeGear: '7/6', effStepPts: inst.tick,
     nextOpen: 0, entries: [], pairCount: 0, realizedPts: 0, lastEvent: '新建 · 请调整参数',
   } : {
@@ -1295,7 +1295,7 @@ function renderStrategyZone(box) {
 
       <div class="slider-row">
         <div class="top"><span>计划持仓 (plan_lots)</span><span class="val">${s.plan} 手 (当前 ${held}手)</span></div>
-        <input type="range" min="1" max="50" value="${s.plan}" oninput="updateStrat('${s.id}','plan',+this.value)">
+        <input type="range" min="1" max="200" value="${s.plan}" oninput="updateStrat('${s.id}','plan',+this.value)">
       </div>
       <div class="slider-row">
         <div class="top"><span>每笔手数 (lots_per_order)</span><span class="val">${s.lot} 手</span></div>
