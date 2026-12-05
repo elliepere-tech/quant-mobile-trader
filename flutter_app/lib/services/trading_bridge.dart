@@ -311,13 +311,13 @@ class LocalDartFallbackBackend implements TradingBackend {
       commissionPerLot: 2.5,
     ),
     const Instrument(
-      symbol: 'SHFE.rb2705',
-      name: '螺纹钢2705',
-      exchange: 'SHFE',
-      tickSize: 1.0,
+      symbol: 'DCE.y2705',
+      name: '豆油2705',
+      exchange: 'DCE',
+      tickSize: 2.0,
       multiplier: 10.0,
       marginRate: 0.10,
-      commissionPerLot: 4.5,
+      commissionPerLot: 2.5,
     ),
     const Instrument(
       symbol: 'SPC y2705&p2705',
@@ -356,7 +356,7 @@ class LocalDartFallbackBackend implements TradingBackend {
   LocalDartFallbackBackend() {
     const basePrices = {
       'DCE.p2705': 8948.0,
-      'SHFE.rb2705': 3042.0,
+      'DCE.y2705': 8356.0,
       'SPC y2705&p2705': -592.0,
       'SHFE.ag2703': 10954.0,
     };
@@ -1336,12 +1336,12 @@ class TradingController extends ChangeNotifier {
     }
 
     advancedGrids.addAll([
-      mk('STR_P_LONG', 'DCE.p2705', 'LongP2705 做多动态网格', 'Long', 2, 'p2705 专属 · 单击修改参数'),
-      mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 2, 'p2705 专属 · 单击修改参数'),
-      mk('STR_RB_LONG', 'SHFE.rb2705', 'rb2705 做多动态网格', 'Long', 2, 'rb2705 专属 · 单击修改参数'),
-      mk('STR_RB_SHORT', 'SHFE.rb2705', 'rb2705 做空动态网格', 'Short', 2, 'rb2705 专属 · 单击修改参数'),
-      mk('STR_SPC_SHORT', 'SPC y2705&p2705', 'SPC y2705&p2705 做空价差网格', 'Short', 2, '豆棕价差专属 · 支持负价差'),
-      mk('STR_SPC_LONG', 'SPC y2705&p2705', 'SPC y2705&p2705 做多价差网格', 'Long', 2, '豆棕价差专属 · 支持负价差'),
+      mk('STR_P_LONG', 'DCE.p2705', 'LongP2705 做多动态网格', 'Long', 4, 'p2705 专属 · 2t默认步长'),
+      mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 4, 'p2705 专属 · 2t默认步长'),
+      mk('STR_Y_LONG', 'DCE.y2705', 'LongY2705 做多动态网格', 'Long', 4, 'y2705 专属 · 2t默认步长'),
+      mk('STR_Y_SHORT', 'DCE.y2705', 'ShortY2705 做空动态网格', 'Short', 4, 'y2705 专属 · 2t默认步长'),
+      mk('STR_SPC_SHORT', 'SPC y2705&p2705', 'SPC y2705&p2705 做空价差网格', 'Short', 4, '豆棕价差专属 · 支持负价差'),
+      mk('STR_SPC_LONG', 'SPC y2705&p2705', 'SPC y2705&p2705 做多价差网格', 'Long', 4, '豆棕价差专属 · 支持负价差'),
       mk('STR_AG_LONG', 'SHFE.ag2703', 'ag2703 白银做多动态网格', 'Long', 3, 'ag2703 专属 · 单击修改参数'),
       mk('STR_AG_SHORT', 'SHFE.ag2703', 'ag2703 白银做空动态网格', 'Short', 3, 'ag2703 专属 · 单击修改参数'),
     ]);
