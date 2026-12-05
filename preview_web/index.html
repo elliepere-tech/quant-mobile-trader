@@ -333,7 +333,7 @@ const state = {
       name: 'LongP2705 做多动态网格',
       symbol: 'DCE.p2705',
       dir: 'Long',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -357,7 +357,7 @@ const state = {
       name: 'ShortP2705 做空动态网格',
       symbol: 'DCE.p2705',
       dir: 'Short',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -381,7 +381,7 @@ const state = {
       name: 'rb2705 做多动态网格',
       symbol: 'SHFE.rb2705',
       dir: 'Long',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -420,7 +420,7 @@ const state = {
       name: 'SPC y2705&p2705 做空价差网格',
       symbol: 'SPC y2705&p2705',
       dir: 'Short',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -444,7 +444,7 @@ const state = {
       name: 'SPC y2705&p2705 做多价差网格',
       symbol: 'SPC y2705&p2705',
       dir: 'Long',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 2,
       gearOn: true,
@@ -468,7 +468,7 @@ const state = {
       name: 'ag2703 白银做多动态网格',
       symbol: 'SHFE.ag2703',
       dir: 'Long',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 3,
       gearOn: true,
@@ -492,7 +492,7 @@ const state = {
       name: 'ag2703 白银做空动态网格',
       symbol: 'SHFE.ag2703',
       dir: 'Short',
-      plan: 10,
+      plan: 30,
       lot: 1,
       stepPoints: 3,
       gearOn: true,
@@ -582,7 +582,7 @@ function resolveStepPts(basePts, tick, plan, held, widenOn) {
 }
 
 function openUpdateInfo() {
-  alert('当前版本：v0.2.7\n\n支持下单页一键切换 午夜灰 / 纯黑 / 白色 三种背景。');
+  alert('当前版本：v0.2.8\n\n默认计划持仓 30 手，已去掉满套对手价重排（保留 90% 滚动移单），支持下单页一键切换 午夜灰 / 纯黑 / 白色 三种背景。');
 }
 const BG_THEMES = [
   { id: 'midnight', label: '午夜灰' },
@@ -935,41 +935,23 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
       }
     } else { s.rollSide = ''; s.rollNeedPts = 0; }
 
-    // 4. 真空重排（仅 <=10% 或 >=90%，满60s无成交 + 上下8tick真空 + 每次搬计划5%(至少1笔)挂对手价直接成交 + 60s冷却）
+    // 4. 真空重排（已去掉满套对手价重排；仅保留 <=10% 低仓 60s无成交 + 上下8tick真空拉远端开仓单）
     if (s.rearrangeOn && s.plan > 0) {
       const noFillSec = (nowMs - s.lastFillMs) / 1000;
       const coolSec = (nowMs - s.lastRearrangeMs) / 1000;
       const vac = 8 * inst.tick;
-      if ((occ <= 0.10 || occ >= 0.90) && noFillSec >= 60 && coolSec >= 60) {
+      if (occ <= 0.10 && noFillSec >= 60 && coolSec >= 60) {
         const batchOrders = Math.max(1, Math.round(s.plan * 0.05 / s.lot));
         const qObj = state.quotes[inst.symbol];
         const ask1 = qObj?.asks?.[0]?.p || lastP;
         const bid1 = qObj?.bids?.[0]?.p || lastP;
-        if (occ <= 0.10 && Math.abs(s.nextOpen - lastP) > vac) {
+        if (Math.abs(s.nextOpen - lastP) > vac) {
           const nt = roundTick(isLong ? ask1 : bid1, inst.tick);
           const pullsToward = isLong ? nt > s.nextOpen : nt < s.nextOpen;
           if (pullsToward) {
             s.nextOpen = nt;
             s.lastRearrangeMs = nowMs; s.rearrangeCount++;
             s.lastEvent = `[真空重排] 低仓60s无成交，拉远单至对手价 ${s.nextOpen} (5%=${batchOrders}笔)`;
-          }
-        } else if (occ >= 0.90 && s.entries.length) {
-          const hasNear = s.entries.some(e => Math.abs(e.targetClose - lastP) <= vac);
-          if (!hasNear) {
-            const tc = roundTick(isLong ? bid1 : ask1, inst.tick);
-            const cands = s.entries
-              .map((e, idx) => ({ e, idx, d: isLong ? (e.entryPx - lastP) : (lastP - e.entryPx) }))
-              .filter(x => x.d > 0 && (isLong ? tc < x.e.targetClose : tc > x.e.targetClose))
-              .sort((a, b) => a.d - b.d);
-            let moved = 0;
-            for (const item of cands.slice(0, batchOrders)) {
-              item.e.targetClose = tc;
-              moved++;
-            }
-            if (moved > 0) {
-              s.lastRearrangeMs = nowMs; s.rearrangeCount++;
-              s.lastEvent = `[真空重排] 满套60s无成交，拉最浅 ${moved} 笔至对手价 ${tc} (冷却60s)`;
-            }
           }
         }
       }
@@ -983,7 +965,7 @@ function addNewStrategy(type) {
   const q = state.quotes[state.symbol] || { last: inst.base };
   const obj = type === 'adv' ? {
     id, type: 'adv', name: `${inst.name} 自定义动态网格`, symbol: state.symbol,
-    dir: 'Long', plan: 10, lot: 1, stepPoints: inst.tick, gearOn: true, sellGap: 7, buyGap: 5,
+    dir: 'Long', plan: 30, lot: 1, stepPoints: inst.tick, gearOn: true, sellGap: 7, buyGap: 5,
     widenOn: true, floor: '', ceil: '', active: false, activeGear: '7/6', effStepPts: inst.tick,
     nextOpen: 0, entries: [], pairCount: 0, realizedPts: 0, lastEvent: '新建 · 请调整参数',
   } : {
@@ -1370,8 +1352,8 @@ function renderStrategyZone(box) {
 
       <div class="switch-row">
         <div>
-          <div>真空重排 (60s无成交 + 上下8t真空)</div>
-          <div class="small">仅≤10%或≥90%触发，每次拉计划5%(至少1笔)最浅套单挂对手价成交，60秒冷却 (已重排 ${s.rearrangeCount||0}次)</div>
+          <div>低仓真空重排 (60s无成交 + 上下8t真空)</div>
+          <div class="small">仅低仓≤10%触发拉远端开仓单（已去掉满套对手价重排，90%移单保留，已重排 ${s.rearrangeCount||0}次)</div>
         </div>
         <input type="checkbox" ${s.rearrangeOn!==false?'checked':''} onchange="updateStrat('${s.id}','rearrangeOn',this.checked)">
       </div>
@@ -1382,7 +1364,7 @@ function renderStrategyZone(box) {
         2. <b>自动调档(${s.gearOn?'开':'关'})</b>：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。<br>
         3. <b>步长放大(${s.widenOn?'开':'关'})</b>：持仓50%~90%步长叠加 +1~+5 tick。<br>
         4. <b>滚动移单(${s.rollOn!==false?'开 · 门槛'+(s.rollPoolPct??100)+'%':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${s.rollPoolPct??100}%（0%=无需盈利）即直接改挂贴价排队。<br>
-        5. <b>真空重排(${s.rearrangeOn!==false?'开':'关'})</b>：仅≤10%或≥90%仓位，满60秒无成交且上下8tick真空时，按计划5%(至少1笔)把最浅套单(或远端开仓单)拉到对手价直接成交解锁链条，60秒冷却。
+        5. <b>低仓真空重排(${s.rearrangeOn!==false?'开':'关'})</b>：已去掉满套对手价重排；仅≤10%低仓/空仓且满60秒无成交、上下8tick真空时拉远端开仓单至对手价，60秒冷却；90%满套仍保留盈利池「滚动移单」。
       </div>
 
       <div class="row">

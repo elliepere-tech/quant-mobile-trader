@@ -1170,7 +1170,7 @@ class TradingController extends ChangeNotifier {
         symbol: sym,
         name: name,
         direction: dir,
-        planLots: 10,
+        planLots: 30,
         lotsPerOrder: 1,
         gridStepPoints: step,
         sellGap: 7,
@@ -2055,13 +2055,11 @@ class TradingController extends ChangeNotifier {
         rollNeedPts = 0.0;
       }
 
-      // 4. 真空重排（与 LongP2705_pure.py _vacuum_move_tick 一致：
-      //    60秒无成交 + 60秒冷却 + 仅<=10%或>=90% + 上下8tick真空 + 每次搬计划5%(至少1笔)挂对手价直接成交）
+      // 4. 真空重排（已去掉满套对手价重排；仅保留 <=10% 低仓/空仓 60秒无成交 + 上下8tick真空拉远端开仓单）
       if (g.rearrangeEnable && g.planLots > 0) {
         final noFillElapsedSec = (nowMs - lastFillMs) / 1000.0;
         final cooldownElapsedSec = (nowMs - lastRearrangeMs) / 1000.0;
-        final isExtreme = occ <= 0.10 || occ >= 0.90;
-        if (isExtreme &&
+        if (occ <= 0.10 &&
             noFillElapsedSec >= g.noFillRearrangeSec &&
             cooldownElapsedSec >= 60.0) {
           final vacuumDist = 8.0 * tick;
@@ -2069,7 +2067,7 @@ class TradingController extends ChangeNotifier {
           final ask1 = quote.asks.isNotEmpty ? quote.asks.first.price : lastP;
           final bid1 = quote.bids.isNotEmpty ? quote.bids.first.price : lastP;
 
-          if (occ <= 0.10 && (nextOpenPx - lastP).abs() > vacuumDist) {
+          if ((nextOpenPx - lastP).abs() > vacuumDist) {
             // 低仓/空仓重排：把远端开仓单拉向对手价直接成交（做多挂卖一 ask1，做空挂买一 bid1）
             final targetOpen = _roundToTick(isLong ? ask1 : bid1, tick);
             final pullsTowardMarket = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
@@ -2078,44 +2076,6 @@ class TradingController extends ChangeNotifier {
               lastRearrangeMs = nowMs;
               rearrangeCount += 1;
               lastEvent = '[真空重排] 低仓60s无成交，拉远单至对手价 ${nextOpenPx.toStringAsFixed(1)} (5%计划=${batchOrders}笔)';
-            }
-          } else if (occ >= 0.90 && remaining.isNotEmpty) {
-            final hasNearClose = remaining.any((e) => (e.targetClosePrice - lastP).abs() <= vacuumDist);
-            if (!hasNearClose) {
-              // 满套重排：挑套得最浅的 batchOrders 笔平仓单，拉到对手价（做多卖平挂买一 bid1，做空买平挂卖一 ask1）
-              final targetClose = _roundToTick(isLong ? bid1 : ask1, tick);
-              final candidates = <int>[];
-              for (var ei = 0; ei < remaining.length; ei++) {
-                final e = remaining[ei];
-                final dist = isLong ? (e.entryPrice - lastP) : (lastP - e.entryPrice);
-                final pullsTowardMarket = isLong
-                    ? targetClose < e.targetClosePrice
-                    : targetClose > e.targetClosePrice;
-                if (dist > 0 && pullsTowardMarket) {
-                  candidates.add(ei);
-                }
-              }
-              candidates.sort((a, b) {
-                final da = isLong ? (remaining[a].entryPrice - lastP) : (lastP - remaining[a].entryPrice);
-                final db = isLong ? (remaining[b].entryPrice - lastP) : (lastP - remaining[b].entryPrice);
-                return da.compareTo(db);
-              });
-              var moved = 0;
-              for (final idx in candidates.take(batchOrders)) {
-                final cand = remaining[idx];
-                remaining[idx] = AdvancedGridEntry(
-                  id: cand.id,
-                  entryPrice: cand.entryPrice,
-                  targetClosePrice: targetClose,
-                  volume: cand.volume,
-                );
-                moved++;
-              }
-              if (moved > 0) {
-                lastRearrangeMs = nowMs;
-                rearrangeCount += 1;
-                lastEvent = '[真空重排] 满套60s无成交，拉最浅 $moved 笔至对手价 ${targetClose.toStringAsFixed(1)} (冷却60s)';
-              }
             }
           }
         }
