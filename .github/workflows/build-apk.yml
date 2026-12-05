@@ -75,7 +75,7 @@ jobs:
                   "}\n\n"
               )
               if "keystoreProperties" not in bg:
-                  bg = header + bg
+                  bg = bg.replace("android {", header + "android {", 1)
               signing_block = (
                   "    signingConfigs {\n"
                   "        release {\n"
