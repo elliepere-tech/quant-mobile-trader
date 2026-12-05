@@ -54,16 +54,17 @@ jobs:
           open(sp, "w").write(ss)
 
           ks_b64 = os.environ.get("ANDROID_KEYSTORE_BASE64", "").strip()
+          ks_pass = os.environ.get("ANDROID_KEYSTORE_PASS", "")
+          ks_alias = os.environ.get("ANDROID_KEY_ALIAS", "")
+          key_pass = os.environ.get("ANDROID_KEY_PASS", "")
           if ks_b64:
               with open("android/app/quant_release.p12", "wb") as kf:
                   kf.write(base64.b64decode(ks_b64))
               with open("android/key.properties", "w") as kp:
-                  kp.write(
-                      f"storePassword={os.environ[\"ANDROID_KEYSTORE_PASS\"]}\n"
-                      f"keyPassword={os.environ[\"ANDROID_KEY_PASS\"]}\n"
-                      f"keyAlias={os.environ[\"ANDROID_KEY_ALIAS\"]}\n"
-                      f"storeFile=quant_release.p12\n"
-                  )
+                  kp.write("storePassword=" + ks_pass + "\n")
+                  kp.write("keyPassword=" + key_pass + "\n")
+                  kp.write("keyAlias=" + ks_alias + "\n")
+                  kp.write("storeFile=quant_release.p12\n")
               bg_path = "android/app/build.gradle"
               bg = open(bg_path).read()
               header = (
