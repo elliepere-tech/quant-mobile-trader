@@ -2196,28 +2196,25 @@ class TradingController extends ChangeNotifier {
         rollNeedPts = 0.0;
       }
 
-      // 4. 真空重排（已去掉满套对手价重排；仅保留 <=10% 低仓/空仓 60秒无成交 + 上下8tick真空拉远端开仓单）
-      if (g.rearrangeEnable && g.planLots > 0) {
+      // 4. 真空重排（任何未满仓位段只要 60秒无成交 + 上下8tick真空，就把远端开仓单拉至对手价成交，保证不断链；绝不割肉平套单）
+      if (g.rearrangeEnable && g.planLots > 0 && inBand && held + g.lotsPerOrder <= g.planLots) {
         final noFillElapsedSec = (nowMs - lastFillMs) / 1000.0;
         final cooldownElapsedSec = (nowMs - lastRearrangeMs) / 1000.0;
-        if (occ <= 0.10 &&
+        final vacuumDist = 8.0 * tick;
+        final hasNearClose = remaining.any((e) => (e.targetClosePrice - lastP).abs() <= vacuumDist);
+        if (!hasNearClose &&
+            (nextOpenPx - lastP).abs() > vacuumDist &&
             noFillElapsedSec >= g.noFillRearrangeSec &&
             cooldownElapsedSec >= 60.0) {
-          final vacuumDist = 8.0 * tick;
-          final batchOrders = max(1, (g.planLots * 0.05 / g.lotsPerOrder).round());
           final ask1 = quote.asks.isNotEmpty ? quote.asks.first.price : lastP;
           final bid1 = quote.bids.isNotEmpty ? quote.bids.first.price : lastP;
-
-          if ((nextOpenPx - lastP).abs() > vacuumDist) {
-            // 低仓/空仓重排：把远端开仓单拉向对手价直接成交（做多挂卖一 ask1，做空挂买一 bid1）
-            final targetOpen = _roundToTick(isLong ? ask1 : bid1, tick);
-            final pullsTowardMarket = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
-            if (pullsTowardMarket) {
-              nextOpenPx = targetOpen;
-              lastRearrangeMs = nowMs;
-              rearrangeCount += 1;
-              lastEvent = '[真空重排] 低仓60s无成交，拉远单至对手价 ${nextOpenPx.toStringAsFixed(1)} (5%计划=${batchOrders}笔)';
-            }
+          final targetOpen = _roundToTick(isLong ? ask1 : bid1, tick);
+          final pullsTowardMarket = isLong ? targetOpen > nextOpenPx : targetOpen < nextOpenPx;
+          if (pullsTowardMarket) {
+            nextOpenPx = targetOpen;
+            lastRearrangeMs = nowMs;
+            rearrangeCount += 1;
+            lastEvent = '[真空重排] 持仓${(occ * 100).round()}%且60s真空，拉远单至对手价 ${nextOpenPx.toStringAsFixed(1)} 接链';
           }
         }
       }
