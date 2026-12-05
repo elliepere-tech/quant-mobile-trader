@@ -250,16 +250,24 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 child: Row(
                   children: [
-                    Text(
-                      '${_ctrl.currentInstrument.name} (${quote.symbol})',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: pal.textPrimary),
-                    ),
-                    const Spacer(),
-                    Text(
-                      quote.lastPrice.toStringAsFixed(quote.lastPrice >= 1000 ? 1 : 2),
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: upColor),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${_ctrl.currentInstrument.name.replaceAll(RegExp(r'\d+$'), '')}  ${quote.symbol.contains('.') ? quote.symbol.split('.').last : quote.symbol}',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 8),
+                    Text(
+                      quote.lastPrice.toStringAsFixed(quote.lastPrice >= 1000 ? 1 : 2),
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: upColor),
+                    ),
+                    const SizedBox(width: 6),
                     Text(
                       '${quote.change >= 0 ? '+' : ''}${quote.changePct.toStringAsFixed(2)}%',
                       style: TextStyle(fontSize: 12, color: upColor),

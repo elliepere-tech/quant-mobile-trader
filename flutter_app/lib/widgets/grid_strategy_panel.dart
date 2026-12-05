@@ -44,17 +44,26 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '$selectedSym 可用策略 (${advGrids.length + basicGrids.length})',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${selectedSym.contains('.') ? selectedSym.split('.').last : selectedSym} 可用策略 (${advGrids.length + basicGrids.length})',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary),
+                    ),
                   ),
                   Text(
                     '策略版本 v${widget.controller.strategyVersion} · 单击改参',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11, color: widget.controller.palette.textSecondary),
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             OutlinedButton.icon(
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
