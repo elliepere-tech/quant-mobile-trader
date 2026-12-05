@@ -45,11 +45,11 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               children: [
                 Text(
                   '$selectedSym 可用策略 (${advGrids.length + basicGrids.length})',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary),
                 ),
-                const Text(
+                Text(
                   '切换上方合约查看对应策略 · 单击改参',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
+                  style: TextStyle(fontSize: 11, color: widget.controller.palette.textSecondary),
                 ),
               ],
             ),
@@ -57,12 +57,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         ),
         const SizedBox(height: 10),
         if (advGrids.isEmpty && basicGrids.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 28),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
             child: Center(
               child: Text(
                 '当前合约暂无已维护策略',
-                style: TextStyle(color: Colors.white38, fontSize: 13),
+                style: TextStyle(color: widget.controller.palette.textSecondary, fontSize: 13),
               ),
             ),
           ),
@@ -73,6 +73,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   }
 
   Widget _buildStrategyListCard(AdvancedGridStrategy g) {
+    final pal = widget.controller.palette;
     final isLong = g.direction == 'Long';
     final pnlColor = g.realizedPoints >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
 
@@ -86,10 +87,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFF131722),
+          color: pal.cardBg,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: g.active ? const Color(0xFF4FC3F7).withOpacity(0.6) : const Color(0xFF23293A),
+            color: g.active ? const Color(0xFF4FC3F7).withOpacity(0.6) : pal.border,
           ),
         ),
         child: Column(
@@ -103,32 +104,32 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     color: isLong ? const Color(0xFF7F1D1D) : const Color(0xFF064E3B),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(isLong ? '动态做多' : '动态做空', style: const TextStyle(fontSize: 10)),
+                  child: Text(isLong ? '动态做多' : '动态做空', style: const TextStyle(fontSize: 10, color: Colors.white)),
                 ),
                 const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: g.active ? const Color(0xFF14532D) : const Color(0xFF27272A),
+                    color: g.active ? const Color(0xFF14532D) : const Color(0xFF3F3F46),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(g.active ? '运行中' : '已停止', style: const TextStyle(fontSize: 10)),
+                  child: Text(g.active ? '运行中' : '已停止', style: const TextStyle(fontSize: 10, color: Colors.white)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     g.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: pal.textPrimary),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Text('改参 ›', style: TextStyle(fontSize: 12, color: Color(0xFF4FC3F7))),
+                const Text('改参 ›', style: TextStyle(fontSize: 12, color: Color(0xFF0284C7))),
               ],
             ),
             const SizedBox(height: 6),
             Text(
               '${g.symbol} · 计划 ${g.heldLots}/${g.planLots}手 · 间距 ${g.effectiveStepTicks}点 · 档位 ${g.gearLabel} · 轮次 ${g.pairCount}',
-              style: const TextStyle(fontSize: 11, color: Color(0xFFC9D1D9)),
+              style: TextStyle(fontSize: 11, color: pal.textSecondary),
             ),
             const SizedBox(height: 4),
             Row(
@@ -154,13 +155,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   }
 
   Widget _buildBasicListCard(GridStrategy g) {
+    final pal = widget.controller.palette;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: pal.cardBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF23293A)),
+        border: Border.all(color: pal.border),
       ),
       child: Row(
         children: [
@@ -168,20 +170,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${g.name} (${g.symbol})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Text('${g.name} (${g.symbol})', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: pal.textPrimary)),
                 Text(
                   '区间 ${g.lowerPrice.toStringAsFixed(1)}~${g.upperPrice.toStringAsFixed(1)} · ${g.gridCount}格',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
+                  style: TextStyle(fontSize: 11, color: pal.textSecondary),
                 ),
               ],
             ),
           ),
           IconButton(
-            icon: Icon(g.active ? Icons.pause_circle_outline : Icons.play_circle_outline),
+            icon: Icon(g.active ? Icons.pause_circle_outline : Icons.play_circle_outline, color: pal.textPrimary),
             onPressed: () => widget.controller.toggleGrid(g.id),
           ),
           IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.white54),
+            icon: Icon(Icons.delete_outline, color: pal.textSecondary),
             onPressed: () => widget.controller.deleteGrid(g.id),
           ),
         ],
@@ -235,9 +237,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFF131722),
+            color: widget.controller.palette.cardBg,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF23293A)),
+            border: Border.all(color: widget.controller.palette.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -247,7 +249,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 value: instruments.any((i) => i.symbol == g.symbol)
                     ? g.symbol
                     : instruments.first.symbol,
-                dropdownColor: const Color(0xFF1C2233),
+                dropdownColor: widget.controller.palette.cardBg2,
                 decoration: const InputDecoration(
                   labelText: '交易合约',
                   isDense: true,
@@ -412,16 +414,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 margin: const EdgeInsets.only(top: 6, bottom: 8),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0E1420),
+                  color: widget.controller.palette.cardBg2,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFF23304A)),
+                  border: Border.all(color: widget.controller.palette.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       '📋 策略核心规则注释',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: widget.controller.palette.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -430,7 +436,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       '3. 步长放大(${g.stepWidenEnable ? "开" : "关"})：持仓50%~90%时开仓步长递增 +1~+5 tick，止盈间距不变。\n'
                       '4. 滚动移单(${g.rollEnable ? "开 · 门槛${g.rollPoolPct}%" : "关"})：低仓<10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${g.rollPoolPct}%（0%=无需盈利）即直接改挂贴价排队。\n'
                       '5. 真空重排(${g.rearrangeEnable ? "开" : "关"})：仅≤10%或≥90%仓位，满${g.noFillRearrangeSec}秒无成交且上下8tick真空时，按计划5%(至少1笔)把最浅套单(或远端开仓单)拉到对手价直接成交解锁链条，60秒冷却防连环割肉。',
-                      style: const TextStyle(fontSize: 10.5, height: 1.45, color: Color(0xFFB0BAC9)),
+                      style: TextStyle(fontSize: 10.5, height: 1.45, color: widget.controller.palette.textSecondary),
                     ),
                   ],
                 ),
@@ -476,26 +482,26 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF10192B),
+                    color: widget.controller.palette.cardBg2,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFF264170)),
+                    border: Border.all(color: widget.controller.palette.border),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('⚡ 500 Tick 快速测试结果', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      Text('⚡ 500 Tick 快速测试结果', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary)),
                       const SizedBox(height: 4),
                       Text(
                         '套利轮次: ${_lastBacktest!['pairs']}次 ｜ 最高持仓: ${_lastBacktest!['maxHeld']}/${g.planLots}手',
-                        style: const TextStyle(fontSize: 11),
+                        style: TextStyle(fontSize: 11, color: widget.controller.palette.textPrimary),
                       ),
                       Text(
                         '已实现: ${(_lastBacktest!['pts'] as double).toStringAsFixed(1)}点 ｜ 浮盈: ${(_lastBacktest!['floatPts'] as double).toStringAsFixed(1)}点',
-                        style: const TextStyle(fontSize: 11),
+                        style: TextStyle(fontSize: 11, color: widget.controller.palette.textPrimary),
                       ),
                       Text(
                         '经历档位: ${_lastBacktest!['gears']}',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF4FC3F7)),
+                        style: TextStyle(fontSize: 11, color: widget.controller.palette.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7)),
                       ),
                     ],
                   ),

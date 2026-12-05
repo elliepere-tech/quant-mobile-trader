@@ -18,6 +18,24 @@
     --acc: #4fc3f7;
     --warn: #ffca28;
   }
+  body.theme-black {
+    --bg: #000000;
+    --card: #0b0b0c;
+    --card2: #161618;
+    --line: #242428;
+    --fg: #f3f4f6;
+    --dim: #9ca3af;
+  }
+  body.theme-white {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --card2: #e9edf3;
+    --line: #d6dde6;
+    --fg: #111827;
+    --dim: #64748b;
+    --acc: #0284c7;
+    --warn: #d97706;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: #06080e;
@@ -564,8 +582,27 @@ function resolveStepPts(basePts, tick, plan, held, widenOn) {
 }
 
 function openUpdateInfo() {
-  alert('当前版本：v0.2.3\n\n仓库保持 Private 私有（别人无法查看或下载，代码里绝不含任何账号密码）。\n手机安卓 APK 支持私有 Token 更新与局域网秒更。');
+  alert('当前版本：v0.2.7\n\n支持下单页一键切换 午夜灰 / 纯黑 / 白色 三种背景。');
 }
+const BG_THEMES = [
+  { id: 'midnight', label: '午夜灰' },
+  { id: 'black', label: '纯黑' },
+  { id: 'white', label: '白色' },
+];
+let currentBgTheme = localStorage.getItem('qm_bg_theme') || 'midnight';
+function applyBgTheme() {
+  document.body.classList.remove('theme-black', 'theme-white');
+  if (currentBgTheme === 'black') document.body.classList.add('theme-black');
+  if (currentBgTheme === 'white') document.body.classList.add('theme-white');
+}
+function cycleBgTheme() {
+  const idx = BG_THEMES.findIndex(t => t.id === currentBgTheme);
+  currentBgTheme = BG_THEMES[(idx + 1) % BG_THEMES.length].id;
+  localStorage.setItem('qm_bg_theme', currentBgTheme);
+  applyBgTheme();
+  render();
+}
+applyBgTheme();
 function openContractModal() {
   renderContractModalList();
   document.getElementById('contractModal').classList.add('open');
@@ -1123,8 +1160,12 @@ function render() {
 function renderTradeTab(box, q) {
   const ask1 = q.asks[0]?.p || q.last || '--';
   const bid1 = q.bids[0]?.p || q.last || '--';
+  const themeLabel = (BG_THEMES.find(t => t.id === currentBgTheme) || BG_THEMES[0]).label;
   box.innerHTML = `
     <div class="card" style="padding:6px"><canvas id="kline" width="356" height="185"></canvas></div>
+    <div style="display:flex;justify-content:flex-end;margin:-2px 0 6px">
+      <button class="icon-btn" onclick="cycleBgTheme()" style="font-size:11px;padding:3px 9px">🎨 背景: ${themeLabel}</button>
+    </div>
     <div class="split">
       <div class="card">
         <div class="small" style="margin-bottom:4px">五档盘口(点价)</div>

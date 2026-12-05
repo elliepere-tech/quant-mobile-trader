@@ -71,11 +71,12 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
     final ask1 = quote.asks.isNotEmpty ? quote.asks.first.price : quote.lastPrice;
     final bid1 = quote.bids.isNotEmpty ? quote.bids.first.price : quote.lastPrice;
 
+    final pal = widget.controller.palette;
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: pal.cardBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF23293A)),
+        border: Border.all(color: pal.border),
       ),
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -114,13 +115,13 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
                   enabled: _priceMode == 'Limit',
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.textPrimary),
                   decoration: InputDecoration(
                     isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                     hintText: _priceMode == 'Counterparty' ? '对手价' : '排队价',
                     filled: true,
-                    fillColor: const Color(0xFF1C2233),
+                    fillColor: pal.cardBg2,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(6),
                       borderSide: BorderSide.none,
@@ -137,7 +138,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
           // Volume selector
           Row(
             children: [
-              const Text('手数', style: TextStyle(fontSize: 12, color: Color(0xFF8C96AD))),
+              Text('手数', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
               const SizedBox(width: 6),
               for (final preset in [1, 2, 5, 10])
                 Expanded(
@@ -151,7 +152,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
                         decoration: BoxDecoration(
                           color: _volume == preset
                               ? const Color(0xFF2962FF)
-                              : const Color(0xFF1C2233),
+                              : pal.cardBg2,
                           borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
@@ -159,7 +160,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: _volume == preset ? Colors.white : Colors.white70,
+                            color: _volume == preset ? Colors.white : pal.textPrimary,
                           ),
                         ),
                       ),
@@ -231,15 +232,16 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
   }
 
   Widget _miniIconBtn(IconData icon, VoidCallback onTap) {
+    final pal = widget.controller.palette;
     return InkWell(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: const Color(0xFF1C2233),
+          color: pal.cardBg2,
           borderRadius: BorderRadius.circular(6),
         ),
-        child: Icon(icon, size: 16, color: Colors.white70),
+        child: Icon(icon, size: 16, color: pal.textPrimary),
       ),
     );
   }

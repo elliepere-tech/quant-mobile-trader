@@ -3,16 +3,19 @@ import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
+import '../models/app_theme.dart';
 import '../models/trading_models.dart';
 
 class OrderBookPanel extends StatelessWidget {
   final QuoteTick quote;
   final ValueChanged<double> onSelectPrice;
+  final AppPalette palette;
 
   const OrderBookPanel({
     super.key,
     required this.quote,
     required this.onSelectPrice,
+    this.palette = AppPalette.midnightGray,
   });
 
   @override
@@ -26,19 +29,19 @@ class OrderBookPanel extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: palette.cardBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF23293A)),
+        border: Border.all(color: palette.border),
       ),
       padding: const EdgeInsets.all(8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('五档盘口(点价)', style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
-              Text('挂单量', style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
+              Text('五档盘口(点价)', style: TextStyle(fontSize: 11, color: palette.textSecondary)),
+              Text('挂单量', style: TextStyle(fontSize: 11, color: palette.textSecondary)),
             ],
           ),
           const SizedBox(height: 6),
@@ -49,7 +52,7 @@ class OrderBookPanel extends StatelessWidget {
               maxVol: maxVol,
               color: const Color(0xFF26A69A),
             ),
-          const Divider(height: 10, color: Color(0xFF23293A)),
+          Divider(height: 10, color: palette.border),
           for (var i = 0; i < bids.length; i++)
             _buildRow(
               label: '买${i + 1}',
@@ -88,7 +91,7 @@ class OrderBookPanel extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF8C96AD))),
+                Text(label, style: TextStyle(fontSize: 11, color: palette.textSecondary)),
                 Text(
                   level.price.toStringAsFixed(level.price >= 1000 ? 1 : 2),
                   style: TextStyle(
@@ -100,10 +103,10 @@ class OrderBookPanel extends StatelessWidget {
                 ),
                 Text(
                   '${level.volume}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: palette.textPrimary.withOpacity(0.82),
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],

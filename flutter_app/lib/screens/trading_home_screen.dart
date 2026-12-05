@@ -40,10 +40,27 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
       builder: (context, _) {
         final acct = _ctrl.snapshot.account;
         final quote = _ctrl.currentQuote;
+        final pal = _ctrl.palette;
         final upColor = quote.change >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
+        final baseTheme = pal.isLight ? ThemeData.light() : ThemeData.dark();
 
-        return Scaffold(
-          appBar: AppBar(
+        return Theme(
+          data: baseTheme.copyWith(
+            scaffoldBackgroundColor: pal.scaffoldBg,
+            appBarTheme: AppBarTheme(
+              backgroundColor: pal.cardBg,
+              foregroundColor: pal.textPrimary,
+              elevation: 0,
+            ),
+            colorScheme: baseTheme.colorScheme.copyWith(
+              primary: const Color(0xFF2962FF),
+              secondary: const Color(0xFF4FC3F7),
+              surface: pal.cardBg,
+            ),
+          ),
+          child: Scaffold(
+            backgroundColor: pal.scaffoldBg,
+            appBar: AppBar(
             titleSpacing: 10,
             title: Row(
               children: [
@@ -144,22 +161,24 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             children: [
               // Account summary strip
               Container(
-                color: const Color(0xFF131722),
+                color: pal.cardBg,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _metric('动态权益', acct.equity.toStringAsFixed(0), Colors.white),
-                    _metric('可用资金', acct.available.toStringAsFixed(0), Colors.white70),
+                    _metric('动态权益', acct.equity.toStringAsFixed(0), pal.textPrimary, pal.textSecondary),
+                    _metric('可用资金', acct.available.toStringAsFixed(0), pal.textPrimary.withOpacity(0.82), pal.textSecondary),
                     _metric(
                       '持仓浮盈',
                       '${acct.unrealizedPnl >= 0 ? '+' : ''}${acct.unrealizedPnl.toStringAsFixed(0)}',
                       acct.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                      pal.textSecondary,
                     ),
                     _metric(
                       '平仓盈亏',
                       '${acct.realizedPnl >= 0 ? '+' : ''}${acct.realizedPnl.toStringAsFixed(0)}',
                       acct.realizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                      pal.textSecondary,
                     ),
                   ],
                 ),
@@ -180,15 +199,15 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF1C2233),
+                            color: pal.cardBg2,
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(color: const Color(0xFF2962FF)),
                           ),
                           child: const Row(
                             children: [
-                              Icon(Icons.add, size: 14, color: Color(0xFF4FC3F7)),
+                              Icon(Icons.add, size: 14, color: Color(0xFF2962FF)),
                               SizedBox(width: 2),
-                              Text('合约', style: TextStyle(fontSize: 12, color: Color(0xFF4FC3F7), fontWeight: FontWeight.w600)),
+                              Text('合约', style: TextStyle(fontSize: 12, color: Color(0xFF2962FF), fontWeight: FontWeight.w600)),
                             ],
                           ),
                         ),
@@ -202,15 +221,17 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: selected ? const Color(0xFF24304A) : const Color(0xFF131722),
+                          color: selected
+                              ? (pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF24304A))
+                              : pal.cardBg,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: selected ? const Color(0xFF2962FF) : const Color(0xFF23293A),
+                            color: selected ? const Color(0xFF2962FF) : pal.border,
                           ),
                         ),
                         child: Row(
                           children: [
-                            Text(q.symbol, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text(q.symbol, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.textPrimary)),
                             const SizedBox(width: 6),
                             Text(
                               q.lastPrice.toStringAsFixed(q.lastPrice >= 1000 ? 1 : 2),
@@ -231,7 +252,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                   children: [
                     Text(
                       '${_ctrl.currentInstrument.name} (${quote.symbol})',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: pal.textPrimary),
                     ),
                     const Spacer(),
                     Text(
@@ -263,7 +284,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tabIndex,
             onDestinationSelected: (i) => setState(() => _tabIndex = i),
-            backgroundColor: const Color(0xFF131722),
+            backgroundColor: pal.cardBg,
             height: 60,
             destinations: [
               const NavigationDestination(icon: Icon(Icons.candlestick_chart), label: '行情下单'),
@@ -285,12 +306,14 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               ),
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }
 
   Widget _buildTradeTab(QuoteTick quote) {
+    final pal = _ctrl.palette;
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
       children: [
@@ -299,8 +322,37 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           activeGrids: _ctrl.currentSymbolGrids,
           activeAdvancedGrids: _ctrl.currentSymbolAdvancedGrids,
           lastPrice: quote.lastPrice,
+          palette: pal,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        // 单按钮一键切换背景：午夜灰 -> 纯黑 -> 白色
+        Align(
+          alignment: Alignment.centerRight,
+          child: InkWell(
+            onTap: _ctrl.cycleBgPreset,
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: pal.cardBg,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: pal.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.palette_outlined, size: 13, color: pal.textSecondary),
+                  const SizedBox(width: 4),
+                  Text(
+                    '背景: ${pal.label}',
+                    style: TextStyle(fontSize: 11, color: pal.textPrimary, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -309,6 +361,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               child: OrderBookPanel(
                 quote: quote,
                 onSelectPrice: _ctrl.pickLimitPrice,
+                palette: pal,
               ),
             ),
             const SizedBox(width: 8),
@@ -323,6 +376,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
   }
 
   Widget _buildPositionsOrdersTab() {
+    final pal = _ctrl.palette;
     final positions = _ctrl.snapshot.positions;
     final orders = _ctrl.snapshot.orders;
 
@@ -332,7 +386,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('当前持仓 (${positions.length})', style: const TextStyle(fontSize: 13, color: Color(0xFF8C96AD))),
+            Text('当前持仓 (${positions.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
             if (positions.isNotEmpty)
               TextButton(
                 onPressed: () => _ctrl.closeAll(),
@@ -341,19 +395,19 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           ],
         ),
         if (positions.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Center(child: Text('暂无持仓', style: TextStyle(color: Colors.white38))),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: Text('暂无持仓', style: TextStyle(color: pal.textSecondary))),
           )
         else
           for (final p in positions) _buildPositionTile(p),
         const SizedBox(height: 12),
-        Text('最近委托 / 成交 (${orders.length})', style: const TextStyle(fontSize: 13, color: Color(0xFF8C96AD))),
+        Text('最近委托 / 成交 (${orders.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
         const SizedBox(height: 6),
         if (orders.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Center(child: Text('暂无委托记录', style: TextStyle(color: Colors.white38))),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: Text('暂无委托记录', style: TextStyle(color: pal.textSecondary))),
           )
         else
           for (final o in orders.take(30)) _buildOrderTile(o),
@@ -362,15 +416,16 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
   }
 
   Widget _buildPositionTile(PositionRecord p) {
+    final pal = _ctrl.palette;
     final isLong = p.direction == 'Long';
     final pnlColor = p.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: pal.cardBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF23293A)),
+        border: Border.all(color: pal.border),
       ),
       child: Row(
         children: [
@@ -380,17 +435,17 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               color: isLong ? const Color(0xFFD32F2F) : const Color(0xFF00897B),
               borderRadius: BorderRadius.circular(4),
             ),
-            child: Text(isLong ? '多' : '空', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+            child: Text(isLong ? '多' : '空', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${p.symbol}  ${p.volume}手', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Text('${p.symbol}  ${p.volume}手', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: pal.textPrimary)),
                 Text(
                   '均价 ${p.avgPrice.toStringAsFixed(1)} | 现价 ${p.lastPrice.toStringAsFixed(1)}',
-                  style: const TextStyle(fontSize: 11, color: Color(0xFF8C96AD)),
+                  style: TextStyle(fontSize: 11, color: pal.textSecondary),
                 ),
               ],
             ),
@@ -425,13 +480,15 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
   }
 
   Widget _buildOrderTile(OrderRecord o) {
+    final pal = _ctrl.palette;
     final isBuy = o.side == 'Buy';
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: pal.cardBg,
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: pal.border),
       ),
       child: Row(
         children: [
@@ -448,8 +505,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${o.symbol}  ${o.volume}手 @ ${o.price.toStringAsFixed(1)}', style: const TextStyle(fontSize: 12)),
-                Text('${o.source} · ${o.message}', style: const TextStyle(fontSize: 10, color: Color(0xFF8C96AD))),
+                Text('${o.symbol}  ${o.volume}手 @ ${o.price.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: pal.textPrimary)),
+                Text('${o.source} · ${o.message}', style: TextStyle(fontSize: 10, color: pal.textSecondary)),
               ],
             ),
           ),
@@ -459,7 +516,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               child: const Text('撤单', style: TextStyle(fontSize: 11)),
             )
           else
-            Text(o.status, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+            Text(o.status, style: TextStyle(fontSize: 11, color: pal.textSecondary)),
         ],
       ),
     );
@@ -881,11 +938,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     );
   }
 
-  Widget _metric(String label, String value, Color valueColor) {
+  Widget _metric(String label, String value, Color valueColor, Color labelColor) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF8C96AD))),
+        Text(label, style: TextStyle(fontSize: 10, color: labelColor)),
         const SizedBox(height: 2),
         Text(
           value,

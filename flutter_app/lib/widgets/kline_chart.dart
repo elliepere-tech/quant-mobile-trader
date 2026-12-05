@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../models/app_theme.dart';
 import '../models/trading_models.dart';
 
 class KlineChart extends StatelessWidget {
@@ -9,6 +10,7 @@ class KlineChart extends StatelessWidget {
   final List<GridStrategy> activeGrids;
   final List<AdvancedGridStrategy> activeAdvancedGrids;
   final double lastPrice;
+  final AppPalette palette;
 
   const KlineChart({
     super.key,
@@ -16,6 +18,7 @@ class KlineChart extends StatelessWidget {
     required this.activeGrids,
     this.activeAdvancedGrids = const [],
     required this.lastPrice,
+    this.palette = AppPalette.midnightGray,
   });
 
   @override
@@ -23,9 +26,9 @@ class KlineChart extends StatelessWidget {
     return Container(
       height: 210,
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: palette.cardBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF23293A)),
+        border: Border.all(color: palette.border),
       ),
       padding: const EdgeInsets.fromLTRB(8, 10, 56, 10),
       child: CustomPaint(
@@ -35,6 +38,7 @@ class KlineChart extends StatelessWidget {
           activeGrids: activeGrids,
           activeAdvancedGrids: activeAdvancedGrids,
           lastPrice: lastPrice,
+          palette: palette,
         ),
       ),
     );
@@ -46,12 +50,14 @@ class _KlinePainter extends CustomPainter {
   final List<GridStrategy> activeGrids;
   final List<AdvancedGridStrategy> activeAdvancedGrids;
   final double lastPrice;
+  final AppPalette palette;
 
   _KlinePainter({
     required this.bars,
     required this.activeGrids,
     required this.activeAdvancedGrids,
     required this.lastPrice,
+    required this.palette,
   });
 
   @override
@@ -76,7 +82,7 @@ class _KlinePainter extends CustomPainter {
 
     // Background horizontal grid lines & price labels
     final bgLinePaint = Paint()
-      ..color = const Color(0xFF1E2433)
+      ..color = palette.chartGrid
       ..strokeWidth = 0.8;
 
     for (var i = 0; i <= 4; i++) {
@@ -86,7 +92,7 @@ class _KlinePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: p.toStringAsFixed(p >= 1000 ? 1 : 2),
-          style: const TextStyle(color: Color(0xFF7B849B), fontSize: 10),
+          style: TextStyle(color: palette.textSecondary, fontSize: 10),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

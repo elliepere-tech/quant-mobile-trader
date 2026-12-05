@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../models/app_theme.dart';
 import '../models/trading_models.dart';
 
 abstract class TradingBackend {
@@ -1056,6 +1057,8 @@ class TradingController extends ChangeNotifier {
   String? savedCloudUser;
   String? savedCloudPass;
   String? tqStatusMessage;
+  AppBgPreset bgPreset = AppBgPreset.midnightGray;
+  AppPalette get palette => AppPalette.of(bgPreset);
 
   bool get isTqConnected =>
       (_wsChannel != null && _hasReceivedTqSnapshot) || _isHttpHubConnected;
@@ -1093,7 +1096,34 @@ class TradingController extends ChangeNotifier {
     snapshot = _localBackend.getSnapshot();
     _seedDefaultStrategies();
     _loadSavedCloudConfig();
+    _loadSavedTheme();
     _startTimer();
+  }
+
+  Future<void> _loadSavedTheme() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}/app_theme.json');
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        final idx = (j['preset'] as num?)?.toInt() ?? 0;
+        if (idx >= 0 && idx < AppBgPreset.values.length) {
+          bgPreset = AppBgPreset.values[idx];
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> cycleBgPreset() async {
+    final nextIdx = (bgPreset.index + 1) % AppBgPreset.values.length;
+    bgPreset = AppBgPreset.values[nextIdx];
+    notifyListeners();
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}/app_theme.json');
+      await f.writeAsString(jsonEncode({'preset': nextIdx}));
+    } catch (_) {}
   }
 
   Future<File> _cloudConfigFile() async {
