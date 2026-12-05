@@ -2018,6 +2018,40 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _hasEntryAtPrice(List<AdvancedGridEntry> list, double px, double tick) =>
+      list.any((e) => (e.entryPrice - px).abs() < tick * 0.4);
+
+  double _nextEmptyOpenPrice(
+    double candidate,
+    bool isLong,
+    double stepPts,
+    double tick,
+    List<AdvancedGridEntry> occupied,
+  ) {
+    var px = _roundToTick(candidate, tick);
+    final step = max(tick, _roundToTick(stepPts, tick));
+    for (var k = 0; k < 50; k++) {
+      if (!_hasEntryAtPrice(occupied, px, tick)) return px;
+      px = _roundToTick(isLong ? px - step : px + step, tick);
+    }
+    return px;
+  }
+
+  double _nextEmptyClosePrice(
+    double candidate,
+    bool isLong,
+    double tick,
+    List<AdvancedGridEntry> occupied,
+  ) {
+    var px = _roundToTick(candidate, tick);
+    for (var k = 0; k < 20; k++) {
+      final taken = occupied.any((e) => (e.targetClosePrice - px).abs() < tick * 0.4);
+      if (!taken) return px;
+      px = _roundToTick(isLong ? px + tick : px - tick, tick);
+    }
+    return px;
+  }
+
   bool _isInTradingSession(String symbol, DateTime dt) {
     final hm = dt.hour * 100 + dt.minute;
     // 提前 1 分钟截止（10:14 / 11:29 / 14:59 / 22:59，贵金属夜盘 02:29），留足撤单窗口
@@ -2100,10 +2134,12 @@ class TradingController extends ChangeNotifier {
           final heldRem = remaining.fold<int>(0, (s, e) => s + e.volume);
           final (sGapNow, bGapNow) = _resolveGear(g, heldRem);
           final refillGap = isLong ? bGapNow : sGapNow;
-          nextOpenPx = _roundToTick(
+          final rawRefill = _roundToTick(
             isLong ? lastP - refillGap * tick : lastP + refillGap * tick,
             tick,
           );
+          final refillStep = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
+          nextOpenPx = _nextEmptyOpenPrice(rawRefill, isLong, refillStep, tick, remaining);
           lastEvent = '平仓套利 @ ${lastP.toStringAsFixed(1)} (+${pts.toStringAsFixed(1)}点) · 回补 ${nextOpenPx.toStringAsFixed(1)}';
         } else {
           remaining.add(entry);
@@ -2117,13 +2153,21 @@ class TradingController extends ChangeNotifier {
           (g.pxCeil == null || lastP <= g.pxCeil!);
 
       if (inBand && held + g.lotsPerOrder <= g.planLots) {
+        final basePts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
+        final extraTicks = _resolveStepTicks(g, held) - g.gridStepPoints;
+        final nextStepPts = _roundToTick(basePts + extraTicks * tick, tick);
+        // 堆叠重排：每价位最多1笔，若当前待开仓价已被占用，自动顺延到下一个空价位填空
+        if (_hasEntryAtPrice(remaining, nextOpenPx, tick)) {
+          nextOpenPx = _nextEmptyOpenPrice(nextOpenPx, isLong, nextStepPts, tick, remaining);
+        }
         final hitOpen = isLong ? lastP <= nextOpenPx : lastP >= nextOpenPx;
-        if (hitOpen) {
+        if (hitOpen && !_hasEntryAtPrice(remaining, lastP, tick)) {
           final closeGap = isLong ? sGap : bGap;
-          final targetClose = _roundToTick(
+          final rawClose = _roundToTick(
             isLong ? lastP + closeGap * tick : lastP - closeGap * tick,
             tick,
           );
+          final targetClose = _nextEmptyClosePrice(rawClose, isLong, tick, remaining);
           remaining.add(
             AdvancedGridEntry(
               id: _advEntrySeq++,
@@ -2141,12 +2185,14 @@ class TradingController extends ChangeNotifier {
             volume: g.lotsPerOrder,
           );
           held += g.lotsPerOrder;
-          final basePts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick));
-          final extraTicks = _resolveStepTicks(g, held) - g.gridStepPoints;
-          final nextStepPts = _roundToTick(basePts + extraTicks * tick, tick);
-          nextOpenPx = _roundToTick(
-            isLong ? lastP - nextStepPts : lastP + nextStepPts,
+          final afterExtra = _resolveStepTicks(g, held) - g.gridStepPoints;
+          final afterStepPts = _roundToTick(basePts + afterExtra * tick, tick);
+          nextOpenPx = _nextEmptyOpenPrice(
+            isLong ? lastP - afterStepPts : lastP + afterStepPts,
+            isLong,
+            afterStepPts,
             tick,
+            remaining,
           );
           lastEvent = '${isLong ? '买开' : '卖开'} ${g.lotsPerOrder}手 @ ${lastP.toStringAsFixed(1)} → 挂平 ${targetClose.toStringAsFixed(1)}';
         }
