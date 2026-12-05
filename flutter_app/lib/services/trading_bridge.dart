@@ -1095,9 +1095,150 @@ class TradingController extends ChangeNotifier {
     _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
     snapshot = _localBackend.getSnapshot();
     _seedDefaultStrategies();
+    _loadHotStrategiesCache();
     _loadSavedCloudConfig();
     _loadSavedTheme();
     _startTimer();
+  }
+
+  String strategyVersion = '2026.12.05.1';
+  static const String _lanStrategyUrl = 'http://10.0.0.40:8790/release/strategies.json';
+  static const String _rawStrategyUrl =
+      'https://raw.githubusercontent.com/elliepere-tech/quant-mobile-trader/main/preview_web/release/strategies.json';
+
+  Future<void> _loadHotStrategiesCache() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}/hot_strategies.json');
+      if (await f.exists()) {
+        _applyHotStrategyPayload(await f.readAsString());
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  int _applyHotStrategyPayload(String rawJson) {
+    final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+    final ver = decoded['strategy_version']?.toString();
+    if (ver != null && ver.isNotEmpty) {
+      strategyVersion = ver;
+    }
+    final list = (decoded['strategies'] as List? ?? const []);
+    var count = 0;
+    for (final item in list) {
+      if (item is! Map) continue;
+      final m = Map<String, dynamic>.from(item);
+      final id = m['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      final idx = advancedGrids.indexWhere((g) => g.id == id);
+      final sym = m['symbol']?.toString() ?? 'DCE.p2705';
+      final name = m['name']?.toString() ?? id;
+      final dir = m['direction']?.toString() == 'Short' ? 'Short' : 'Long';
+      final plan = (m['planLots'] as num?)?.toInt() ?? 30;
+      final lot = (m['lotsPerOrder'] as num?)?.toInt() ?? 1;
+      final step = (m['gridStepPoints'] as num?)?.toInt() ?? 2;
+      final sGap = (m['sellGap'] as num?)?.toInt() ?? 7;
+      final bGap = (m['buyGap'] as num?)?.toInt() ?? 5;
+      final gearOn = m['gearEnable'] as bool? ?? true;
+      final widenOn = m['stepWidenEnable'] as bool? ?? true;
+      final rollOn = m['rollEnable'] as bool? ?? true;
+      final rollPct = (m['rollPoolPct'] as num?)?.toInt() ?? 100;
+      final rearrOn = m['rearrangeEnable'] as bool? ?? true;
+      final rearrFullOn = m['rearrangeFullEnable'] as bool? ?? false;
+      final noFillSec = (m['noFillRearrangeSec'] as num?)?.toInt() ?? 60;
+
+      if (idx >= 0) {
+        final cur = advancedGrids[idx];
+        final (effSGap, effBGap) = _resolveGear(cur.copyWith(planLots: plan, gearEnable: gearOn, sellGap: sGap, buyGap: bGap), cur.heldLots);
+        final effStep = _resolveStepTicks(cur.copyWith(planLots: plan, stepWidenEnable: widenOn, gridStepPoints: step), cur.heldLots);
+        advancedGrids[idx] = cur.copyWith(
+          symbol: sym,
+          name: name,
+          direction: dir,
+          planLots: plan,
+          lotsPerOrder: lot,
+          gridStepPoints: step,
+          sellGap: sGap,
+          buyGap: bGap,
+          gearEnable: gearOn,
+          stepWidenEnable: widenOn,
+          rollEnable: rollOn,
+          rollPoolPct: rollPct,
+          rearrangeEnable: rearrOn,
+          rearrangeFullEnable: rearrFullOn,
+          noFillRearrangeSec: noFillSec,
+          activeSellGap: effSGap,
+          activeBuyGap: effBGap,
+          effectiveStepTicks: effStep,
+          lastEvent: '已热更新至 v$strategyVersion',
+        );
+      } else {
+        final qMatch = snapshot.quotes.where((q) => q.symbol == sym);
+        final px = qMatch.isNotEmpty ? qMatch.first.lastPrice : 3420.0;
+        advancedGrids.add(AdvancedGridStrategy(
+          id: id,
+          symbol: sym,
+          name: name,
+          direction: dir,
+          planLots: plan,
+          lotsPerOrder: lot,
+          gridStepPoints: step,
+          sellGap: sGap,
+          buyGap: bGap,
+          gearEnable: gearOn,
+          stepWidenEnable: widenOn,
+          rollEnable: rollOn,
+          rollPoolPct: rollPct,
+          rearrangeEnable: rearrOn,
+          rearrangeFullEnable: rearrFullOn,
+          noFillRearrangeSec: noFillSec,
+          pxFloor: null,
+          pxCeil: null,
+          active: false,
+          nextOpenPrice: dir == 'Long' ? px - step : px + step,
+          activeSellGap: dir == 'Long' ? 7 : 6,
+          activeBuyGap: dir == 'Long' ? 6 : 7,
+          effectiveStepTicks: step,
+          entries: const [],
+          pairCount: 0,
+          realizedPoints: 0.0,
+          lastEvent: '热更新新增 v$strategyVersion',
+        ));
+      }
+      count++;
+    }
+    return count;
+  }
+
+  Future<String> hotUpdateStrategies({String? customUrl}) async {
+    final urls = [
+      if (customUrl != null && customUrl.trim().isNotEmpty) customUrl.trim(),
+      _lanStrategyUrl,
+      _rawStrategyUrl,
+    ];
+    Object? lastErr;
+    for (final u in urls) {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      try {
+        final req = await client.getUrl(Uri.parse(u)).timeout(const Duration(seconds: 5));
+        final resp = await req.close().timeout(const Duration(seconds: 8));
+        if (resp.statusCode != 200) {
+          lastErr = 'HTTP ${resp.statusCode}';
+          continue;
+        }
+        final body = await utf8.decodeStream(resp).timeout(const Duration(seconds: 8));
+        final updated = _applyHotStrategyPayload(body);
+        final dir = await getApplicationSupportDirectory();
+        await File('${dir.path}/hot_strategies.json').writeAsString(body);
+        notifyListeners();
+        return '策略已热更新至 v$strategyVersion（共 $updated 个策略，免重装立即生效）';
+      } catch (e) {
+        lastErr = e;
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw Exception('策略热更新失败: $lastErr');
   }
 
   Future<void> _loadSavedTheme() async {

@@ -40,18 +40,47 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$selectedSym 可用策略 (${advGrids.length + basicGrids.length})',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary),
-                ),
-                Text(
-                  '切换上方合约查看对应策略 · 单击改参',
-                  style: TextStyle(fontSize: 11, color: widget.controller.palette.textSecondary),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$selectedSym 可用策略 (${advGrids.length + basicGrids.length})',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: widget.controller.palette.textPrimary),
+                  ),
+                  Text(
+                    '策略版本 v${widget.controller.strategyVersion} · 单击改参',
+                    style: TextStyle(fontSize: 11, color: widget.controller.palette.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                messenger.showSnackBar(
+                  const SnackBar(duration: Duration(milliseconds: 900), content: Text('正在热更新策略配置...')),
+                );
+                try {
+                  final msg = await widget.controller.hotUpdateStrategies();
+                  if (mounted) setState(() {});
+                  messenger.showSnackBar(SnackBar(content: Text(msg)));
+                } catch (e) {
+                  messenger.showSnackBar(SnackBar(content: Text('$e')));
+                }
+              },
+              icon: const Icon(Icons.bolt, size: 14),
+              label: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('热更新策略', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11)),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF4FC3F7),
+                side: const BorderSide(color: Color(0xFF264170)),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           ],
         ),
