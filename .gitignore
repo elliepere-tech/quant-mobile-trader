@@ -1,5 +1,6 @@
 .env
 .DS_Store
+.signing/
 __pycache__/
 *.pyc
 .venv/

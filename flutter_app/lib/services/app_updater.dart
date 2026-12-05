@@ -28,8 +28,8 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.5';
-  static const int currentBuild = 7;
+  static const String currentVersion = '0.2.6';
+  static const int currentBuild = 8;
 
   static const String defaultCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';

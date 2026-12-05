@@ -26,10 +26,15 @@ jobs:
 
       - name: Initialize Android project & build APK
         working-directory: flutter_app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           flutter create . --platforms=android
           python3 -c '
-          import re
+          import base64, os, re
           p = "android/app/src/main/AndroidManifest.xml"
           s = open(p).read()
           perms = [
@@ -47,6 +52,43 @@ jobs:
           ss = open(sp).read()
           ss = re.sub(r"(id\s+\"org\.jetbrains\.kotlin\.android\"\s+version\s+\")[0-9.]+(\")", r"\g<1>1.9.24\g<2>", ss)
           open(sp, "w").write(ss)
+
+          ks_b64 = os.environ.get("ANDROID_KEYSTORE_BASE64", "").strip()
+          if ks_b64:
+              with open("android/app/quant_release.p12", "wb") as kf:
+                  kf.write(base64.b64decode(ks_b64))
+              with open("android/key.properties", "w") as kp:
+                  kp.write(
+                      f"storePassword={os.environ[\"ANDROID_KEYSTORE_PASS\"]}\n"
+                      f"keyPassword={os.environ[\"ANDROID_KEY_PASS\"]}\n"
+                      f"keyAlias={os.environ[\"ANDROID_KEY_ALIAS\"]}\n"
+                      f"storeFile=quant_release.p12\n"
+                  )
+              bg_path = "android/app/build.gradle"
+              bg = open(bg_path).read()
+              header = (
+                  "def keystoreProperties = new Properties()\n"
+                  "def keystorePropertiesFile = rootProject.file(\"key.properties\")\n"
+                  "if (keystorePropertiesFile.exists()) {\n"
+                  "    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n"
+                  "}\n\n"
+              )
+              if "keystoreProperties" not in bg:
+                  bg = header + bg
+              signing_block = (
+                  "    signingConfigs {\n"
+                  "        release {\n"
+                  "            keyAlias keystoreProperties[\"keyAlias\"]\n"
+                  "            keyPassword keystoreProperties[\"keyPassword\"]\n"
+                  "            storeFile keystoreProperties[\"storeFile\"] ? file(keystoreProperties[\"storeFile\"]) : null\n"
+                  "            storePassword keystoreProperties[\"storePassword\"]\n"
+                  "        }\n"
+                  "    }\n\n"
+                  "    buildTypes {"
+              )
+              bg = bg.replace("    buildTypes {", signing_block, 1)
+              bg = bg.replace("signingConfigs.debug", "signingConfigs.release")
+              open(bg_path, "w").write(bg)
           '
           flutter pub get
           flutter build apk --release
