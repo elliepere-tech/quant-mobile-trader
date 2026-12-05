@@ -13,7 +13,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import os
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List
 
@@ -72,17 +74,67 @@ DEFAULT_AUCTION_TARGETS: List[AuctionTargetConfig] = [
     AuctionTargetConfig("DCE.p2709"),
 ]
 
+AUCTION_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "auction_config.json")
+
+
+def load_auction_targets(path: str = AUCTION_CONFIG_PATH) -> List[AuctionTargetConfig]:
+    if not os.path.exists(path):
+        return list(DEFAULT_AUCTION_TARGETS)
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    out: List[AuctionTargetConfig] = []
+    for item in data.get("targets", []):
+        out.append(AuctionTargetConfig(
+            symbol=item["symbol"],
+            buy_offset=float(item.get("buy_offset", -40.0)),
+            sell_offset=float(item.get("sell_offset", 20.0)),
+            step_points=float(item.get("step_points", 2.0)),
+            lots_per_level=int(item.get("lots_per_level", 5)),
+            levels=int(item.get("levels", 5)),
+            enabled=bool(item.get("enabled", True)),
+        ))
+    return out or list(DEFAULT_AUCTION_TARGETS)
+
+
+def save_auction_targets(targets: List[AuctionTargetConfig], path: str = AUCTION_CONFIG_PATH) -> None:
+    payload = {
+        "note": "每日夜盘前(20:55前)可按品种修改 buy_offset 与 sell_offset",
+        "targets": [
+            {
+                "symbol": t.symbol,
+                "enabled": t.enabled,
+                "buy_offset": t.buy_offset,
+                "sell_offset": t.sell_offset,
+                "step_points": t.step_points,
+                "lots_per_level": t.lots_per_level,
+                "levels": t.levels,
+            }
+            for t in targets
+        ],
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+
 
 class NightAuctionPicker:
     """可直接接入 TqApi 的夜盘竞价轻量控制器"""
 
     def __init__(self, targets: List[AuctionTargetConfig] | None = None) -> None:
-        self.targets: Dict[str, AuctionTargetConfig] = {
-            t.symbol: t for t in (targets or DEFAULT_AUCTION_TARGETS)
-        }
+        loaded = targets if targets is not None else load_auction_targets()
+        self.targets: Dict[str, AuctionTargetConfig] = {t.symbol: t for t in loaded}
         self.states: Dict[str, AuctionRuntimeState] = {
             sym: AuctionRuntimeState(symbol=sym) for sym in self.targets
         }
+
+    def update_target(self, symbol: str, **kwargs: Any) -> AuctionTargetConfig:
+        cfg = self.targets.get(symbol) or AuctionTargetConfig(symbol=symbol)
+        for k in ("buy_offset", "sell_offset", "step_points", "lots_per_level", "levels", "enabled"):
+            if k in kwargs:
+                setattr(cfg, k, kwargs[k])
+        self.targets[symbol] = cfg
+        self.states.setdefault(symbol, AuctionRuntimeState(symbol=symbol))
+        save_auction_targets(list(self.targets.values()))
+        return cfg
 
     @staticmethod
     def _round_tick(px: float, tick: float) -> float:
