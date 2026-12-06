@@ -1,0 +1,581 @@
+# -*- coding: utf-8 -*-
+"""QuantMobile TqGateway 全流程离线自测（不连真实账户与交易所）。
+
+覆盖：
+  1. 夜盘竞价策略（开盘捡钱包）完整链路与交接隔离
+  2. 动态网格全部定型规则（跳3格+硬上限<=2、止盈合并<=3、90%滚动移单、
+     全仓位真空重排、100手、2t默认步长、DCE.y2705、收盘前1分钟撤单、
+     B5涨跌停保护、SHFE平今区分、SPC负价差）
+  3. 网关双通道（WebSocket Snapshot + HTTP Hub 8766 /hubstate /hubcmd /wallet）
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import types
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import dynamic_grid as DG  # noqa: E402
+import night_auction as NA  # noqa: E402
+import server as SRV  # noqa: E402
+
+
+class FakeOrder:
+    _seq = 0
+
+    def __init__(self, sym: str, direction: str, offset: str, vol: int, price: float | None):
+        FakeOrder._seq += 1
+        self.order_id = f"FO{FakeOrder._seq}"
+        if "." in sym:
+            self.exchange_id, self.instrument_id = sym.split(".", 1)
+        else:
+            self.exchange_id, self.instrument_id = "DCE", sym
+        self.direction = direction
+        self.offset = offset
+        self.volume_orign = int(vol)
+        self.volume_left = int(vol)
+        self.limit_price = price
+        self.trade_price = 0.0
+        self.status = "ALIVE"
+        self.is_dead = False
+        self.last_msg = ""
+
+    def symbol_key(self) -> str:
+        return f"{self.exchange_id}.{self.instrument_id}"
+
+
+class FakeTrade:
+    _seq = 0
+
+    def __init__(self, order: FakeOrder, vol: int, price: float):
+        FakeTrade._seq += 1
+        self.trade_id = f"FT{FakeTrade._seq}"
+        self.order_id = order.order_id
+        self.exchange_id = order.exchange_id
+        self.instrument_id = order.instrument_id
+        self.direction = order.direction
+        self.offset = order.offset
+        self.volume = int(vol)
+        self.price = float(price)
+
+
+class FakePos:
+    def __init__(self) -> None:
+        self.pos_long = 0
+        self.pos_short = 0
+        self.pos_long_today = 0
+        self.pos_short_today = 0
+        self.pos_long_his = 0
+        self.pos_short_his = 0
+        self.open_price_long = 0.0
+        self.open_price_short = 0.0
+        self.float_profit_long = 0.0
+        self.float_profit_short = 0.0
+        self.margin_long = 0.0
+        self.margin_short = 0.0
+
+
+class FakeApi:
+    def __init__(self, reject_market: bool = False) -> None:
+        self.quotes: dict[str, types.SimpleNamespace] = {}
+        self.orders: dict[str, FakeOrder] = {}
+        self.trades: dict[str, FakeTrade] = {}
+        self.positions: dict[str, FakePos] = {}
+        self.reject_market = reject_market
+        self.cancelled: list[str] = []
+        self.account = types.SimpleNamespace(
+            static_balance=500000.0,
+            balance=500000.0,
+            available=480000.0,
+            margin=20000.0,
+            float_profit=0.0,
+            close_profit=0.0,
+            commission=0.0,
+        )
+        self._seed_default_quotes()
+
+    def _seed_default_quotes(self) -> None:
+        specs = {
+            "DCE.p2705": (8950.0, 8948.0, 2.0, 10.0, 9600.0, 8300.0),
+            "DCE.y2705": (8356.0, 8350.0, 2.0, 10.0, 9000.0, 7700.0),
+            "DCE.y2701": (8300.0, 8300.0, 2.0, 10.0, 8900.0, 7700.0),
+            "DCE.y2709": (8400.0, 8400.0, 2.0, 10.0, 9000.0, 7800.0),
+            "DCE.p2701": (9000.0, 9000.0, 1.0, 10.0, 9600.0, 8400.0),
+            "DCE.p2709": (8900.0, 8900.0, 2.0, 10.0, 9500.0, 8300.0),
+            "DCE.SPC y2705&p2705": (-592.0, -590.0, 2.0, 10.0, 0.0, 0.0),
+            "SHFE.ag2703": (10954.0, 10950.0, 1.0, 15.0, 12000.0, 9900.0),
+        }
+        for sym, (last_p, pc, tick, mult, up, lo) in specs.items():
+            self.quotes[sym] = types.SimpleNamespace(
+                instrument_name=sym,
+                underlying_symbol="",
+                last_price=last_p,
+                pre_close=pc,
+                pre_settlement=pc,
+                open=pc,
+                highest=last_p,
+                lowest=last_p,
+                close=last_p,
+                volume=12000,
+                price_tick=tick,
+                volume_multiple=mult,
+                upper_limit=up,
+                lower_limit=lo,
+                ask_price1=last_p + tick,
+                ask_volume1=20,
+                bid_price1=last_p - tick,
+                bid_volume1=20,
+            )
+
+    def get_quote(self, sym: str):
+        if sym not in self.quotes:
+            self.quotes[sym] = types.SimpleNamespace(
+                instrument_name=sym,
+                underlying_symbol="",
+                last_price=9000.0,
+                pre_close=9000.0,
+                pre_settlement=9000.0,
+                open=9000.0,
+                highest=9000.0,
+                lowest=9000.0,
+                close=9000.0,
+                volume=1000,
+                price_tick=1.0,
+                volume_multiple=10.0,
+                upper_limit=9600.0,
+                lower_limit=8400.0,
+                ask_price1=9001.0,
+                ask_volume1=10,
+                bid_price1=8999.0,
+                bid_volume1=10,
+            )
+        return self.quotes[sym]
+
+    def get_kline_serial(self, sym: str, duration_seconds: int = 60, data_length: int = 60):
+        return None
+
+    def get_account(self):
+        return self.account
+
+    def get_position(self, sym: str):
+        return self.positions.setdefault(sym, FakePos())
+
+    def get_order(self):
+        return self.orders
+
+    def get_trade(self):
+        return self.trades
+
+    def insert_order(self, symbol: str, direction: str, offset: str, volume: int, limit_price: float | None = None):
+        if limit_price is None and self.reject_market:
+            raise RuntimeError("CTP:不支持市价指令")
+        o = FakeOrder(symbol, direction, offset, volume, limit_price)
+        self.orders[o.order_id] = o
+        if limit_price is None:
+            q = self.get_quote(symbol)
+            self.fill(o, volume, q.last_price)
+        return o
+
+    def cancel_order(self, o):
+        if isinstance(o, str):
+            o = self.orders.get(o)
+        if o is None:
+            return
+        self.cancelled.append(o.order_id)
+        if not o.is_dead:
+            o.status = "FINISHED"
+            o.is_dead = True
+            o.last_msg = "已撤单"
+
+    def fill(self, o: FakeOrder, vol: int, price: float) -> None:
+        assert vol <= o.volume_left
+        tr = FakeTrade(o, vol, price)
+        self.trades[tr.trade_id] = tr
+        o.volume_left -= vol
+        o.trade_price = price
+        if o.volume_left == 0:
+            o.is_dead = True
+            o.status = "FINISHED"
+            o.last_msg = "全部成交"
+        p = self.positions.setdefault(o.symbol_key(), FakePos())
+        opening = o.offset == "OPEN"
+        if o.direction == "BUY":
+            if opening:
+                p.pos_long += vol
+                p.pos_long_today += vol
+                p.open_price_long = price
+            else:
+                p.pos_short -= vol
+                if o.offset == "CLOSETODAY":
+                    p.pos_short_today -= vol
+                else:
+                    if p.pos_short_his >= vol:
+                        p.pos_short_his -= vol
+                    else:
+                        p.pos_short_today -= (vol - p.pos_short_his)
+                        p.pos_short_his = 0
+        else:
+            if opening:
+                p.pos_short += vol
+                p.pos_short_today += vol
+                p.open_price_short = price
+            else:
+                p.pos_long -= vol
+                if o.offset == "CLOSETODAY":
+                    p.pos_long_today -= vol
+                else:
+                    if p.pos_long_his >= vol:
+                        p.pos_long_his -= vol
+                    else:
+                        p.pos_long_today -= (vol - p.pos_long_his)
+                        p.pos_long_his = 0
+
+    def wait_update(self, deadline: float | None = None):
+        time.sleep(0.005)
+
+    def close(self):
+        pass
+
+
+CHECKS: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    CHECKS.append((name, bool(cond), detail))
+    print(f"{'✅' if cond else '❌'} {name} {detail}")
+
+
+def test_night_auction(tmpdir: str) -> None:
+    print("\n--- 1. 夜盘竞价策略（开盘捡钱包）测试 ---")
+    api = FakeApi()
+    api.quotes["DCE.p2701"].pre_close = 9000.0
+    api.quotes["DCE.p2701"].last_price = 8950.0
+    cfg_path = os.path.join(tmpdir, "wallet.json")
+    cfg = {
+        "wallet": {
+            "place_time": "20:55:01",
+            "open_time": "21:00:00",
+            "deadline_sec": 60,
+            "step_points": 1,
+            "levels": 5,
+            "lots_per_level": 5,
+            "exit_offsets": [7, 10, 13],
+            "exit_split": [2, 2, 1],
+            "symbols": [{"symbol": "p2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True}],
+        }
+    }
+    NA.save_cfg(cfg_path, cfg)
+    eng = NA.WalletEngine(api, cfg, cfg_path)
+    eng.stop_file = os.path.join(tmpdir, "stop_wallet")
+    eng._scan_trades()
+
+    eng.place_ladders()
+    entries = [o for o in api.orders.values() if o.offset == "OPEN"]
+    buys = sorted(o.limit_price for o in entries if o.direction == "BUY")
+    sells = sorted(o.limit_price for o in entries if o.direction == "SELL")
+    check("夜盘铺单共10笔", len(entries) == 10, str(len(entries)))
+    check("夜盘买梯 8956~8960", buys == [8956, 8957, 8958, 8959, 8960], str(buys))
+    check("夜盘卖梯 9020~9024", sells == [9020, 9021, 9022, 9023, 9024], str(sells))
+
+    b0 = next(o for o in entries if o.direction == "BUY" and o.limit_price == 8960)
+    s0 = next(o for o in entries if o.direction == "SELL" and o.limit_price == 9020)
+    api.fill(b0, 5, 8960.0)
+    api.fill(s0, 5, 9020.0)
+    eng._scan_trades()
+    eng.on_open()
+    alive_entries = [o for o in entries if not o.is_dead]
+    check("开盘瞬间未成交开仓单全撤", len(alive_entries) == 0)
+
+    exits = [o for o in api.orders.values() if o.offset == "CLOSE"]
+    be = sorted((o.limit_price, o.volume_orign) for o in exits if o.direction == "SELL")
+    se = sorted((o.limit_price, o.volume_orign) for o in exits if o.direction == "BUY")
+    check("买成交三档平仓 7/10/13 × 2/2/1", be == [(8967, 2), (8970, 2), (8973, 1)], str(be))
+    check("卖成交对称三档 -7/-10/-13", se == [(9007, 1), (9010, 2), (9013, 2)], str(se))
+
+    # Simulate an existing unrelated grid position on p2701 (2 lots long) to verify isolation!
+    api.positions["DCE.p2701"].pos_long += 2
+    api.positions["DCE.p2701"].pos_long_today += 2
+
+    x7 = next(o for o in exits if o.direction == "SELL" and o.limit_price == 8967)
+    api.fill(x7, 2, 8967.0)
+    eng._scan_trades()
+    check("平仓成交计入 pnl (+14)", abs(eng.pnl_points - 14.0) < 1e-6)
+
+    eng.open_ts = time.time() - 61
+    eng.step()
+    check("夜盘60s到点 phase=done", eng.phase == "done")
+    p = api.get_position("DCE.p2701")
+    check("只平今晚自身开仓量，不动网格老仓2手", p.pos_long == 2 and p.pos_short == 0, f"long={p.pos_long} short={p.pos_short}")
+    check("pnl 合计 334 点×手", abs(eng.pnl_points - 334.0) < 1e-6, str(eng.pnl_points))
+
+    # Market rejected -> limit-band fallback
+    api2 = FakeApi(reject_market=True)
+    api2.quotes["DCE.p2701"].pre_close = 9000.0
+    eng2 = NA.WalletEngine(api2, cfg, cfg_path)
+    eng2.stop_file = os.path.join(tmpdir, "stop_wallet2")
+    eng2._scan_trades()
+    eng2.place_ladders()
+    b2 = next(o for o in api2.orders.values() if o.direction == "BUY" and o.limit_price == 8960)
+    api2.fill(b2, 5, 8960.0)
+    eng2._scan_trades()
+    eng2.on_open()
+    eng2.open_ts = time.time() - 61
+    eng2.step()
+    lim_stops = [
+        o for o in api2.orders.values()
+        if eng2.orders.get(o.order_id, {}).get("kind") == "stop" and o.limit_price is not None
+    ]
+    check("市价被拒→跌停板价8400限价兜底", any(o.direction == "SELL" and o.limit_price == 8400.0 and o.volume_orign == 5 for o in lim_stops))
+
+    # NightAuctionManager blocking window check
+    mgr = NA.NightAuctionManager(cfg_path=os.path.join(HERE, "config.wallet.json"), broker_label="G广金/12001103", mode="live")
+    mgr.bind_api(api, broker_label="G广金/12001103", mode="live")
+    ok, _ = mgr.start()
+    snap = mgr.snapshot()
+    check("默认导入6个夜盘竞价品种 y/p 01/05/09", ok and len(snap["items"]) == 6, str([i["symbol"] for i in snap["items"]]))
+    ts_in_auction = datetime(2026, 12, 7, 20, 56, 0).timestamp()
+    ts_after_auction = datetime(2026, 12, 7, 21, 2, 0).timestamp()
+    check("20:56 竞价窗口内让位网格", mgr.is_blocking_grids(ts_in_auction) is True)
+    check("21:02 竞价窗口后释放网格", mgr.is_blocking_grids(ts_after_auction) is False)
+    mgr.stop()
+
+
+def test_dynamic_grid_rules(tmpdir: str) -> None:
+    print("\n--- 2. 动态网格全规则同步测试 ---")
+    state_path = os.path.join(tmpdir, "dg_state.json")
+    mgr = DG.DynamicGridManager(state_path=state_path)
+    ids = {g.id for g in mgr.strategies}
+    check("补齐 DCE.y2705 策略且移除 rb2705", ("STR_Y_LONG" in ids and "STR_Y_SHORT" in ids and "STR_RB_LONG" not in ids), str(sorted(ids)))
+
+    p_long = mgr.find("STR_P_LONG")
+    y_long = mgr.find("STR_Y_LONG")
+    assert p_long is not None and y_long is not None
+    check("默认 100手 + p/y 2t步长(4点)", p_long.plan_lots == 100 and p_long.grid_step_points == 4 and y_long.grid_step_points == 4)
+
+    # Rule A: 开仓优先跳3格 + 单价硬上限 <= 2笔
+    occupied = [
+        DG.DynamicGridEntry(id=1, entry_price=8950.0, target_close_price=8964.0, volume=1),
+    ]
+    px_jump1 = DG.DynamicGridManager.next_empty_open_price(8950.0, True, 4.0, 2.0, occupied)
+    check("开仓撞单时优先跳格找完全空位 (8950->8946)", px_jump1 == 8946.0, str(px_jump1))
+
+    occupied_3 = [
+        DG.DynamicGridEntry(id=1, entry_price=8950.0, target_close_price=8964.0, volume=1),
+        DG.DynamicGridEntry(id=2, entry_price=8946.0, target_close_price=8960.0, volume=1),
+        DG.DynamicGridEntry(id=3, entry_price=8942.0, target_close_price=8956.0, volume=1),
+        DG.DynamicGridEntry(id=4, entry_price=8938.0, target_close_price=8952.0, volume=1),
+    ]
+    px_fallback = DG.DynamicGridManager.next_empty_open_price(8950.0, True, 4.0, 2.0, occupied_3)
+    check("前3格均有单时回退基准位<=2笔 (8950)", px_fallback == 8950.0, str(px_fallback))
+
+    occupied_cap2 = occupied_3 + [DG.DynamicGridEntry(id=5, entry_price=8950.0, target_close_price=8964.0, volume=1)]
+    px_cap2 = DG.DynamicGridManager.next_empty_open_price(8950.0, True, 4.0, 2.0, occupied_cap2)
+    check("基准位已有2笔时严格硬上限跳过 (8950->8946)", px_cap2 == 8946.0, str(px_cap2))
+
+    # Rule B: 止盈同价合并排队上限 <= 3笔
+    tp_entries = [
+        DG.DynamicGridEntry(id=1, entry_price=8946.0, target_close_price=8960.0, volume=1),
+        DG.DynamicGridEntry(id=2, entry_price=8946.0, target_close_price=8960.0, volume=1),
+        DG.DynamicGridEntry(id=3, entry_price=8946.0, target_close_price=8960.0, volume=1),
+    ]
+    tp_merge_ok = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries[:2])
+    tp_push_out = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries)
+    check("止盈<=3笔同价合并排队", tp_merge_ok == 8960.0, str(tp_merge_ok))
+    check("止盈满3笔才向外推1tick (8960->8962)", tp_push_out == 8962.0, str(tp_push_out))
+
+    # Rule C: 实盘挂单 + 成交挂止盈 + 收盘前1分钟自动撤单 + 真空重排 + 90%滚动移单
+    api = FakeApi()
+    dt_in_sess = datetime(2026, 12, 7, 21, 15, 0)
+    mgr.toggle("STR_Y_LONG", api=api, quotes=api.quotes)
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_in_sess)
+    y_long = mgr.find("STR_Y_LONG")
+    assert y_long is not None and y_long.open_order_id is not None
+    open_ord = api.orders[y_long.open_order_id]
+    check("DCE.y2705 开盘时段真实挂单 (BUY OPEN 8352.0)", open_ord.direction == "BUY" and open_ord.limit_price == 8352.0 and not open_ord.is_dead)
+
+    # Simulate open order fill -> TP order placed (and next open order placed at 8348)
+    api.fill(open_ord, 1, 8352.0)
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_in_sess)
+    check("开仓成交后记录持仓并挂止盈单", len(y_long.entries) == 1 and y_long.entries[0].tp_order_id is not None)
+    tp_ord = api.orders[y_long.entries[0].tp_order_id]
+    next_open_ord = api.orders[y_long.open_order_id]
+    check("止盈单为 SELL CLOSE @ 8352 + 7*2 = 8366", tp_ord.direction == "SELL" and tp_ord.limit_price == 8366.0)
+
+    # Rule D: 1 minute before close (22:59) auto cancel working orders!
+    dt_pre_close = datetime(2026, 12, 7, 22, 59, 5)
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_pre_close)
+    check("收盘前1分钟(22:59)自动撤掉全部在场挂单", next_open_ord.is_dead and tp_ord.is_dead and y_long.open_order_id is None and y_long.entries[0].tp_order_id is None)
+
+    # Resume next session -> TP & open re-placed
+    dt_next_sess = datetime(2026, 12, 8, 9, 5, 0)
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_next_sess)
+    check("新交易时段自动恢复挂回止盈单与开仓单", y_long.open_order_id is not None and y_long.entries[0].tp_order_id is not None)
+
+    # Rule E: 全仓位真空重排 (60s无成交 + 上下8t真空 -> 拉远端开仓单至对手价)
+    # Force far open & far TP (>8t=16pt away from last_price=8356)
+    y_long.entries[0].target_close_price = 8450.0
+    y_long.next_open_price = 8200.0
+    y_long.last_fill_ms = int((dt_next_sess.timestamp() - 65) * 1000)
+    y_long.last_rearrange_ms = 0
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_next_sess)
+    check("全仓位真空重排拉远端开仓单至对手价 ask1=8358", y_long.rearrange_count >= 1 and y_long.next_open_price == 8358.0, f"cnt={y_long.rearrange_count} px={y_long.next_open_price}")
+
+    # Rule F: 90% 滚动移单 (occ >= 90%, roll_acc_pts >= need -> move shallowest TP closer)
+    y_long.plan_lots = 10
+    y_long.entries = [
+        DG.DynamicGridEntry(id=100 + k, entry_price=8400.0 + k * 2, target_close_price=8420.0 + k * 2, volume=1)
+        for k in range(9)
+    ]
+    y_long.roll_acc_pts = 500.0
+    y_long.roll_side = ""
+    api.quotes["DCE.y2705"].last_price = 8356.0
+    mgr.evaluate_all(api, api.quotes, now_dt=dt_next_sess)
+    check("90%满仓滚动移单搬最浅套单止盈价", y_long.roll_count >= 1 and y_long.entries[0].target_close_price < 8420.0, f"roll={y_long.roll_count} tp0={y_long.entries[0].target_close_price}")
+
+    # Rule G: SHFE.ag2703 CLOSETODAY + 02:29 close cancel
+    ag_long = mgr.find("STR_AG_LONG")
+    assert ag_long is not None
+    mgr.toggle("STR_AG_LONG", api=api, quotes=api.quotes)
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 1, 15, 0))
+    ag_open = api.orders[ag_long.open_order_id]
+    api.fill(ag_open, 1, 10951.0)
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 1, 15, 1))
+    ag_tp = api.orders[ag_long.entries[0].tp_order_id]
+    check("SHFE.ag2703 今仓使用 CLOSETODAY", ag_tp.offset == "CLOSETODAY", ag_tp.offset)
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 2, 29, 5))
+    check("贵金属夜盘 02:29 自动撤单", ag_tp.is_dead)
+
+    # Rule H: B5 limit-band protection (TP > upper_limit not placed)
+    ag_long.entries[0].target_close_price = 12500.0  # > upper_limit 12000
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 9, 10, 0))
+    check("B5 涨跌停外止盈暂不报单防熔断", ag_long.entries[0].tp_order_id is None)
+
+
+def test_gateway_http_and_spc(tmpdir: str) -> None:
+    print("\n--- 3. 网关双通道 (8766 Hub + SPC负价差 + tq_config读取) 测试 ---")
+    SRV.load_local_env()
+    acc = SRV.resolve_account_config()
+    if os.path.exists(HERE / "tq_config.txt"):
+        check("读取 tq_config.txt 实盘配置", acc["mode"] == "live" and acc["broker_id"] == "G广金期货" and bool(acc["username"]))
+
+    api = FakeApi()
+    dm = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "hub_dg.json"))
+    na = NA.NightAuctionManager(cfg_path=os.path.join(HERE, "config.wallet.json"), broker_label="G广金/12001103", mode="live")
+    core = SRV.TqGatewayCore(
+        username="u",
+        password="p",
+        init_balance=500000.0,
+        symbols=SRV.DEFAULT_SYMBOLS,
+        mode="live",
+        broker_id="G广金期货",
+        broker_account="12001103",
+        broker_password="pw",
+        api_factory=lambda: api,
+        grid_manager=dm,
+        auction_manager=na,
+    )
+    # Run one manual snapshot build via internal methods
+    quotes = {SRV.resolve_tq_symbol(s): api.get_quote(SRV.resolve_tq_symbol(s)) for s in SRV.DEFAULT_SYMBOLS}
+    klines = {s: None for s in quotes}
+    positions = {s: api.get_position(s) for s in quotes}
+    core.symbols = list(quotes.keys())
+    na.bind_api(api, broker_label=core.broker_label, mode=core.mode)
+    snap = core._build_snapshot(quotes, klines, api.get_account(), positions, api.get_order())
+    core._latest_snapshot = snap
+
+    spc_q = next(q for q in snap["quotes"] if q["symbol"] == "SPC y2705&p2705")
+    check("SPC 负价差五档盘口与现价完整保留", spc_q["last_price"] == -592.0 and len(spc_q["asks"]) > 0 and spc_q["asks"][0]["price"] == -590.0, str(spc_q))
+    check("Snapshot 包含 advanced_grids(8) 与 night_auction(6)", len(snap["advanced_grids"]) == 8 and len(snap["night_auction"]["items"]) == 6)
+
+    holder = {"core": core}
+    hub = core.build_hub_state()
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 8 and len(hub["advanced_grids"]) == 8 and len(hub["night_auction"]["items"]) == 6)
+
+    res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
+    check("8766 /hubcmd 入队计划手数热调", res["ok"] is True and len(core._cmd_queue) == 1)
+    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
+    check("计划手数热调生效 100->110", dm.find("STR_Y_LONG").plan_lots == 110)
+
+    # Also test auction & dynamic grid WS/Hub dispatch commands
+    SRV.dispatch_hub_command(core, "/auction/start", {})
+    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
+    check("8766 /auction/start 触发夜盘竞价备战", na.armed is True)
+    SRV.dispatch_hub_command(core, "/auction/stop", {})
+    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
+    check("8766 /auction/stop 停止夜盘竞价", na.armed is False)
+
+    # Test dual-account switching (sim / kq / live)
+    check("hubstate 包含 has_live_config", "has_live_config" in hub and "has_kq_config" in hub)
+    sw_holder = {"core": core}
+    sw_err = SRV.switch_account_mode(
+        sw_holder,
+        "live",
+        acc_cfg={"username": "u", "password": "p", "broker_id": "", "broker_account": "", "broker_password": ""},
+        api_factory=lambda: api,
+    )
+    check("未配实盘凭证时禁止切实盘", sw_err["ok"] is False)
+    sw_live = SRV.switch_account_mode(
+        sw_holder,
+        "live",
+        acc_cfg={"username": "u", "password": "p", "broker_id": "G广金期货", "broker_account": "12001103", "broker_password": "pwd"},
+        api_factory=lambda: api,
+    )
+    check("切换至实盘账户成功", sw_live["ok"] is True and sw_live["account_mode"] == "live" and "实盘" in sw_live["broker_label"])
+    check("切换账户保留动态网格管理器", sw_holder["core"].dynamic_grids is dm)
+    sw_kq = SRV.switch_account_mode(
+        sw_holder,
+        "kq",
+        acc_cfg={"username": "u", "password": "p", "broker_id": "G广金期货", "broker_account": "12001103", "broker_password": "pwd"},
+        api_factory=lambda: api,
+    )
+    check("切回快期模拟账户成功", sw_kq["ok"] is True and sw_kq["account_mode"] == "kq" and "TqKq" in sw_kq["broker_label"])
+    sw_holder["core"].stop()
+
+    # Also test live HTTP Hub socket if sandbox permits loopback sockets
+    try:
+        srv = SRV.start_http_hub(holder, "127.0.0.1", 18766, token="tok_test")
+        try:
+            time.sleep(0.1)
+            got_401 = False
+            try:
+                urllib.request.urlopen("http://127.0.0.1:18766/hubstate")
+            except urllib.error.HTTPError as e:
+                got_401 = e.code == 401
+            check("8766 Hub 错误/缺口令返回 401", got_401)
+            hub_http = json.loads(urllib.request.urlopen("http://127.0.0.1:18766/hubstate?token=tok_test").read())
+            check("8766 HTTP 实测返回 8 个策略", len(hub_http["advanced_grids"]) == 8)
+            html = urllib.request.urlopen("http://127.0.0.1:18766/wallet?token=tok_test").read().decode()
+            check("8766 /wallet 夜盘竞价看板网页可用", "夜盘竞价" in html and "设置区" in html)
+        finally:
+            srv.shutdown()
+    except (PermissionError, OSError, urllib.error.URLError):
+        check("8766 /wallet 夜盘竞价看板HTML完整", "夜盘竞价" in SRV.WALLET_DASH_HTML and "设置区" in SRV.WALLET_DASH_HTML)
+
+
+def main() -> int:
+    orig_na_here = NA.HERE
+    with tempfile.TemporaryDirectory() as tmpdir:
+        NA.HERE = tmpdir
+        try:
+            test_night_auction(tmpdir)
+            test_dynamic_grid_rules(tmpdir)
+            test_gateway_http_and_spc(tmpdir)
+        finally:
+            NA.HERE = orig_na_here
+    n_ok = sum(1 for _, ok, _ in CHECKS if ok)
+    print(f"\n== {n_ok}/{len(CHECKS)} PASS ==")
+    return 0 if n_ok == len(CHECKS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

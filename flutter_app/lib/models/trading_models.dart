@@ -317,6 +317,20 @@ class AdvancedGridEntry {
     required this.targetClosePrice,
     required this.volume,
   });
+
+  factory AdvancedGridEntry.fromJson(Map<String, dynamic> j) => AdvancedGridEntry(
+        id: (j['id'] as num?)?.toInt() ?? 0,
+        entryPrice: (j['entry_price'] as num? ?? j['entryPrice'] as num?)?.toDouble() ?? 0.0,
+        targetClosePrice: (j['target_close_price'] as num? ?? j['targetClosePrice'] as num?)?.toDouble() ?? 0.0,
+        volume: (j['volume'] as num?)?.toInt() ?? 1,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'entry_price': entryPrice,
+        'target_close_price': targetClosePrice,
+        'volume': volume,
+      };
 }
 
 /// Advanced dynamic chain grid modeled after LongP2705_pure.py:
@@ -403,6 +417,74 @@ class AdvancedGridStrategy {
 
   String get gearLabel => '$activeSellGap/$activeBuyGap';
 
+  factory AdvancedGridStrategy.fromJson(Map<String, dynamic> j) {
+    final dir = '${j['direction']}'.toLowerCase() == 'short' ? 'Short' : 'Long';
+    final rawEntries = j['entries'] as List? ?? const [];
+    return AdvancedGridStrategy(
+      id: '${j['id'] ?? ''}',
+      symbol: '${j['symbol'] ?? 'DCE.p2705'}',
+      name: '${j['name'] ?? ''}',
+      direction: dir,
+      planLots: (j['plan_lots'] as num? ?? j['planLots'] as num?)?.toInt() ?? 100,
+      lotsPerOrder: (j['lots_per_order'] as num? ?? j['lotsPerOrder'] as num?)?.toInt() ?? 1,
+      gridStepPoints: (j['grid_step_points'] as num? ?? j['gridStepPoints'] as num?)?.toInt() ?? 4,
+      sellGap: (j['sell_gap'] as num? ?? j['sellGap'] as num?)?.toInt() ?? 7,
+      buyGap: (j['buy_gap'] as num? ?? j['buyGap'] as num?)?.toInt() ?? 5,
+      gearEnable: (j['gear_enable'] ?? j['gearEnable']) as bool? ?? true,
+      stepWidenEnable: (j['step_widen_enable'] ?? j['stepWidenEnable']) as bool? ?? true,
+      rollEnable: (j['roll_enable'] ?? j['rollEnable']) as bool? ?? true,
+      rollPoolPct: (j['roll_pool_pct'] as num? ?? j['rollPoolPct'] as num?)?.toInt() ?? 100,
+      rearrangeEnable: (j['rearrange_enable'] ?? j['rearrangeEnable']) as bool? ?? true,
+      rearrangeFullEnable: (j['rearrange_full_enable'] ?? j['rearrangeFullEnable']) as bool? ?? false,
+      noFillRearrangeSec: (j['no_fill_rearrange_sec'] as num? ?? j['noFillRearrangeSec'] as num?)?.toInt() ?? 60,
+      autoSessionEnable: (j['auto_session_enable'] ?? j['autoSessionEnable']) as bool? ?? true,
+      pxFloor: (j['px_floor'] as num? ?? j['pxFloor'] as num?)?.toDouble(),
+      pxCeil: (j['px_ceil'] as num? ?? j['pxCeil'] as num?)?.toDouble(),
+      active: j['active'] as bool? ?? false,
+      nextOpenPrice: (j['next_open_price'] as num? ?? j['nextOpenPrice'] as num?)?.toDouble() ?? 0.0,
+      activeSellGap: (j['active_sell_gap'] as num? ?? j['activeSellGap'] as num?)?.toInt() ?? (dir == 'Long' ? 7 : 6),
+      activeBuyGap: (j['active_buy_gap'] as num? ?? j['activeBuyGap'] as num?)?.toInt() ?? (dir == 'Long' ? 6 : 7),
+      effectiveStepTicks: (j['effective_step_ticks'] as num? ?? j['effectiveStepTicks'] as num?)?.toInt() ?? 4,
+      entries: rawEntries
+          .whereType<Map>()
+          .map((e) => AdvancedGridEntry.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      pairCount: (j['pair_count'] as num? ?? j['pairCount'] as num?)?.toInt() ?? 0,
+      realizedPoints: (j['realized_points'] as num? ?? j['realizedPoints'] as num?)?.toDouble() ?? 0.0,
+      rollAccPts: (j['roll_acc_pts'] as num? ?? j['rollAccPts'] as num?)?.toDouble() ?? 0.0,
+      rollNeedPts: (j['roll_need_pts'] as num? ?? j['rollNeedPts'] as num?)?.toDouble() ?? 0.0,
+      rollSide: '${j['roll_side'] ?? j['rollSide'] ?? ''}',
+      rollCount: (j['roll_count'] as num? ?? j['rollCount'] as num?)?.toInt() ?? 0,
+      rearrangeCount: (j['rearrange_count'] as num? ?? j['rearrangeCount'] as num?)?.toInt() ?? 0,
+      lastFillMs: (j['last_fill_ms'] as num? ?? j['lastFillMs'] as num?)?.toInt() ?? 0,
+      lastRearrangeMs: (j['last_rearrange_ms'] as num? ?? j['lastRearrangeMs'] as num?)?.toInt() ?? 0,
+      lastEvent: '${j['last_event'] ?? j['lastEvent'] ?? ''}',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'symbol': symbol,
+        'name': name,
+        'direction': direction,
+        'plan_lots': planLots,
+        'lots_per_order': lotsPerOrder,
+        'grid_step_points': gridStepPoints,
+        'sell_gap': sellGap,
+        'buy_gap': buyGap,
+        'gear_enable': gearEnable,
+        'step_widen_enable': stepWidenEnable,
+        'roll_enable': rollEnable,
+        'roll_pool_pct': rollPoolPct,
+        'rearrange_enable': rearrangeEnable,
+        'rearrange_full_enable': rearrangeFullEnable,
+        'no_fill_rearrange_sec': noFillRearrangeSec,
+        'auto_session_enable': autoSessionEnable,
+        'px_floor': pxFloor,
+        'px_ceil': pxCeil,
+        'active': active,
+      };
+
   AdvancedGridStrategy copyWith({
     String? name,
     String? symbol,
@@ -480,6 +562,267 @@ class AdvancedGridStrategy {
       );
 }
 
+class NightAuctionSideSummary {
+  final int n;
+  final int filled;
+  final int closed;
+  final double? openAvg;
+  final double? closeAvg;
+
+  const NightAuctionSideSummary({
+    this.n = 0,
+    this.filled = 0,
+    this.closed = 0,
+    this.openAvg,
+    this.closeAvg,
+  });
+
+  factory NightAuctionSideSummary.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return const NightAuctionSideSummary();
+    return NightAuctionSideSummary(
+      n: (j['n'] as num?)?.toInt() ?? 0,
+      filled: (j['filled'] as num?)?.toInt() ?? 0,
+      closed: (j['closed'] as num?)?.toInt() ?? 0,
+      openAvg: (j['open_avg'] as num?)?.toDouble(),
+      closeAvg: (j['close_avg'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class NightAuctionItem {
+  final String symbol;
+  final bool enabled;
+  final double buyOff;
+  final double sellOff;
+  final int lots;
+  final double? preClose;
+  final double? placedPc;
+  final double? buyStart;
+  final double? sellStart;
+  final double? last;
+  final bool placed;
+  final bool opened;
+  final bool finished;
+  final int aliveOrders;
+  final NightAuctionSideSummary buySummary;
+  final NightAuctionSideSummary sellSummary;
+  final String msg;
+
+  const NightAuctionItem({
+    required this.symbol,
+    this.enabled = true,
+    this.buyOff = -40,
+    this.sellOff = 20,
+    this.lots = 5,
+    this.preClose,
+    this.placedPc,
+    this.buyStart,
+    this.sellStart,
+    this.last,
+    this.placed = false,
+    this.opened = false,
+    this.finished = false,
+    this.aliveOrders = 0,
+    this.buySummary = const NightAuctionSideSummary(),
+    this.sellSummary = const NightAuctionSideSummary(),
+    this.msg = '',
+  });
+
+  factory NightAuctionItem.fromJson(Map<String, dynamic> j) {
+    final summ = j['summary'] as Map<String, dynamic>?;
+    return NightAuctionItem(
+      symbol: '${j['symbol'] ?? ''}',
+      enabled: j['enabled'] as bool? ?? true,
+      buyOff: (j['buy_off'] as num? ?? j['buy_offset'] as num?)?.toDouble() ?? -40.0,
+      sellOff: (j['sell_off'] as num? ?? j['sell_offset'] as num?)?.toDouble() ?? 20.0,
+      lots: (j['lots'] as num?)?.toInt() ?? 5,
+      preClose: (j['pre_close'] as num?)?.toDouble(),
+      placedPc: (j['placed_pc'] as num?)?.toDouble(),
+      buyStart: (j['buy_start'] as num?)?.toDouble(),
+      sellStart: (j['sell_start'] as num?)?.toDouble(),
+      last: (j['last'] as num?)?.toDouble(),
+      placed: j['placed'] as bool? ?? false,
+      opened: j['opened'] as bool? ?? false,
+      finished: j['finished'] as bool? ?? false,
+      aliveOrders: (j['alive_orders'] as num?)?.toInt() ?? 0,
+      buySummary: NightAuctionSideSummary.fromJson(summ?['BUY'] as Map<String, dynamic>?),
+      sellSummary: NightAuctionSideSummary.fromJson(summ?['SELL'] as Map<String, dynamic>?),
+      msg: '${j['msg'] ?? ''}',
+    );
+  }
+
+  Map<String, dynamic> toSymbolConfigJson() => {
+        'symbol': symbol.contains('.') ? symbol.split('.').last : symbol,
+        'buy_offset': buyOff,
+        'sell_offset': sellOff,
+        'lots': lots,
+        'enabled': enabled,
+      };
+
+  NightAuctionItem copyWith({
+    String? symbol,
+    bool? enabled,
+    double? buyOff,
+    double? sellOff,
+    int? lots,
+    double? preClose,
+    double? placedPc,
+    double? buyStart,
+    double? sellStart,
+    double? last,
+    bool? placed,
+    bool? opened,
+    bool? finished,
+    int? aliveOrders,
+    NightAuctionSideSummary? buySummary,
+    NightAuctionSideSummary? sellSummary,
+    String? msg,
+  }) =>
+      NightAuctionItem(
+        symbol: symbol ?? this.symbol,
+        enabled: enabled ?? this.enabled,
+        buyOff: buyOff ?? this.buyOff,
+        sellOff: sellOff ?? this.sellOff,
+        lots: lots ?? this.lots,
+        preClose: preClose ?? this.preClose,
+        placedPc: placedPc ?? this.placedPc,
+        buyStart: buyStart ?? this.buyStart,
+        sellStart: sellStart ?? this.sellStart,
+        last: last ?? this.last,
+        placed: placed ?? this.placed,
+        opened: opened ?? this.opened,
+        finished: finished ?? this.finished,
+        aliveOrders: aliveOrders ?? this.aliveOrders,
+        buySummary: buySummary ?? this.buySummary,
+        sellSummary: sellSummary ?? this.sellSummary,
+        msg: msg ?? this.msg,
+      );
+}
+
+class NightAuctionState {
+  final bool running;
+  final String ctrlState;
+  final String err;
+  final String phase;
+  final String msg;
+  final String placeTime;
+  final String openTime;
+  final int deadlineSec;
+  final double? countdown;
+  final double pnlPoints;
+  final int step;
+  final int levels;
+  final List<double> exits;
+  final List<int> split;
+  final List<NightAuctionItem> items;
+  final String account;
+  final String mode;
+  final String now;
+
+  const NightAuctionState({
+    this.running = false,
+    this.ctrlState = 'stopped',
+    this.err = '',
+    this.phase = 'idle',
+    this.msg = '未启动 —— 点「启动竞价」备战',
+    this.placeTime = '20:55:01',
+    this.openTime = '21:00:00',
+    this.deadlineSec = 60,
+    this.countdown,
+    this.pnlPoints = 0.0,
+    this.step = 1,
+    this.levels = 5,
+    this.exits = const [7.0, 10.0, 13.0],
+    this.split = const [2, 2, 1],
+    this.items = const [],
+    this.account = '',
+    this.mode = 'local',
+    this.now = '',
+  });
+
+  factory NightAuctionState.fromJson(Map<String, dynamic> j) {
+    final rawExits = j['exits'] as List? ?? j['exit_offsets'] as List? ?? const [7, 10, 13];
+    final rawSplit = j['split'] as List? ?? j['exit_split'] as List? ?? const [2, 2, 1];
+    final rawItems = j['items'] as List? ?? j['symbols'] as List? ?? const [];
+    return NightAuctionState(
+      running: j['running'] as bool? ?? false,
+      ctrlState: '${j['ctrl_state'] ?? 'stopped'}',
+      err: '${j['err'] ?? ''}',
+      phase: '${j['phase'] ?? 'idle'}',
+      msg: '${j['msg'] ?? ''}',
+      placeTime: '${j['place_time'] ?? '20:55:01'}',
+      openTime: '${j['open_time'] ?? '21:00:00'}',
+      deadlineSec: (j['deadline_sec'] as num?)?.toInt() ?? 60,
+      countdown: (j['countdown'] as num?)?.toDouble(),
+      pnlPoints: (j['pnl_points'] as num?)?.toDouble() ?? 0.0,
+      step: (j['step'] as num? ?? j['step_points'] as num?)?.toInt() ?? 1,
+      levels: (j['levels'] as num?)?.toInt() ?? 5,
+      exits: rawExits.map((e) => (e as num).toDouble()).toList(),
+      split: rawSplit.map((e) => (e as num).toInt()).toList(),
+      items: rawItems
+          .whereType<Map>()
+          .map((e) => NightAuctionItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      account: '${j['account'] ?? ''}',
+      mode: '${j['mode'] ?? ''}',
+      now: '${j['now'] ?? ''}',
+    );
+  }
+
+  Map<String, dynamic> toConfigJson() => {
+        'place_time': placeTime,
+        'open_time': openTime,
+        'deadline_sec': deadlineSec,
+        'step_points': step,
+        'levels': levels,
+        'lots_per_level': items.isNotEmpty ? items.first.lots : 5,
+        'exit_offsets': exits,
+        'exit_split': split,
+        'symbols': items.map((e) => e.toSymbolConfigJson()).toList(),
+      };
+
+  NightAuctionState copyWith({
+    bool? running,
+    String? ctrlState,
+    String? err,
+    String? phase,
+    String? msg,
+    String? placeTime,
+    String? openTime,
+    int? deadlineSec,
+    double? countdown,
+    double? pnlPoints,
+    int? step,
+    int? levels,
+    List<double>? exits,
+    List<int>? split,
+    List<NightAuctionItem>? items,
+    String? account,
+    String? mode,
+    String? now,
+  }) =>
+      NightAuctionState(
+        running: running ?? this.running,
+        ctrlState: ctrlState ?? this.ctrlState,
+        err: err ?? this.err,
+        phase: phase ?? this.phase,
+        msg: msg ?? this.msg,
+        placeTime: placeTime ?? this.placeTime,
+        openTime: openTime ?? this.openTime,
+        deadlineSec: deadlineSec ?? this.deadlineSec,
+        countdown: countdown ?? this.countdown,
+        pnlPoints: pnlPoints ?? this.pnlPoints,
+        step: step ?? this.step,
+        levels: levels ?? this.levels,
+        exits: exits ?? this.exits,
+        split: split ?? this.split,
+        items: items ?? this.items,
+        account: account ?? this.account,
+        mode: mode ?? this.mode,
+        now: now ?? this.now,
+      );
+}
+
 class EngineSnapshot {
   final List<Instrument> instruments;
   final List<QuoteTick> quotes;
@@ -488,6 +831,12 @@ class EngineSnapshot {
   final List<PositionRecord> positions;
   final List<OrderRecord> orders;
   final List<GridStrategy> grids;
+  final List<AdvancedGridStrategy> advancedGrids;
+  final NightAuctionState? nightAuction;
+  final String? accountMode;
+  final String? brokerLabel;
+  final bool hasLiveConfig;
+  final bool hasKqConfig;
 
   const EngineSnapshot({
     required this.instruments,
@@ -497,6 +846,12 @@ class EngineSnapshot {
     required this.positions,
     required this.orders,
     required this.grids,
+    this.advancedGrids = const [],
+    this.nightAuction,
+    this.accountMode,
+    this.brokerLabel,
+    this.hasLiveConfig = false,
+    this.hasKqConfig = false,
   });
 
   factory EngineSnapshot.fromJson(Map<String, dynamic> j) {
@@ -505,6 +860,9 @@ class EngineSnapshot {
     rawKlines.forEach((k, v) {
       parsedKlines[k] = (v as List).map((e) => KlineBar.fromJson(e)).toList();
     });
+
+    final rawAdv = j['advanced_grids'] as List? ?? const [];
+    final rawAuction = j['night_auction'] as Map<String, dynamic>?;
 
     return EngineSnapshot(
       instruments:
@@ -516,6 +874,15 @@ class EngineSnapshot {
           (j['positions'] as List).map((e) => PositionRecord.fromJson(e)).toList(),
       orders: (j['orders'] as List).map((e) => OrderRecord.fromJson(e)).toList(),
       grids: (j['grids'] as List).map((e) => GridStrategy.fromJson(e)).toList(),
+      advancedGrids: rawAdv
+          .whereType<Map>()
+          .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      nightAuction: rawAuction != null ? NightAuctionState.fromJson(rawAuction) : null,
+      accountMode: j['account_mode'] as String?,
+      brokerLabel: j['broker_label'] as String?,
+      hasLiveConfig: j['has_live_config'] == true,
+      hasKqConfig: j['has_kq_config'] == true,
     );
   }
 }

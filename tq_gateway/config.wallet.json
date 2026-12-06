@@ -1,0 +1,23 @@
+{
+  "_说明": "夜盘竞价策略（开盘捡钱包 / WalletOpen）配置。实盘账号与天勤认证自动读取同目录 tq_config.txt 或 .env，不在此文件明文保存密码。",
+  "dash_port": 8790,
+  "dash_token": "wallet2026",
+  "wallet": {
+    "place_time": "20:55:01",
+    "open_time": "21:00:00",
+    "deadline_sec": 60,
+    "step_points": 1,
+    "levels": 5,
+    "lots_per_level": 5,
+    "exit_offsets": [7, 10, 13],
+    "exit_split": [2, 2, 1],
+    "symbols": [
+      {"symbol": "y2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "y2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "y2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true}
+    ]
+  }
+}

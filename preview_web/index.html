@@ -263,23 +263,25 @@
     </div>
   </div>
 
-  <!-- 天勤实时行情登录弹窗（仅发往本机 127.0.0.1:8765） -->
+  <!-- 天勤实时行情 / 云网关连接弹窗 -->
   <div class="modal-bg" id="tqModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <b style="font-size:14px">连接天勤实时行情 (TqSdk)</b>
+        <b style="font-size:14px">连接天勤网关 / 云端通道</b>
         <button class="icon-btn" onclick="closeTqModal()">✕</button>
       </div>
-      <div class="small" style="margin-bottom:10px">
-        账号密码仅发往你本机运行的 <code>ws://127.0.0.1:8765</code> 网关，不经过任何第三方。
+      <div class="small" style="margin-bottom:8px">
+        支持本机 <code>ws://127.0.0.1:8765</code> 或云服务器 <code>http://IP:8766?token=...</code>；若服务端已在 <code>.env / tq_config.txt</code> 配置实盘账号，账号密码可留空。
       </div>
-      <div class="row"><input type="text" id="tqUser" placeholder="天勤（快期）账号"></div>
-      <div class="row"><input type="password" id="tqPass" placeholder="天勤（快期）密码"></div>
-      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,KQ.m@DCE.p,KQ.m@SHFE.rb,KQ.m@SHFE.ag,KQ.m@CFFEX.IF" placeholder="订阅合约(逗号分隔)"></div>
+      <div class="row"><input type="text" id="tqUrl" value="ws://127.0.0.1:8765" placeholder="网关地址 ws://...:8765 或 http://...:8766?token=..."></div>
+      <div class="row"><input type="password" id="tqToken" placeholder="云端 Token (链接已含可留空)"></div>
+      <div class="row"><input type="text" id="tqUser" placeholder="天勤账号(服务端已配可留空)"></div>
+      <div class="row"><input type="password" id="tqPass" placeholder="天勤密码(服务端已配可留空)"></div>
+      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SPC y2705&p2705,SHFE.ag2703" placeholder="订阅合约(逗号分隔)"></div>
       <div id="tqMsg" class="small" style="color:var(--warn);margin-bottom:8px;min-height:14px"></div>
       <div class="row">
-        <button class="btn btn-c2" onclick="disconnectTq()">断开切回模拟</button>
-        <button class="btn btn-pri" onclick="connectTq()">连接天勤实时行情</button>
+        <button class="btn btn-c2" onclick="disconnectTq()">断开切回本地</button>
+        <button class="btn btn-pri" onclick="connectTq()">连接网关</button>
       </div>
     </div>
   </div>
@@ -319,13 +321,42 @@ const state = {
   positions: {},
   orders: [],
   tickSeq: 0,
-  // 天勤实时 WebSocket
+  // 天勤实时 WebSocket / HTTP Hub
   tqWs: null,
   tqLive: false,
+  tqHubUrl: '',
+  tqHubToken: '',
+  tqHubTimer: null,
   tqStatus: '',
-  // 策略区：策略列表 & 当前选中的编辑策略 ID（null = 列表页，非空 = 单击后的参数编辑页）
+  // 策略区：策略列表 & 当前选中的编辑策略 ID（null = 列表页，__NIGHT_AUCTION__ = 夜盘竞价）
   editingId: null,
   lastBacktest: null,
+  nightAuction: {
+    running: false,
+    ctrl_state: 'stopped',
+    phase: 'idle',
+    msg: '未启动 —— 点「启动竞价」备战',
+    err: '',
+    place_time: '20:55:01',
+    open_time: '21:00:00',
+    deadline_sec: 60,
+    countdown: null,
+    pnl_points: 0,
+    step: 1,
+    levels: 5,
+    exits: [7, 10, 13],
+    split: [2, 2, 1],
+    account: '',
+    mode: 'local',
+    items: [
+      { symbol: 'y2701', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8340, placed_pc: null, buy_start: 8300, sell_start: 8360, last: 8340, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+      { symbol: 'y2705', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8356, placed_pc: null, buy_start: 8316, sell_start: 8376, last: 8356, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+      { symbol: 'y2709', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8388, placed_pc: null, buy_start: 8348, sell_start: 8408, last: 8388, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+      { symbol: 'p2701', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8910, placed_pc: null, buy_start: 8870, sell_start: 8930, last: 8910, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+      { symbol: 'p2705', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8948, placed_pc: null, buy_start: 8908, sell_start: 8968, last: 8948, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+      { symbol: 'p2709', enabled: true, buy_off: -40, sell_off: 20, lots: 5, pre_close: 8992, placed_pc: null, buy_start: 8952, sell_start: 9012, last: 8992, placed: false, opened: false, finished: false, alive_orders: 0, summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '待命' },
+    ],
+  },
   strategies: [
     {
       id: 'STR_P_LONG',
@@ -335,21 +366,22 @@ const state = {
       dir: 'Long',
       plan: 100,
       lot: 1,
-      stepPoints: 2,
+      stepPoints: 4,
       gearOn: true,
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
       activeGear: '7/6',
-      effStepPts: 2,
+      effStepPts: 4,
       nextOpen: 0,
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'p2705 专属 · 单击修改参数',
+      lastEvent: 'p2705 专属 · 2t默认步长(4点)',
     },
     {
       id: 'STR_P_SHORT',
@@ -359,26 +391,27 @@ const state = {
       dir: 'Short',
       plan: 100,
       lot: 1,
-      stepPoints: 2,
+      stepPoints: 4,
       gearOn: true,
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
       activeGear: '6/7',
-      effStepPts: 2,
+      effStepPts: 4,
       nextOpen: 0,
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'p2705 专属 · 单击修改参数',
+      lastEvent: 'p2705 专属 · 2t默认步长(4点)',
     },
     {
       id: 'STR_Y_LONG',
       type: 'adv',
-      name: 'y2705 做多动态网格',
+      name: 'LongY2705 做多动态网格',
       symbol: 'DCE.y2705',
       dir: 'Long',
       plan: 100,
@@ -388,6 +421,7 @@ const state = {
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
@@ -397,21 +431,22 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'y2705 专属 · 2t默认步长',
+      lastEvent: 'y2705 专属 · 2t默认步长(4点)',
     },
     {
       id: 'STR_Y_SHORT',
       type: 'adv',
-      name: 'y2705 做空动态网格',
+      name: 'ShortY2705 做空动态网格',
       symbol: 'DCE.y2705',
       dir: 'Short',
       plan: 100,
       lot: 1,
       stepPoints: 4,
       gearOn: true,
-      sellGap: 6,
-      buyGap: 7,
+      sellGap: 7,
+      buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
@@ -421,7 +456,7 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'y2705 专属 · 2t默认步长',
+      lastEvent: 'y2705 专属 · 2t默认步长(4点)',
     },
     {
       id: 'STR_SPC_SHORT',
@@ -431,21 +466,22 @@ const state = {
       dir: 'Short',
       plan: 100,
       lot: 1,
-      stepPoints: 2,
+      stepPoints: 4,
       gearOn: true,
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
       activeGear: '6/7',
-      effStepPts: 2,
+      effStepPts: 4,
       nextOpen: 0,
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: '豆棕价差专属 · 支持负价差区间',
+      lastEvent: '豆棕价差专属 · 2t默认步长(4点) · 支持负价差区间',
     },
     {
       id: 'STR_SPC_LONG',
@@ -455,21 +491,22 @@ const state = {
       dir: 'Long',
       plan: 100,
       lot: 1,
-      stepPoints: 2,
+      stepPoints: 4,
       gearOn: true,
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
       activeGear: '7/6',
-      effStepPts: 2,
+      effStepPts: 4,
       nextOpen: 0,
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: '豆棕价差专属 · 支持负价差区间',
+      lastEvent: '豆棕价差专属 · 2t默认步长(4点) · 支持负价差区间',
     },
     {
       id: 'STR_AG_LONG',
@@ -484,6 +521,7 @@ const state = {
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
@@ -508,6 +546,7 @@ const state = {
       sellGap: 7,
       buyGap: 5,
       widenOn: true,
+      autoSessionOn: true,
       floor: '',
       ceil: '',
       active: false,
@@ -591,7 +630,7 @@ function resolveStepPts(basePts, tick, plan, held, widenOn) {
 }
 
 function openUpdateInfo() {
-  alert('当前版本：v0.2.16\n\n定型堆叠规则：开仓优先跳3格找空位(单价硬上限<=2笔)，止盈同价合并排队(硬上限<=3笔才外推)；收盘前1分钟自动撤单；计划持仓100手；策略页「⚡ 热更新策略」；下单页三色背景。');
+  alert('当前版本：v0.2.18\n\n本次实盘上线准备：\n1. 新增「夜盘竞价（开盘捡钱包）」双向阶梯 +7/+10/+13 点 2/2/1 拆单与 60s 清仓让位\n2. 动态网格同步：p2705/y2705/SPC 2t(4点)步长、100手、开仓跳3格+单价<=2笔、止盈同价<=3笔、收盘前1分钟自动撤单');
 }
 const BG_THEMES = [
   { id: 'midnight', label: '午夜灰' },
@@ -681,21 +720,48 @@ function closeTqModal() {
   document.getElementById('tqModal').classList.remove('open');
 }
 function connectTq() {
+  const urlEl = document.getElementById('tqUrl');
+  let rawUrl = (urlEl ? urlEl.value.trim() : '') || 'ws://127.0.0.1:8765';
+  const tokInput = (document.getElementById('tqToken')?.value || '').trim();
   const u = document.getElementById('tqUser').value.trim();
   const p = document.getElementById('tqPass').value.trim();
   const syms = document.getElementById('tqSyms').value.split(',').map(s => s.trim()).filter(Boolean);
-  if (!u || !p) {
-    document.getElementById('tqMsg').textContent = '请输入天勤账号和密码';
+  disconnectTq(true);
+
+  if (!rawUrl.includes('://')) rawUrl = rawUrl.includes('8766') ? `http://${rawUrl}` : `ws://${rawUrl}`;
+  const isHttp = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
+  if (isHttp) {
+    let parsedTok = tokInput;
+    try {
+      const parsed = new URL(rawUrl);
+      if (!parsedTok) parsedTok = parsed.searchParams.get('token') || '';
+      state.tqHubUrl = `${parsed.origin}`;
+    } catch (_) {
+      state.tqHubUrl = rawUrl.replace(/\?.*$/, '').replace(/\/+$/, '');
+    }
+    state.tqHubToken = parsedTok;
+    document.getElementById('tqMsg').textContent = `正在连接 HTTP Hub ${state.tqHubUrl} ...`;
+    pollHttpHub(true);
+    state.tqHubTimer = setInterval(() => pollHttpHub(false), 700);
     return;
   }
-  disconnectTq(true);
-  document.getElementById('tqMsg').textContent = '正在连接本机天勤网关 ws://127.0.0.1:8765 ...';
+
+  let wsUrl = rawUrl;
+  if (tokInput && !wsUrl.includes('token=')) {
+    wsUrl += (wsUrl.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(tokInput);
+  }
+  document.getElementById('tqMsg').textContent = `正在连接天勤网关 ${wsUrl} ...`;
   try {
-    const ws = new WebSocket('ws://127.0.0.1:8765');
+    const ws = new WebSocket(wsUrl);
     state.tqWs = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ action: 'login', username: u, password: p, symbols: syms }));
-      document.getElementById('tqMsg').textContent = '已发送登录请求，等待天勤实时行情...';
+      if (u && p) {
+        ws.send(JSON.stringify({ action: 'login', username: u, password: p, symbols: syms }));
+        document.getElementById('tqMsg').textContent = '已发送登录请求，等待天勤实时行情...';
+      } else {
+        ws.send(JSON.stringify({ action: 'subscribe', symbols: syms }));
+        document.getElementById('tqMsg').textContent = '已连接托管网关，等待实时快照...';
+      }
     };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
@@ -709,21 +775,21 @@ function connectTq() {
         applyTqSnapshot(msg.data);
         if (!state.tqLive) {
           state.tqLive = true;
-          state.tqStatus = '已连接天勤实时行情';
+          state.tqStatus = `已连接网关 (${msg.data.account_mode || 'tq'})`;
           closeTqModal();
         }
-        render();
+        safeRender();
       }
     };
     ws.onerror = () => {
-      state.tqStatus = '无法连接本机网关 ws://127.0.0.1:8765';
+      state.tqStatus = `无法连接网关 ${wsUrl}`;
       document.getElementById('tqMsg').textContent = state.tqStatus;
     };
     ws.onclose = () => {
       if (state.tqLive) {
         state.tqLive = false;
         state.tqStatus = '天勤连接已断开';
-        render();
+        safeRender();
       }
     };
   } catch (e) {
@@ -731,10 +797,95 @@ function connectTq() {
   }
 }
 
+async function pollHttpHub(initial = false) {
+  if (!state.tqHubUrl) return;
+  try {
+    const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
+    const r = await fetch(`${state.tqHubUrl}/hubstate${q}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    applyTqSnapshot(d);
+    if (!state.tqLive || initial) {
+      state.tqLive = true;
+      state.tqStatus = `已连 HTTP Hub (${d.account_mode || 'cloud'})`;
+      if (initial) closeTqModal();
+    }
+    safeRender();
+  } catch (e) {
+    if (initial) document.getElementById('tqMsg').textContent = 'HTTP Hub 连接失败: ' + e;
+  }
+}
+
+async function postHubCmd(path, payloadObj) {
+  if (!state.tqHubUrl) return;
+  const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
+  try {
+    await fetch(`${state.tqHubUrl}${path}${q}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadObj || {}),
+    });
+    pollHttpHub(false);
+  } catch (_) {}
+}
+
+function sendCloudWs(payload) {
+  if (state.tqWs && state.tqWs.readyState === 1) {
+    state.tqWs.send(JSON.stringify(payload));
+  }
+}
+
+function safeRender() {
+  const activeEl = document.activeElement;
+  if (state.editingId === '__NIGHT_AUCTION__' && activeEl && activeEl.tagName === 'INPUT') return;
+  render();
+}
+
 function disconnectTq(silent = false) {
   if (state.tqWs) { try { state.tqWs.close(); } catch (_) {} state.tqWs = null; }
+  if (state.tqHubTimer) { clearInterval(state.tqHubTimer); state.tqHubTimer = null; }
+  state.tqHubUrl = '';
   state.tqLive = false;
   if (!silent) { closeTqModal(); render(); }
+}
+
+function mapCloudAdvGrid(g) {
+  return {
+    id: g.id,
+    type: 'adv',
+    name: g.name || `${g.symbol} 动态网格`,
+    symbol: g.symbol,
+    dir: g.direction || g.dir || 'Long',
+    plan: g.plan_lots ?? g.planLots ?? 100,
+    lot: g.lots_per_order ?? g.lotsPerOrder ?? 1,
+    stepPoints: g.grid_step_points ?? g.gridStepPoints ?? 4,
+    gearOn: g.gear_enable ?? g.gearEnable ?? true,
+    sellGap: g.sell_gap ?? g.sellGap ?? 7,
+    buyGap: g.buy_gap ?? g.buyGap ?? 5,
+    widenOn: g.step_widen_enable ?? g.stepWidenEnable ?? true,
+    rollOn: g.roll_enable ?? g.rollEnable ?? true,
+    rollPoolPct: g.roll_pool_pct ?? g.rollPoolPct ?? 100,
+    rearrangeOn: g.rearrange_enable ?? g.rearrangeEnable ?? true,
+    autoSessionOn: g.auto_session_enable ?? g.autoSessionEnable ?? true,
+    floor: g.px_floor != null ? String(g.px_floor) : '',
+    ceil: g.px_ceil != null ? String(g.px_ceil) : '',
+    active: !!g.active,
+    activeGear: `${g.active_sell_gap ?? g.sell_gap ?? 7}/${g.active_buy_gap ?? g.buy_gap ?? 5}`,
+    effStepPts: g.effective_step_ticks ?? g.grid_step_points ?? 4,
+    nextOpen: g.next_open_price ?? 0,
+    entries: (g.entries || []).map(e => ({
+      entryPx: e.entry_price ?? e.entryPx ?? 0,
+      targetClose: e.target_close_price ?? e.targetClose ?? 0,
+      vol: e.volume ?? e.vol ?? 1,
+    })),
+    pairCount: g.pair_count ?? 0,
+    realizedPts: g.realized_points ?? 0,
+    rollAccPts: g.roll_acc_pts ?? 0,
+    rollNeedPts: g.roll_need_pts ?? 0,
+    rollCount: g.roll_count ?? 0,
+    rearrangeCount: g.rearrange_count ?? 0,
+    lastEvent: g.last_event || '',
+  };
 }
 
 function applyTqSnapshot(d) {
@@ -754,7 +905,9 @@ function applyTqSnapshot(d) {
       bids: (q.bids || []).map(x => ({ p: x.price, v: x.volume })),
     };
     const inst = getInst(q.symbol);
-    if (inst && q.last_price > 0) evalStrategies(inst, q.last_price);
+    if (!state.tqLive && inst && Number.isFinite(q.last_price) && q.last_price !== 0) {
+      evalStrategies(inst, q.last_price);
+    }
   }
   if (d.klines) {
     for (const [sym, arr] of Object.entries(d.klines)) {
@@ -775,6 +928,14 @@ function applyTqSnapshot(d) {
   }
   if (d.orders) {
     state.orders = d.orders.map(o => ({ sym: o.symbol, side: o.side, offset: o.offset, vol: o.volume, px: o.price, source: o.source, ts: o.status }));
+  }
+  const advList = d.advanced_grids || d.strategies;
+  if (Array.isArray(advList) && advList.length) {
+    const basicList = state.strategies.filter(s => s.type !== 'adv');
+    state.strategies = [...advList.map(mapCloudAdvGrid), ...basicList];
+  }
+  if (d.night_auction && typeof d.night_auction === 'object') {
+    state.nightAuction = Object.assign({}, state.nightAuction, d.night_auction);
   }
 }
 
@@ -840,12 +1001,55 @@ function stepMarket() {
   render();
 }
 
+function countAtField(list, px, tick, field) {
+  const tol = Math.max(tick * 0.4, 1e-6);
+  let c = 0;
+  for (const e of list) if (Math.abs((e[field] || 0) - px) < tol) c++;
+  return c;
+}
+
+function nextEmptyOpenPrice(candidate, isLong, stepPts, tick, occupied) {
+  const base = roundTick(candidate, tick);
+  const step = Math.max(tick, roundTick(stepPts, tick));
+  let px = base;
+  for (let k = 0; k < 4; k++) {
+    if (countAtField(occupied, px, tick, 'entryPx') === 0) return px;
+    px = roundTick(isLong ? px - step : px + step, tick);
+  }
+  px = base;
+  for (let k = 0; k < 50; k++) {
+    if (countAtField(occupied, px, tick, 'entryPx') < 2) return px;
+    px = roundTick(isLong ? px - step : px + step, tick);
+  }
+  return px;
+}
+
+function nextEmptyClosePrice(candidate, isLong, tick, occupied) {
+  let px = roundTick(candidate, tick);
+  for (let k = 0; k < 20; k++) {
+    if (countAtField(occupied, px, tick, 'targetClose') < 3) return px;
+    px = roundTick(isLong ? px + tick : px - tick, tick);
+  }
+  return px;
+}
+
+function isPreCloseCancelMinute(sym, nowMs) {
+  const dt = new Date(nowMs);
+  const hhmm = dt.getHours() * 100 + dt.getMinutes();
+  const s = (sym || '').toLowerCase();
+  const isMetal = /\.(au|ag|sc|bc)\d*/.test(s) || /^shfe\.(au|ag)/.test(s) || /^ine\.(sc|bc)/.test(s);
+  if (hhmm === 1014 || hhmm === 1129 || hhmm === 1459 || hhmm === 2259) return hhmm;
+  if (isMetal && hhmm === 229) return hhmm;
+  return 0;
+}
+
 function evalStrategies(inst, lastP, nowMs = Date.now()) {
   for (const s of state.strategies) {
     if (!s.active || s.symbol !== inst.symbol || s.type !== 'adv') continue;
     if (s.rollOn === undefined) s.rollOn = true;
     if (s.rollPoolPct === undefined) s.rollPoolPct = 100;
     if (s.rearrangeOn === undefined) s.rearrangeOn = true;
+    if (s.autoSessionOn === undefined) s.autoSessionOn = true;
     if (s.rollAccPts === undefined) s.rollAccPts = 0;
     if (s.rollNeedPts === undefined) s.rollNeedPts = 0;
     if (s.rollSide === undefined) s.rollSide = '';
@@ -855,9 +1059,20 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
     if (!s.lastRearrangeMs) s.lastRearrangeMs = 0;
 
     const isLong = s.dir === 'Long';
+    const cancelSlot = s.autoSessionOn ? isPreCloseCancelMinute(s.symbol, nowMs) : 0;
+    if (cancelSlot > 0) {
+      if (s._lastCancelSlot !== cancelSlot) {
+        s._lastCancelSlot = cancelSlot;
+        s.lastFillMs = nowMs;
+        s.lastEvent = '[收盘前1分自动撤单] 已撤活动开仓单并重置真空计时';
+      }
+      continue;
+    }
+
     if (!s.nextOpen) {
       const sp = resolveStepPts(s.stepPoints, inst.tick, s.plan, 0, s.widenOn);
-      s.nextOpen = roundTick(isLong ? lastP - sp : lastP + sp, inst.tick);
+      const rawInit = roundTick(isLong ? lastP - sp : lastP + sp, inst.tick);
+      s.nextOpen = nextEmptyOpenPrice(rawInit, isLong, sp, inst.tick, s.entries);
     }
     const remain = [];
     for (const e of s.entries) {
@@ -870,7 +1085,9 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
         const heldNow = remain.reduce((a, b) => a + b.vol, 0);
         const [sg, bg] = resolveGear(s.dir, s.plan, heldNow, s.gearOn, s.sellGap, s.buyGap);
         const refill = isLong ? bg : sg;
-        s.nextOpen = roundTick(isLong ? lastP - refill * inst.tick : lastP + refill * inst.tick, inst.tick);
+        const stepNow = resolveStepPts(s.stepPoints, inst.tick, s.plan, heldNow, s.widenOn);
+        const rawRefill = roundTick(isLong ? lastP - refill * inst.tick : lastP + refill * inst.tick, inst.tick);
+        s.nextOpen = nextEmptyOpenPrice(rawRefill, isLong, stepNow, inst.tick, remain);
         s.lastEvent = `平仓 @ ${lastP} (+${pts.toFixed(1)}点) · 回补 ${s.nextOpen}`;
       } else remain.push(e);
     }
@@ -883,15 +1100,23 @@ function evalStrategies(inst, lastP, nowMs = Date.now()) {
     const cl = s.ceil ? Number(s.ceil) : null;
     const inBand = (!fl || lastP >= fl) && (!cl || lastP <= cl);
     if (inBand && held + s.lot <= s.plan && (isLong ? lastP <= s.nextOpen : lastP >= s.nextOpen)) {
-      const closeGap = isLong ? sg : bg;
-      const tc = roundTick(isLong ? lastP + closeGap * inst.tick : lastP - closeGap * inst.tick, inst.tick);
-      s.entries.push({ entryPx: lastP, targetClose: tc, vol: s.lot });
-      s.lastFillMs = nowMs;
-      placeOrder(s.symbol, isLong ? 'Buy' : 'Sell', 'Open', s.lot, 'Counterparty', null, s.id);
-      held += s.lot;
-      const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
-      s.nextOpen = roundTick(isLong ? lastP - ns : lastP + ns, inst.tick);
-      s.lastEvent = `${isLong ? '买开' : '卖开'} ${s.lot}手 @ ${lastP} → 挂平 ${tc}`;
+      const openPx = roundTick(lastP, inst.tick);
+      if (countAtField(s.entries, openPx, inst.tick, 'entryPx') < 2) {
+        const closeGap = isLong ? sg : bg;
+        const rawTc = roundTick(isLong ? openPx + closeGap * inst.tick : openPx - closeGap * inst.tick, inst.tick);
+        const tc = nextEmptyClosePrice(rawTc, isLong, inst.tick, s.entries);
+        s.entries.push({ entryPx: openPx, targetClose: tc, vol: s.lot });
+        s.lastFillMs = nowMs;
+        placeOrder(s.symbol, isLong ? 'Buy' : 'Sell', 'Open', s.lot, 'Counterparty', null, s.id);
+        held += s.lot;
+        const ns = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
+        const rawNext = roundTick(isLong ? openPx - ns : openPx + ns, inst.tick);
+        s.nextOpen = nextEmptyOpenPrice(rawNext, isLong, ns, inst.tick, s.entries);
+        s.lastEvent = `${isLong ? '买开' : '卖开'} ${s.lot}手 @ ${openPx} → 挂平 ${tc} (下空 ${s.nextOpen})`;
+      } else {
+        s.nextOpen = nextEmptyOpenPrice(openPx, isLong, s.effStepPts, inst.tick, s.entries);
+        s.lastEvent = `单价已达2笔上限，跳空至 ${s.nextOpen}`;
+      }
     }
 
     // 3. 满套/低仓滚动移单（低仓 <10%进/≥15%退；满仓 ≥90%进/≤85%退）
@@ -998,6 +1223,8 @@ function backToList() {
   render();
 }
 function toggleStrategy(id) {
+  if (state.tqHubUrl) { postHubCmd('/toggle', { id, strategy_id: id }); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'toggle_adv_grid', id }); return; }
   const s = state.strategies.find(x => x.id === id);
   if (!s) return;
   s.active = !s.active;
@@ -1015,15 +1242,124 @@ function toggleStrategy(id) {
   render();
 }
 function deleteStrategy(id) {
+  if (state.tqHubUrl) { postHubCmd('/adv_delete', { id, strategy_id: id }); if (state.editingId === id) state.editingId = null; return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'delete_adv_grid', id }); if (state.editingId === id) state.editingId = null; return; }
   state.strategies = state.strategies.filter(x => x.id !== id);
   if (state.editingId === id) state.editingId = null;
   render();
 }
 function adjustPlan(id, d) {
+  if (state.tqHubUrl) { postHubCmd(d >= 0 ? '/planup' : '/plandown', { value: Math.abs(d), strategy_id: id }); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'adjust_adv_grid_plan', id, delta: d }); return; }
   const s = state.strategies.find(x => x.id === id);
   if (!s) return;
   s.plan = Math.max(0, s.plan + d);
   s.lastEvent = `计划热调 ${d > 0 ? '+' + d : d} → ${s.plan}手`;
+  render();
+}
+
+function startNightAuction() {
+  const na = state.nightAuction;
+  if (state.tqLive) {
+    const syms = na.items.filter(x => x.enabled).map(x => `${x.symbol}(${x.lots}手)`).join('、');
+    if (!confirm(`确认在网关启动「夜盘竞价·开盘捡钱包」？\n挂单: ${na.place_time} / 清仓: ${na.open_time}+${na.deadline_sec}s\n品种: ${syms}`)) return;
+  }
+  if (state.tqHubUrl) { postHubCmd('/auction/start', {}); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_start' }); return; }
+  na.running = true; na.ctrl_state = 'running'; na.phase = 'idle';
+  na.msg = `本地已备战 · 等待 ${na.place_time} 挂单`;
+  render();
+}
+
+function stopNightAuction() {
+  const na = state.nightAuction;
+  if (state.tqHubUrl) { postHubCmd('/auction/stop', {}); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_stop' }); return; }
+  na.running = false; na.ctrl_state = 'stopped'; na.phase = 'idle';
+  na.msg = '已撤单停止，回到待命';
+  render();
+}
+
+function simNightAuction() {
+  const na = state.nightAuction;
+  if (na.running) return;
+  let total = 0;
+  na.items.forEach((it, idx) => {
+    if (!it.enabled) return;
+    const pc = it.pre_close || (it.symbol.startsWith('y') ? 8350 : 8950);
+    it.pre_close = pc; it.placed_pc = pc;
+    it.buy_start = pc + it.buy_off; it.sell_start = pc + it.sell_off;
+    it.placed = true; it.opened = true; it.finished = true; it.alive_orders = 0;
+    if (idx % 2 === 0) {
+      const tpVol = Math.min(it.lots, na.split[0] || 2);
+      const stopVol = it.lots - tpVol;
+      const p1 = it.buy_start + (na.exits[0] || 7);
+      const stopPx = it.buy_start - 4;
+      const avgC = (p1 * tpVol + stopPx * stopVol) / Math.max(1, it.lots);
+      total += (avgC - it.buy_start) * it.lots;
+      it.last = stopPx;
+      it.summary = { BUY: { n: 1, filled: it.lots, closed: it.lots, open_avg: it.buy_start, close_avg: +avgC.toFixed(2) }, SELL: { n: 0, filled: 0, closed: 0 } };
+      it.msg = `模拟演练：开盘买成${it.lots}手，+7平${tpVol}手+60s清${stopVol}手`;
+    } else {
+      const p1 = it.sell_start - (na.exits[0] || 7);
+      total += (it.sell_start - p1) * it.lots;
+      it.last = p1;
+      it.summary = { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 1, filled: it.lots, closed: it.lots, open_avg: it.sell_start, close_avg: p1 } };
+      it.msg = '模拟演练：卖梯首档成交并全部止盈';
+    }
+  });
+  na.phase = 'done'; na.ctrl_state = 'done'; na.pnl_points = +total.toFixed(1);
+  na.msg = `模拟演练结束：净盈亏 ${total >= 0 ? '+' : ''}${total.toFixed(1)} 点×手，已清仓让位网格`;
+  render();
+}
+
+function saveNightAuctionCfg() {
+  const na = state.nightAuction;
+  const pt = document.getElementById('naPlace')?.value.trim();
+  const ot = document.getElementById('naOpen')?.value.trim();
+  const dl = parseInt(document.getElementById('naDead')?.value || na.deadline_sec, 10);
+  const st = parseInt(document.getElementById('naStep')?.value || na.step, 10);
+  const lv = parseInt(document.getElementById('naLevels')?.value || na.levels, 10);
+  const ex = (document.getElementById('naExits')?.value || '').split(',').map(x => parseFloat(x.trim())).filter(v => Number.isFinite(v) && v > 0);
+  const sp = (document.getElementById('naSplit')?.value || '').split(',').map(x => parseInt(x.trim(), 10)).filter(v => Number.isFinite(v) && v > 0);
+  if (ex.length && ex.length === sp.length) { na.exits = ex; na.split = sp; }
+  if (pt) na.place_time = pt;
+  if (ot) na.open_time = ot;
+  if (Number.isFinite(dl) && dl >= 5) na.deadline_sec = dl;
+  if (Number.isFinite(st) && st >= 1) na.step = st;
+  if (Number.isFinite(lv) && lv >= 1) na.levels = lv;
+  na.items.forEach((it, idx) => {
+    const bo = parseFloat(document.getElementById(`naB_${idx}`)?.value);
+    const so = parseFloat(document.getElementById(`naS_${idx}`)?.value);
+    const lo = parseInt(document.getElementById(`naL_${idx}`)?.value, 10);
+    const en = document.getElementById(`naE_${idx}`)?.checked;
+    if (Number.isFinite(bo)) it.buy_off = bo;
+    if (Number.isFinite(so)) it.sell_off = so;
+    if (Number.isFinite(lo) && lo >= 1) it.lots = lo;
+    if (en !== undefined) it.enabled = en;
+    if (it.pre_close != null) { it.buy_start = it.pre_close + it.buy_off; it.sell_start = it.pre_close + it.sell_off; }
+  });
+  const cfgPayload = {
+    place_time: na.place_time, open_time: na.open_time, deadline_sec: na.deadline_sec,
+    step_points: na.step, levels: na.levels, lots_per_level: na.items[0]?.lots || 5,
+    exit_offsets: na.exits, exit_split: na.split,
+    symbols: na.items.map(it => ({ symbol: it.symbol, buy_offset: it.buy_off, sell_offset: it.sell_off, lots: it.lots, enabled: it.enabled })),
+  };
+  if (state.tqHubUrl) { postHubCmd('/auction/config', cfgPayload); }
+  else if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_save_config', config: cfgPayload }); }
+  else { na.msg = '夜盘竞价配置已保存本地'; render(); }
+}
+
+function addNightAuctionSym() {
+  const v = (document.getElementById('naNewSym')?.value || '').trim();
+  if (!v) return;
+  const sym = v.includes('.') ? v.split('.').pop() : v;
+  state.nightAuction.items.push({
+    symbol: sym, enabled: true, buy_off: -40, sell_off: 20, lots: 5,
+    pre_close: null, placed_pc: null, buy_start: null, sell_start: null, last: null,
+    placed: false, opened: false, finished: false, alive_orders: 0,
+    summary: { BUY: { n: 0, filled: 0, closed: 0 }, SELL: { n: 0, filled: 0, closed: 0 } }, msg: '新增待命',
+  });
   render();
 }
 
@@ -1206,6 +1542,81 @@ function renderPosTab(box) {
 }
 
 function renderStrategyZone(box) {
+  const na = state.nightAuction;
+  const naEnabledCount = (na.items || []).filter(i => i.enabled).length;
+
+  if (state.editingId === '__NIGHT_AUCTION__') {
+    const phases = [['idle', '待命'], ['placed', '20:55已挂'], ['opened', '21:00开盘'], ['done', '60s已结']];
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <button class="icon-btn" onclick="backToList()">‹ 返回策略列表</button>
+        <span class="tag tag-basic">${(na.mode || 'local').toUpperCase()}${na.account ? ' · ' + na.account : ''}</span>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn ${na.running ? 'btn-sell' : 'btn-warn'}" onclick="${na.running ? 'stopNightAuction()' : 'startNightAuction()'}">${na.running ? '■ 停止竞价' : '▶ 启动竞价'}</button>
+        <button class="btn btn-pri" ${na.running ? 'disabled' : ''} onclick="simNightAuction()">⚡ 模拟演练</button>
+      </div>
+      <div class="card">
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+          ${phases.map(([k, lbl]) => `<span class="tag ${na.phase===k?'tag-run':'tag-stop'}">${lbl}</span>`).join('')}
+          ${na.countdown != null ? `<span class="tag tag-long">清仓倒计时 ${Number(na.countdown).toFixed(1)}s</span>` : ''}
+        </div>
+        <div class="small" style="color:var(--txt)">${na.msg || '待命'} ｜ 净盈亏 <b class="${na.pnl_points>=0?'up':'dn'}">${na.pnl_points>=0?'+':''}${Number(na.pnl_points||0).toFixed(1)}</b> 点×手</div>
+        ${na.err ? `<div class="small" style="color:#f87171;margin-top:4px">⚠ ${na.err}</div>` : ''}
+      </div>
+      <div class="card" style="overflow-x:auto">
+        <b style="font-size:12px">实盘验单表</b>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5px;margin-top:6px;white-space:nowrap">
+          <tr style="color:var(--mut);border-bottom:1px solid var(--line)">
+            <th align="left">合约</th><th align="right">昨收🔒</th><th align="right">买起挂</th><th align="right">卖起挂</th><th align="right">最新</th><th align="right">在场</th><th align="right">成交/平</th><th align="left" style="padding-left:6px">备注</th>
+          </tr>
+          ${(na.items || []).map(it => {
+            const b = (it.summary && it.summary.BUY) || { filled: 0, closed: 0 };
+            const se = (it.summary && it.summary.SELL) || { filled: 0, closed: 0 };
+            return `<tr style="border-bottom:1px solid #1c2230">
+              <td><b>${it.symbol}</b></td>
+              <td align="right">${it.placed_pc ?? it.pre_close ?? '-'}</td>
+              <td align="right" class="up">${it.buy_start ?? '-'}</td>
+              <td align="right" class="dn">${it.sell_start ?? '-'}</td>
+              <td align="right">${it.last ?? '-'}</td>
+              <td align="right">${it.alive_orders || 0}</td>
+              <td align="right">多${b.filled||0}/${b.closed||0} 空${se.filled||0}/${se.closed||0}</td>
+              <td style="padding-left:6px;color:var(--mut)">${it.msg || (it.enabled?'待命':'停用')}</td>
+            </tr>`;
+          }).join('')}
+        </table>
+      </div>
+      <div class="card" id="naConfigCard">
+        <b style="font-size:12px;display:block;margin-bottom:6px">参数配置（开盘捡钱包）</b>
+        <div class="row">
+          <input type="text" id="naPlace" value="${na.place_time}" placeholder="挂单 20:55:01">
+          <input type="text" id="naOpen" value="${na.open_time}" placeholder="开盘 21:00:00">
+          <input type="number" id="naDead" value="${na.deadline_sec}" placeholder="清仓秒">
+        </div>
+        <div class="row">
+          <input type="number" id="naStep" value="${na.step}" placeholder="档距">
+          <input type="number" id="naLevels" value="${na.levels}" placeholder="档数">
+          <input type="text" id="naExits" value="${(na.exits||[]).join(',')}" placeholder="止盈点差">
+          <input type="text" id="naSplit" value="${(na.split||[]).join(',')}" placeholder="拆分">
+        </div>
+        ${(na.items || []).map((it, idx) => `
+          <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px;font-size:11px">
+            <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:16px">
+            <b style="width:48px">${it.symbol}</b>
+            <input type="number" id="naB_${idx}" value="${it.buy_off}" style="width:58px" title="买偏离">
+            <input type="number" id="naS_${idx}" value="${it.sell_off}" style="width:58px" title="卖偏离">
+            <input type="number" id="naL_${idx}" value="${it.lots}" style="width:46px" title="手数">
+          </div>
+        `).join('')}
+        <div class="row" style="margin-top:6px">
+          <input type="text" id="naNewSym" placeholder="新增品种 如 m2705">
+          <button class="icon-btn" onclick="addNightAuctionSym()">+ 添加</button>
+        </div>
+        <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存夜盘竞价配置</button>
+      </div>`;
+    return;
+  }
+
   // 只展示当前选中合约对应的策略
   const scoped = state.strategies.filter(s => s.symbol === state.symbol);
 
@@ -1217,6 +1628,17 @@ function renderStrategyZone(box) {
           <b style="font-size:14px">${state.symbol} 可用策略 (${scoped.length})</b>
           <div class="small">切换上方合约即可查看对应策略 · 单击改参</div>
         </div>
+      </div>
+      <div class="strategy-item ${na.running?'on':''}" style="border-color:${na.running?'#f59e0b':'#2b3854'}" onclick="openStrategy('__NIGHT_AUCTION__')">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+          <div style="display:flex;gap:5px;align-items:center">
+            <span class="tag ${na.running?'tag-run':'tag-stop'}">${na.running?'运行中·'+na.phase:(na.phase==='done'?'本轮完成':'待命中')}</span>
+            <b style="font-size:13px">💰 夜盘竞价 · 开盘捡钱包</b>
+          </div>
+          <span class="small" style="color:var(--warn)">详情 ›</span>
+        </div>
+        <div class="small" style="color:#c9d1d9">${naEnabledCount}品种 ｜ 挂单 ${na.place_time} ｜ 开盘 ${na.open_time}+${na.deadline_sec}s清仓 ｜ 止盈 +${(na.exits||[]).join('/')}</div>
+        <div class="small" style="margin-top:4px;color:var(--acc)">${na.msg || '待命'}</div>
       </div>
       ${scoped.length === 0
         ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
@@ -1367,11 +1789,12 @@ function renderStrategyZone(box) {
 
       <div style="background:#0e1420;border:1px solid #23304a;border-radius:7px;padding:8px;margin:6px 0;font-size:10.5px;line-height:1.5;color:#b0bac9">
         <b style="color:var(--acc)">📋 策略核心规则注释</b><br>
-        1. <b>链式挂单</b>：开仓成交按方向参数挂止盈，平仓后链式回补。<br>
+        1. <b>链式挂单</b>：开仓优先跳3格+单价硬上限≤2笔，止盈同价合并排队≤3笔（满3笔外推1t），平仓后链式回补。<br>
         2. <b>自动调档(${s.gearOn?'开':'关'})</b>：做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5。<br>
         3. <b>步长放大(${s.widenOn?'开':'关'})</b>：持仓50%~90%步长叠加 +1~+5 tick。<br>
         4. <b>滚动移单(${s.rollOn!==false?'开 · 门槛'+(s.rollPoolPct??100)+'%':'关'})</b>：低仓&lt;10%进/≥15%退，满仓≥90%（含100%满仓）进/≤85%退；盈利池攒够最浅套单套牢点数的${s.rollPoolPct??100}%（0%=无需盈利）即直接改挂贴价排队。<br>
-        5. <b>全仓位真空重排(${s.rearrangeOn!==false?'开':'关'})</b>：只要未满仓且满60秒无成交、上下8tick真空，把远端开仓单拉至对手价成交接链（不动套单），60秒冷却；90%满套仍保留盈利池「滚动移单」。
+        5. <b>全仓位真空重排(${s.rearrangeOn!==false?'开':'关'})</b>：只要未满仓且满60秒无成交、上下8tick真空，把远端开仓单拉至对手价成交接链（不动套单），60秒冷却；90%满套仍保留盈利池「滚动移单」。<br>
+        6. <b>收盘前1分钟自动撤单(${s.autoSessionOn!==false?'开':'关'})</b>：10:14 / 11:29 / 14:59 / 22:59（贵金属02:29）撤活动开仓并重置真空计时，次节自动接续。
       </div>
 
       <div class="row">
@@ -1414,6 +1837,18 @@ function updateStrat(id, key, val) {
     const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
     s.activeGear = `${sg}/${bg}`;
     s.effStepPts = resolveStepPts(s.stepPoints, inst.tick, s.plan, held, s.widenOn);
+    const payload = {
+      id: s.id, symbol: s.symbol, name: s.name, direction: s.dir,
+      plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
+      sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
+      step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
+      roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+      auto_session_enable: s.autoSessionOn !== false,
+      px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+      active: s.active,
+    };
+    if (state.tqHubUrl) { postHubCmd('/params', payload); }
+    else if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'update_adv_grid', strategy: payload }); }
   }
   render();
 }

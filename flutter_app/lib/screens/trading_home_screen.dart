@@ -159,26 +159,119 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
           ),
           body: Column(
             children: [
-              // Account summary strip
+              // Account summary strip + Dual-Account (模拟盘 / 实盘) Switcher
               Container(
-                color: pal.cardBg,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _metric('动态权益', acct.equity.toStringAsFixed(0), pal.textPrimary, pal.textSecondary),
-                    _metric('可用资金', acct.available.toStringAsFixed(0), pal.textPrimary.withOpacity(0.82), pal.textSecondary),
-                    _metric(
-                      '持仓浮盈',
-                      '${acct.unrealizedPnl >= 0 ? '+' : ''}${acct.unrealizedPnl.toStringAsFixed(0)}',
-                      acct.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-                      pal.textSecondary,
+                decoration: BoxDecoration(
+                  color: _ctrl.isLiveAccount
+                      ? (pal.isLight ? const Color(0xFFFFF1F2) : const Color(0xFF2B1418))
+                      : pal.cardBg,
+                  border: Border(
+                    bottom: BorderSide(
+                      color: _ctrl.isLiveAccount ? const Color(0xFFEF5350) : pal.border,
+                      width: _ctrl.isLiveAccount ? 1.4 : 0.8,
                     ),
-                    _metric(
-                      '平仓盈亏',
-                      '${acct.realizedPnl >= 0 ? '+' : ''}${acct.realizedPnl.toStringAsFixed(0)}',
-                      acct.realizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-                      pal.textSecondary,
+                  ),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: _ctrl.isLiveAccount
+                                ? const Color(0xFFEF5350).withValues(alpha: 0.2)
+                                : const Color(0xFF2962FF).withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: _ctrl.isLiveAccount
+                                  ? const Color(0xFFEF5350)
+                                  : const Color(0xFF38BDF8),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Text(
+                            _ctrl.isLiveAccount ? '⚠ 实盘账户' : '模拟账户',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: _ctrl.isLiveAccount
+                                  ? const Color(0xFFFF6B6B)
+                                  : const Color(0xFF38BDF8),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _ctrl.currentBrokerLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: _ctrl.isLiveAccount
+                                  ? const Color(0xFFFCA5A5)
+                                  : pal.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (_ctrl.isSwitchingAccount)
+                          const Padding(
+                            padding: EdgeInsets.only(right: 6),
+                            child: SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 1.8),
+                            ),
+                          ),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: pal.cardBg2,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: pal.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildAccountSwitchBtn(
+                                label: '模拟盘',
+                                selected: !_ctrl.isLiveAccount,
+                                activeColor: const Color(0xFF2962FF),
+                                textColor: pal.textSecondary,
+                                onTap: () => _handleSwitchAccount(toLive: false),
+                              ),
+                              _buildAccountSwitchBtn(
+                                label: '实盘',
+                                selected: _ctrl.isLiveAccount,
+                                activeColor: const Color(0xFFEF5350),
+                                textColor: pal.textSecondary,
+                                onTap: () => _handleSwitchAccount(toLive: true),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _metric('动态权益', acct.equity.toStringAsFixed(0), pal.textPrimary, pal.textSecondary),
+                        _metric('可用资金', acct.available.toStringAsFixed(0), pal.textPrimary.withOpacity(0.82), pal.textSecondary),
+                        _metric(
+                          '持仓浮盈',
+                          '${acct.unrealizedPnl >= 0 ? '+' : ''}${acct.unrealizedPnl.toStringAsFixed(0)}',
+                          acct.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                          pal.textSecondary,
+                        ),
+                        _metric(
+                          '平仓盈亏',
+                          '${acct.realizedPnl >= 0 ? '+' : ''}${acct.realizedPnl.toStringAsFixed(0)}',
+                          acct.realizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                          pal.textSecondary,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -284,6 +377,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                     _buildTradeTab(quote),
                     _buildPositionsOrdersTab(),
                     GridStrategyPanel(controller: _ctrl),
+                    GridStrategyPanel(controller: _ctrl, nightAuctionOnly: true),
                   ],
                 ),
               ),
@@ -311,6 +405,14 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                   child: const Icon(Icons.grid_on),
                 ),
                 label: '策略区',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: _ctrl.nightAuction.running,
+                  label: const Text('ON'),
+                  child: const Icon(Icons.bolt),
+                ),
+                label: '夜盘竞价',
               ),
             ],
           ),
@@ -892,7 +994,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                '行情已默认自动直连交易所实时盘口。\n填入你的 8766 云端地址与 Token（仅保存在手机本地，填一次永久记住；长按「交易上云」可重设）：',
+                '行情已默认自动直连交易所实时盘口。\n填入你的云服务器地址：支持 HTTP Hub (http://x.x.x.x:8766) 或 TqGateway WebSocket (ws://x.x.x.x:8765)，仅保存在手机本地，填一次永久记住；长按「交易上云」可重设：',
                 style: TextStyle(fontSize: 11, color: Color(0xFF8C96AD), height: 1.4),
               ),
               const SizedBox(height: 10),
@@ -900,8 +1002,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                 controller: urlCtrl,
                 style: const TextStyle(fontSize: 12),
                 decoration: const InputDecoration(
-                  labelText: '云服务器地址 (支持整条粘贴)',
-                  hintText: 'http://x.x.x.x:8766 或带 ?token=...',
+                  labelText: '云网关地址 (HTTP 8766 / WS 8765)',
+                  hintText: 'http://x.x.x.x:8766 或 ws://x.x.x.x:8765 (可带 ?token=...)',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
@@ -952,8 +1054,12 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                   finalUrl = 'http://$finalUrl';
                 }
                 final parsed = Uri.tryParse(finalUrl);
-                if (parsed != null && !parsed.hasPort && parsed.scheme.startsWith('http')) {
-                  finalUrl = '${parsed.scheme}://${parsed.host}:8766${parsed.path}';
+                if (parsed != null && !parsed.hasPort) {
+                  if (parsed.scheme == 'http' || parsed.scheme == 'https') {
+                    finalUrl = '${parsed.scheme}://${parsed.host}:8766${parsed.path}${parsed.hasQuery ? '?${parsed.query}' : ''}';
+                  } else if (parsed.scheme == 'ws' || parsed.scheme == 'wss') {
+                    finalUrl = '${parsed.scheme}://${parsed.host}:8765${parsed.path}${parsed.hasQuery ? '?${parsed.query}' : ''}';
+                  }
                 }
                 if (tok.isNotEmpty && !finalUrl.contains('token=')) {
                   final sep = finalUrl.contains('?') ? '&' : '?';
@@ -970,6 +1076,87 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             child: const Text('点亮上云'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAccountSwitchBtn({
+    required String label,
+    required bool selected,
+    required Color activeColor,
+    required Color textColor,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: _ctrl.isSwitchingAccount ? null : onTap,
+      borderRadius: BorderRadius.circular(5),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          color: selected ? activeColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+            color: selected ? Colors.white : textColor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleSwitchAccount({required bool toLive}) async {
+    if (!_ctrl.isTqConnected) {
+      if (toLive) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先连接云端网关后再切换至实盘账户')),
+        );
+        _showTqGatewayDialog();
+      }
+      return;
+    }
+    if (toLive && _ctrl.isLiveAccount) return;
+    if (!toLive && !_ctrl.isLiveAccount) return;
+
+    if (toLive) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF131722),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Color(0xFFEF5350), size: 20),
+              SizedBox(width: 6),
+              Text('切换至实盘账户', style: TextStyle(fontSize: 15, color: Color(0xFFEF5350))),
+            ],
+          ),
+          content: const Text(
+            '切换后将连接实盘期货资金账号，手动下单与策略自动委托均会真实成交。确认继续？',
+            style: TextStyle(fontSize: 12.5, height: 1.4),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF5350), foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确认切实盘'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final targetMode = toLive ? 'live' : (_ctrl.hasKqConfig ? 'kq' : 'sim');
+    final err = await _ctrl.switchAccountMode(targetMode);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 1600),
+        content: Text(err ?? (toLive ? '已切换至实盘账户，请谨慎下单' : '已切换至模拟盘账户')),
       ),
     );
   }

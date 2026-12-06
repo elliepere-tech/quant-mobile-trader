@@ -1,6 +1,36 @@
 {
-  "strategy_version": "2026.12.06.1",
-  "notes": "删去rb2705、补齐y2705、p/y默认2t步长(4点)、100手、开仓跳3格+单价硬上限<=2笔、止盈合并上限<=3笔",
+  "strategy_version": "2026.12.06.2",
+  "notes": "删去rb2705、补齐y2705、p/y默认2t步长(4点)、100手、开仓跳3格+单价硬上限<=2笔、止盈合并上限<=3笔、收盘前1分钟自动撤单、同步夜盘竞价(开盘捡钱包)",
+  "rules": {
+    "openJumpSteps": 3,
+    "openMaxPerPrice": 2,
+    "tpMaxPerPrice": 3,
+    "sessionCloseCancelMin": 1,
+    "rollLowEnterPct": 10,
+    "rollLowExitPct": 15,
+    "rollHighEnterPct": 90,
+    "rollHighExitPct": 85,
+    "rearrangeVacuumTicks": 8
+  },
+  "night_auction": {
+    "name": "夜盘竞价 · 开盘捡钱包",
+    "place_time": "20:55:01",
+    "open_time": "21:00:00",
+    "deadline_sec": 60,
+    "step_points": 1,
+    "levels": 5,
+    "lots_per_level": 5,
+    "exit_offsets": [7, 10, 13],
+    "exit_split": [2, 2, 1],
+    "symbols": [
+      {"symbol": "y2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "y2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "y2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true},
+      {"symbol": "p2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": true}
+    ]
+  },
   "strategies": [
     {
       "id": "STR_P_LONG",
@@ -19,7 +49,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_P_SHORT",
@@ -38,7 +72,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_Y_LONG",
@@ -57,7 +95,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_Y_SHORT",
@@ -76,7 +118,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_SPC_SHORT",
@@ -95,7 +141,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_SPC_LONG",
@@ -114,7 +164,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_AG_LONG",
@@ -133,7 +187,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     },
     {
       "id": "STR_AG_SHORT",
@@ -152,7 +210,11 @@
       "rearrangeEnable": true,
       "rearrangeFullEnable": false,
       "noFillRearrangeSec": 60,
-      "autoSessionEnable": true
+      "autoSessionEnable": true,
+      "openJumpSteps": 3,
+      "openMaxPerPrice": 2,
+      "tpMaxPerPrice": 3,
+      "sessionCloseCancelMin": 1
     }
   ]
 }

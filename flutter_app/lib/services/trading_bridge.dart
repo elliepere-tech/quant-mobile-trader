@@ -404,6 +404,48 @@ class LocalDartFallbackBackend implements TradingBackend {
     return clean.trim().toUpperCase();
   }
 
+  /// Pulls live preClose & lastPrice for extra symbols (e.g. Night Auction 01/05/09).
+  Future<Map<String, (double preClose, double last)>> fetchSinaSummaryForSymbols(
+    List<String> symbols,
+  ) async {
+    final result = <String, (double, double)>{};
+    if (symbols.isEmpty) return result;
+    final codeToSyms = <String, List<String>>{};
+    for (final s in symbols) {
+      final code = _toSinaCode(s);
+      codeToSyms.putIfAbsent(code, () => []).add(s);
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final listParam = codeToSyms.keys.map((c) => 'nf_$c').join(',');
+      final req = await client.getUrl(Uri.parse('https://hq.sinajs.cn/list=$listParam'));
+      req.headers.set('Referer', 'https://finance.sina.com.cn');
+      req.headers.set('User-Agent', 'Mozilla/5.0');
+      final resp = await req.close();
+      if (resp.statusCode != 200) return result;
+      final bytes = await resp.fold<List<int>>(<int>[], (acc, b) => acc..addAll(b));
+      final text = latin1.decode(bytes);
+      for (final line in text.split('\n')) {
+        final m = RegExp(r'hq_str_nf_([A-Z0-9]+)="([^"]*)"').firstMatch(line);
+        if (m == null || m.group(2)!.isEmpty) continue;
+        final f = m.group(2)!.split(',');
+        if (f.length < 15) continue;
+        final pre = _numOr(f[10], 0);
+        var last = _numOr(f[8], pre);
+        if (last <= 0 && pre > 0) last = pre;
+        if (pre <= 0 && last <= 0) continue;
+        final pcFinal = pre > 0 ? pre : last;
+        for (final sym in (codeToSyms[m.group(1)!] ?? const <String>[])) {
+          result[sym] = (pcFinal, last);
+        }
+      }
+    } catch (_) {
+    } finally {
+      client.close();
+    }
+    return result;
+  }
+
   /// Pulls real-time Chinese futures 5-level quotes & 1-min K-lines directly on the phone
   /// (no computer or LAN gateway needed; works over 4G/5G/Wi-Fi anywhere).
   Future<bool> syncLiveQuotesFromPublicApi() async {
@@ -1048,9 +1090,19 @@ class TradingController extends ChangeNotifier {
   bool _pollingHub = false;
   final Map<String, int> _hubSymbolPort = {}; // symbol -> cloud strategy port
   List<AdvancedGridStrategy> cloudStrategies = [];
+  NightAuctionState? cloudNightAuction;
+  late NightAuctionState localNightAuction;
   AccountSummary? _cloudAccount;
   List<PositionRecord> _cloudPositions = [];
   List<OrderRecord> _cloudOrders = [];
+  List<Instrument>? _cloudInstruments;
+  List<QuoteTick>? _cloudQuotes;
+  Map<String, List<KlineBar>>? _cloudKlines;
+  String? _cloudAccountMode;
+  String? _cloudBrokerLabel;
+  bool _cloudHasLiveConfig = false;
+  bool _cloudHasKqConfig = false;
+  bool _switchingAccount = false;
 
   bool cloudDesired = false;
   String? tqGatewayUrl;
@@ -1063,8 +1115,38 @@ class TradingController extends ChangeNotifier {
   bool get isTqConnected =>
       (_wsChannel != null && _hasReceivedTqSnapshot) || _isHttpHubConnected;
 
+  String get currentAccountMode =>
+      _cloudAccountMode ?? snapshot.accountMode ?? 'sim';
+
+  bool get isLiveAccount => isTqConnected && currentAccountMode == 'live';
+
+  bool get hasLiveConfig => _cloudHasLiveConfig || snapshot.hasLiveConfig;
+
+  bool get hasKqConfig => _cloudHasKqConfig || snapshot.hasKqConfig;
+
+  bool get isSwitchingAccount => _switchingAccount;
+
+  String get currentBrokerLabel =>
+      _cloudBrokerLabel ??
+      snapshot.brokerLabel ??
+      (isTqConnected ? (isLiveAccount ? '实盘账户' : '模拟账户') : '本地模拟');
+
+  NightAuctionState get nightAuction =>
+      (isTqConnected && cloudNightAuction != null)
+          ? cloudNightAuction!
+          : localNightAuction;
+
   String get quoteStatusLabel {
-    if (isTqConnected) return '实时·已上云';
+    if (isTqConnected) {
+      if (_cloudAccountMode == 'live' || snapshot.accountMode == 'live') {
+        return '实盘·已上云';
+      }
+      if (_cloudAccountMode == 'sim' || _cloudAccountMode == 'kq' ||
+          snapshot.accountMode == 'sim' || snapshot.accountMode == 'kq') {
+        return '模拟·已上云';
+      }
+      return '实时·已上云';
+    }
     if (cloudDesired) return '连接云端中...';
     if (_localBackend is LocalDartFallbackBackend &&
         (_localBackend as LocalDartFallbackBackend).isLiveQuoteActive) {
@@ -1079,29 +1161,35 @@ class TradingController extends ChangeNotifier {
   int _advEntrySeq = 1;
 
   List<AdvancedGridStrategy> get currentSymbolAdvancedGrids {
-    if (_isHttpHubConnected && cloudStrategies.isNotEmpty) {
+    if (isTqConnected && cloudStrategies.isNotEmpty) {
       final matched = cloudStrategies.where((g) => g.symbol == selectedSymbol).toList();
-      return matched.isNotEmpty ? matched : cloudStrategies;
+      if (matched.isNotEmpty || cloudStrategies.any((g) => g.id.startsWith('STR_'))) {
+        return matched;
+      }
+      return cloudStrategies;
     }
     return advancedGrids.where((g) => g.symbol == selectedSymbol).toList();
   }
 
-  int get activeStrategyCount => _isHttpHubConnected
-      ? cloudStrategies.where((g) => g.active).length
+  int get activeStrategyCount => isTqConnected
+      ? (cloudStrategies.where((g) => g.active).length + (nightAuction.running ? 1 : 0))
       : (snapshot.grids.where((g) => g.active).length +
-          advancedGrids.where((g) => g.active).length);
+          advancedGrids.where((g) => g.active).length +
+          (nightAuction.running ? 1 : 0));
 
   TradingController() {
     _localBackend = RustFfiBackend.tryLoad() ?? LocalDartFallbackBackend();
     snapshot = _localBackend.getSnapshot();
     _seedDefaultStrategies();
+    _seedDefaultNightAuction();
     _loadHotStrategiesCache();
+    _loadSavedNightAuctionConfig();
     _loadSavedCloudConfig();
     _loadSavedTheme();
     _startTimer();
   }
 
-  String strategyVersion = '2026.12.05.1';
+  String strategyVersion = '2026.12.06.2';
   static const String _lanStrategyUrl = 'http://10.0.0.40:8790/release/strategies.json';
   static const String _rawStrategyUrl =
       'https://raw.githubusercontent.com/elliepere-tech/quant-mobile-trader/main/preview_web/release/strategies.json';
@@ -1210,6 +1298,10 @@ class TradingController extends ChangeNotifier {
       }
       count++;
     }
+    final rawAuction = decoded['night_auction'];
+    if (rawAuction is Map) {
+      localNightAuction = NightAuctionState.fromJson(Map<String, dynamic>.from(rawAuction));
+    }
     return count;
   }
 
@@ -1233,6 +1325,19 @@ class TradingController extends ChangeNotifier {
         final updated = _applyHotStrategyPayload(body);
         final dir = await getApplicationSupportDirectory();
         await File('${dir.path}/hot_strategies.json').writeAsString(body);
+        if (_wsChannel != null && _hasReceivedTqSnapshot) {
+          final decoded = jsonDecode(body) as Map<String, dynamic>;
+          _sendWs({
+            'action': 'sync_adv_strategies',
+            'strategies': decoded['strategies'] ?? const [],
+          });
+        } else if (_isHttpHubConnected) {
+          final decoded = jsonDecode(body) as Map<String, dynamic>;
+          await _postHubCmd(
+            '/sync_adv_strategies',
+            jsonEncode({'strategies': decoded['strategies'] ?? const []}),
+          );
+        }
         notifyListeners();
         return '策略已热更新至 v$strategyVersion（共 $updated 个策略，免重装立即生效）';
       } catch (e) {
@@ -1348,7 +1453,194 @@ class TradingController extends ChangeNotifier {
     _advGridSeq = 10;
   }
 
+  void _seedDefaultNightAuction() {
+    const syms = ['DCE.y2701', 'DCE.y2705', 'DCE.y2709', 'DCE.p2701', 'DCE.p2705', 'DCE.p2709'];
+    localNightAuction = NightAuctionState(
+      items: syms
+          .map((s) => NightAuctionItem(symbol: s, buyOff: -40, sellOff: 20, lots: 5, enabled: true))
+          .toList(),
+      msg: '未启动 —— 点「启动竞价」备战（20:55:01 挂单 · 21:00:00 撤单 · 60秒清仓）',
+    );
+  }
+
+  Future<void> _loadSavedNightAuctionConfig() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}/night_auction_config.json');
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        localNightAuction = NightAuctionState.fromJson(j).copyWith(
+          running: false,
+          ctrlState: 'stopped',
+          phase: 'idle',
+        );
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistNightAuctionConfig(NightAuctionState st) async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      await File('${dir.path}/night_auction_config.json').writeAsString(jsonEncode(st.toConfigJson()));
+    } catch (_) {}
+  }
+
+  Future<void> refreshNightAuctionQuotes() async {
+    if (isTqConnected || _localBackend is! LocalDartFallbackBackend) return;
+    final syms = localNightAuction.items.map((e) => e.symbol).toList();
+    final map = await (_localBackend as LocalDartFallbackBackend).fetchSinaSummaryForSymbols(syms);
+    if (map.isEmpty) return;
+    final nextItems = localNightAuction.items.map((it) {
+      final q = map[it.symbol];
+      if (q == null) return it;
+      final pc = q.$1;
+      final last = q.$2;
+      return it.copyWith(
+        preClose: pc,
+        buyStart: pc + it.buyOff,
+        sellStart: pc + it.sellOff,
+        last: last,
+      );
+    }).toList();
+    localNightAuction = localNightAuction.copyWith(items: nextItems);
+    notifyListeners();
+  }
+
+  Future<void> startNightAuction() async {
+    if (_isHttpHubConnected) {
+      await _postHubCmd('/auction/start', '{}');
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      _sendWs({'action': 'auction_start'});
+      return;
+    }
+    localNightAuction = localNightAuction.copyWith(
+      running: true,
+      ctrlState: 'running',
+      phase: 'idle',
+      msg: '本地已备战 · 等待 ${localNightAuction.placeTime} 挂单',
+    );
+    notifyListeners();
+    await refreshNightAuctionQuotes();
+  }
+
+  Future<void> stopNightAuction() async {
+    if (_isHttpHubConnected) {
+      await _postHubCmd('/auction/stop', '{}');
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      _sendWs({'action': 'auction_stop'});
+      return;
+    }
+    localNightAuction = localNightAuction.copyWith(
+      running: false,
+      ctrlState: 'stopped',
+      phase: 'idle',
+      msg: '已撤单停止，回到待命',
+    );
+    notifyListeners();
+  }
+
+  Future<void> saveNightAuctionConfig(NightAuctionState next) async {
+    localNightAuction = next;
+    await _persistNightAuctionConfig(next);
+    if (_isHttpHubConnected) {
+      await _postHubCmd('/auction/config', jsonEncode(next.toConfigJson()));
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      _sendWs({'action': 'auction_save_config', 'config': next.toConfigJson()});
+      return;
+    }
+    notifyListeners();
+    await refreshNightAuctionQuotes();
+  }
+
+  void simulateNightAuctionRound() {
+    var totalPnl = 0.0;
+    final simItems = <NightAuctionItem>[];
+    for (var i = 0; i < localNightAuction.items.length; i++) {
+      final it = localNightAuction.items[i];
+      if (!it.enabled) {
+        simItems.add(it);
+        continue;
+      }
+      final pc = it.preClose ?? (it.symbol.contains('y27') ? 8350.0 : 8950.0);
+      final buyStart = pc + it.buyOff;
+      final sellStart = pc + it.sellOff;
+      if (i % 2 == 0) {
+        final filled = it.lots;
+        final closeP1 = buyStart + (localNightAuction.exits.isNotEmpty ? localNightAuction.exits[0] : 7.0);
+        final tpVol = min(filled, localNightAuction.split.isNotEmpty ? localNightAuction.split[0] : 2);
+        final stopVol = filled - tpVol;
+        final stopPx = buyStart - 4.0;
+        final closeAvg = (closeP1 * tpVol + stopPx * stopVol) / max(1, filled);
+        final pnl = (closeAvg - buyStart) * filled;
+        totalPnl += pnl;
+        simItems.add(it.copyWith(
+          preClose: pc,
+          placedPc: pc,
+          buyStart: buyStart,
+          sellStart: sellStart,
+          last: stopPx,
+          placed: true,
+          opened: true,
+          finished: true,
+          aliveOrders: 0,
+          buySummary: NightAuctionSideSummary(n: 1, filled: filled, closed: filled, openAvg: buyStart, closeAvg: double.parse(closeAvg.toStringAsFixed(2))),
+          sellSummary: const NightAuctionSideSummary(),
+          msg: '模拟演练：开盘成交 $filled手，+7平$tpVol手 + 60s清仓$stopVol手',
+        ));
+      } else {
+        final filled = it.lots;
+        final closeP1 = sellStart - (localNightAuction.exits.isNotEmpty ? localNightAuction.exits[0] : 7.0);
+        final pnl = (sellStart - closeP1) * filled;
+        totalPnl += pnl;
+        simItems.add(it.copyWith(
+          preClose: pc,
+          placedPc: pc,
+          buyStart: buyStart,
+          sellStart: sellStart,
+          last: closeP1,
+          placed: true,
+          opened: true,
+          finished: true,
+          aliveOrders: 0,
+          buySummary: const NightAuctionSideSummary(),
+          sellSummary: NightAuctionSideSummary(n: 1, filled: filled, closed: filled, openAvg: sellStart, closeAvg: closeP1),
+          msg: '模拟演练：卖梯首档成交并全部止盈',
+        ));
+      }
+    }
+    localNightAuction = localNightAuction.copyWith(
+      running: false,
+      ctrlState: 'done',
+      phase: 'done',
+      pnlPoints: double.parse(totalPnl.toStringAsFixed(1)),
+      items: simItems,
+      msg: '模拟演练结束：净盈亏 ${totalPnl >= 0 ? '+' : ''}${totalPnl.toStringAsFixed(1)} 点×手，已清仓让位网格',
+    );
+    notifyListeners();
+  }
+
   void updateAdvancedGrid(String id, AdvancedGridStrategy updated) {
+    if (_isHttpHubConnected) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) cloudStrategies[cIdx] = updated;
+      notifyListeners();
+      _postHubCmd('/params', jsonEncode(updated.toJson()), strategyId: id);
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) cloudStrategies[cIdx] = updated;
+      notifyListeners();
+      _sendWs({'action': 'update_adv_grid', 'strategy': updated.toJson()});
+      return;
+    }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
     if (idx < 0) return;
     final (sGap, bGap) = _resolveGear(updated, updated.heldLots);
@@ -1362,7 +1654,8 @@ class TradingController extends ChangeNotifier {
   }
 
   Map<String, dynamic> quickBacktestAdvancedGrid(String id) {
-    final g = advancedGrids.firstWhere((e) => e.id == id);
+    final allStrats = [...cloudStrategies, ...advancedGrids];
+    final g = allStrats.firstWhere((e) => e.id == id);
     final iMatches = snapshot.instruments.where((e) => e.symbol == g.symbol);
     final qMatches = snapshot.quotes.where((q) => q.symbol == g.symbol);
     final tick = iMatches.isNotEmpty ? iMatches.first.tickSize : 1.0;
@@ -1391,7 +1684,8 @@ class TradingController extends ChangeNotifier {
           final heldNow = remain.fold<int>(0, (s, x) => s + x.volume);
           final (sg, bg) = _resolveGear(g, heldNow);
           final refill = isLong ? bg : sg;
-          nextOpen = _roundToTick(isLong ? p - refill * tick : p + refill * tick, tick);
+          final rawRefill = _roundToTick(isLong ? p - refill * tick : p + refill * tick, tick);
+          nextOpen = _nextEmptyOpenPrice(rawRefill, isLong, initStep, tick, remain);
         } else {
           remain.add(e);
         }
@@ -1405,13 +1699,21 @@ class TradingController extends ChangeNotifier {
       gears.add('$sg/$bg');
       final inBand = (g.pxFloor == null || p >= g.pxFloor!) &&
           (g.pxCeil == null || p <= g.pxCeil!);
-      if (inBand && held + g.lotsPerOrder <= g.planLots && (isLong ? p <= nextOpen : p >= nextOpen)) {
-        final closeGap = isLong ? sg : bg;
-        final tc = _roundToTick(isLong ? p + closeGap * tick : p - closeGap * tick, tick);
-        entries.add(AdvancedGridEntry(id: t, entryPrice: p, targetClosePrice: tc, volume: g.lotsPerOrder));
+      if (inBand && held + g.lotsPerOrder <= g.planLots) {
         final nextStepPts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick)) +
-            (_resolveStepTicks(g, held + g.lotsPerOrder) - g.gridStepPoints) * tick;
-        nextOpen = _roundToTick(isLong ? p - nextStepPts : p + nextStepPts, tick);
+            (_resolveStepTicks(g, held) - g.gridStepPoints) * tick;
+        if (_countEntriesAtPrice(entries, nextOpen, tick) >= 2) {
+          nextOpen = _nextEmptyOpenPrice(nextOpen, isLong, nextStepPts, tick, entries);
+        }
+        if ((isLong ? p <= nextOpen : p >= nextOpen) && _countEntriesAtPrice(entries, p, tick) < 2) {
+          final closeGap = isLong ? sg : bg;
+          final rawClose = _roundToTick(isLong ? p + closeGap * tick : p - closeGap * tick, tick);
+          final tc = _nextEmptyClosePrice(rawClose, isLong, tick, entries);
+          entries.add(AdvancedGridEntry(id: t, entryPrice: p, targetClosePrice: tc, volume: g.lotsPerOrder));
+          final afterStepPts = max(tick, _roundToTick(g.gridStepPoints.toDouble(), tick)) +
+              (_resolveStepTicks(g, held + g.lotsPerOrder) - g.gridStepPoints) * tick;
+          nextOpen = _nextEmptyOpenPrice(isLong ? p - afterStepPts : p + afterStepPts, isLong, afterStepPts, tick, entries);
+        }
       }
     }
     final floatPts = entries.fold<double>(
@@ -1510,6 +1812,64 @@ class TradingController extends ChangeNotifier {
       }
       var body = await resp.transform(utf8.decoder).join();
       var decoded = jsonDecode(body) as Map<String, dynamic>;
+
+      _cloudAccountMode = decoded['account_mode'] as String?;
+      _cloudBrokerLabel = decoded['broker_label'] as String?;
+      if (decoded.containsKey('has_live_config')) {
+        _cloudHasLiveConfig = decoded['has_live_config'] == true;
+      }
+      if (decoded.containsKey('has_kq_config')) {
+        _cloudHasKqConfig = decoded['has_kq_config'] == true;
+      }
+
+      final rawAuction = decoded['night_auction'];
+      if (rawAuction is Map) {
+        cloudNightAuction = NightAuctionState.fromJson(Map<String, dynamic>.from(rawAuction));
+      }
+
+      final rawAdv = decoded['advanced_grids'];
+      if (rawAdv is List && rawAdv.isNotEmpty) {
+        final rawInst = decoded['instruments'] as List?;
+        final rawQuotes = decoded['quotes'] as List?;
+        final rawKlines = decoded['klines'] as Map<String, dynamic>?;
+        final rawAcc = decoded['account'] as Map<String, dynamic>?;
+        final rawPos = decoded['positions'] as List?;
+        final rawOrd = decoded['orders'] as List?;
+
+        if (rawInst != null && rawInst.isNotEmpty) {
+          _cloudInstruments = rawInst.whereType<Map>().map((e) => Instrument.fromJson(Map<String, dynamic>.from(e))).toList();
+        }
+        if (rawQuotes != null && rawQuotes.isNotEmpty) {
+          _cloudQuotes = rawQuotes.whereType<Map>().map((e) => QuoteTick.fromJson(Map<String, dynamic>.from(e))).toList();
+        }
+        if (rawKlines != null && rawKlines.isNotEmpty) {
+          final parsedK = <String, List<KlineBar>>{};
+          rawKlines.forEach((k, v) {
+            if (v is List) {
+              parsedK[k] = v.whereType<Map>().map((e) => KlineBar.fromJson(Map<String, dynamic>.from(e))).toList();
+            }
+          });
+          _cloudKlines = parsedK;
+        }
+        if (rawAcc != null) {
+          _cloudAccount = AccountSummary.fromJson(rawAcc);
+        }
+        if (rawPos != null) {
+          _cloudPositions = rawPos.whereType<Map>().map((e) => PositionRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+        }
+        if (rawOrd != null) {
+          _cloudOrders = rawOrd.whereType<Map>().map((e) => OrderRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+        }
+        cloudStrategies = rawAdv
+            .whereType<Map>()
+            .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+        _isHttpHubConnected = true;
+        tqStatusMessage = null;
+        _mergeCloudIntoSnapshot();
+        notifyListeners();
+        return;
+      }
 
       List peers = (decoded['peers'] as List?) ?? const [];
       if (peers.isEmpty) {
@@ -1678,13 +2038,17 @@ class TradingController extends ChangeNotifier {
     if (!_isHttpHubConnected) return;
     final base = _localBackend.getSnapshot();
     snapshot = EngineSnapshot(
-      instruments: base.instruments,
-      quotes: base.quotes,
-      klines: base.klines,
+      instruments: _cloudInstruments ?? base.instruments,
+      quotes: _cloudQuotes ?? base.quotes,
+      klines: _cloudKlines ?? base.klines,
       account: _cloudAccount ?? base.account,
       positions: _cloudPositions,
       orders: _cloudOrders,
       grids: base.grids,
+      advancedGrids: cloudStrategies,
+      nightAuction: cloudNightAuction,
+      accountMode: _cloudAccountMode,
+      brokerLabel: _cloudBrokerLabel,
     );
   }
 
@@ -1708,16 +2072,25 @@ class TradingController extends ChangeNotifier {
     }
   }
 
-  Future<void> _postHubCmd(String path, String body, {String? symbol}) async {
+  Future<void> _postHubCmd(
+    String path,
+    String body, {
+    String? symbol,
+    String? strategyId,
+  }) async {
     if (tqGatewayUrl == null) return;
-    final port = _hubSymbolPort[symbol ?? selectedSymbol] ?? 0;
+    final dynamic target = (strategyId != null && strategyId.isNotEmpty)
+        ? (strategyId.startsWith('CLOUD_')
+            ? (int.tryParse(strategyId.replaceFirst('CLOUD_', '')) ?? 0)
+            : strategyId)
+        : (_hubSymbolPort[symbol ?? selectedSymbol] ?? 0);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
       final req = await client.postUrl(uri);
       req.headers.set('Content-Type', 'application/json; charset=utf-8');
       req.add(utf8.encode(jsonEncode({
-        'target': port,
+        'target': target,
         'path': path,
         'body': body,
       })));
@@ -1762,6 +2135,16 @@ class TradingController extends ChangeNotifier {
             snapshot =
                 EngineSnapshot.fromJson(msg['data'] as Map<String, dynamic>);
             _hasReceivedTqSnapshot = true;
+            if (snapshot.advancedGrids.isNotEmpty) {
+              cloudStrategies = snapshot.advancedGrids;
+            }
+            if (snapshot.nightAuction != null) {
+              cloudNightAuction = snapshot.nightAuction;
+            }
+            _cloudAccountMode = snapshot.accountMode;
+            _cloudBrokerLabel = snapshot.brokerLabel;
+            _cloudHasLiveConfig = snapshot.hasLiveConfig;
+            _cloudHasKqConfig = snapshot.hasKqConfig;
             if (!snapshot.quotes.any((q) => q.symbol == selectedSymbol) &&
                 snapshot.quotes.isNotEmpty) {
               selectedSymbol = snapshot.quotes.first.symbol;
@@ -1801,9 +2184,18 @@ class TradingController extends ChangeNotifier {
     _httpHubTimer = null;
     _isHttpHubConnected = false;
     cloudStrategies = [];
+    cloudNightAuction = null;
     _cloudAccount = null;
     _cloudPositions = [];
     _cloudOrders = [];
+    _cloudInstruments = null;
+    _cloudQuotes = null;
+    _cloudKlines = null;
+    _cloudAccountMode = null;
+    _cloudBrokerLabel = null;
+    _cloudHasLiveConfig = false;
+    _cloudHasKqConfig = false;
+    _switchingAccount = false;
     await _wsSub?.cancel();
     _wsSub = null;
     await _wsChannel?.sink.close();
@@ -1815,6 +2207,55 @@ class TradingController extends ChangeNotifier {
       selectedSymbol = snapshot.quotes.first.symbol;
     }
     notifyListeners();
+  }
+
+  Future<String?> switchAccountMode(String targetMode) async {
+    if (!isTqConnected) {
+      return '请先点亮右上角「交易上云」连接网关';
+    }
+    if (_switchingAccount) return null;
+    _switchingAccount = true;
+    notifyListeners();
+    try {
+      if (_isHttpHubConnected && tqGatewayUrl != null) {
+        final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+        try {
+          final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
+          final req = await client.postUrl(uri);
+          req.headers.set('Content-Type', 'application/json; charset=utf-8');
+          req.add(utf8.encode(jsonEncode({
+            'target': 0,
+            'path': '/switch_account',
+            'body': jsonEncode({'mode': targetMode}),
+          })));
+          final resp = await req.close();
+          final raw = await resp.transform(utf8.decoder).join();
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+          if (decoded['ok'] != true) {
+            return (decoded['error'] as String?) ?? '切换账户失败';
+          }
+          _cloudAccountMode = (decoded['account_mode'] as String?) ?? targetMode;
+          if (decoded['broker_label'] is String) {
+            _cloudBrokerLabel = decoded['broker_label'] as String;
+          }
+          await Future.delayed(const Duration(milliseconds: 350));
+          await _pollHttpHubOnce();
+          return null;
+        } finally {
+          client.close();
+        }
+      }
+      if (_wsChannel != null && _hasReceivedTqSnapshot) {
+        _sendWs({'action': 'switch_account', 'mode': targetMode});
+        return null;
+      }
+      return '未检测到可用的云端网关连接';
+    } catch (e) {
+      return '切换账户异常: $e';
+    } finally {
+      _switchingAccount = false;
+      notifyListeners();
+    }
   }
 
   void _sendWs(Map<String, dynamic> payload) {
@@ -1837,6 +2278,7 @@ class TradingController extends ChangeNotifier {
       snapshot.grids.where((g) => g.symbol == selectedSymbol).toList();
 
   bool _syncingLive = false;
+  int _auctionPollTick = 0;
 
   void _startTimer() {
     _timer?.cancel();
@@ -1857,6 +2299,9 @@ class TradingController extends ChangeNotifier {
       if (_localBackend is LocalDartFallbackBackend) {
         gotLive = await (_localBackend as LocalDartFallbackBackend)
             .syncLiveQuotesFromPublicApi();
+        if (!isTqConnected && _auctionPollTick++ % 8 == 0) {
+          unawaited(refreshNightAuctionQuotes());
+        }
       }
       if (_isHttpHubConnected) {
         _mergeCloudIntoSnapshot();
@@ -1941,49 +2386,88 @@ class TradingController extends ChangeNotifier {
     final (sGap, bGap) = gearEnable
         ? (isLong ? (7, 6) : (6, 7))
         : (sellGap, buyGap);
+    final stepPts = max(
+      inst.tickSize,
+      _roundToTick(gridStepPoints.toDouble(), inst.tickSize),
+    );
     final initOpenPx = _roundToTick(
       isLong
-          ? quote.lastPrice - gridStepPoints * inst.tickSize
-          : quote.lastPrice + gridStepPoints * inst.tickSize,
+          ? quote.lastPrice - stepPts
+          : quote.lastPrice + stepPts,
       inst.tickSize,
     );
-
-    advancedGrids.insert(
-      0,
-      AdvancedGridStrategy(
-        id: 'ADV${(_advGridSeq++).toString().padLeft(3, '0')}',
-        symbol: selectedSymbol,
-        name: name.isEmpty ? '$selectedSymbol 动态网格' : name,
-        direction: direction,
-        planLots: planLots,
-        lotsPerOrder: lotsPerOrder,
-        gridStepPoints: gridStepPoints,
-        sellGap: sellGap,
-        buyGap: buyGap,
-        gearEnable: gearEnable,
-        stepWidenEnable: stepWidenEnable,
-        pxFloor: pxFloor,
-        pxCeil: pxCeil,
-        active: true,
-        nextOpenPrice: initOpenPx,
-        activeSellGap: sGap,
-        activeBuyGap: bGap,
-        effectiveStepTicks: gridStepPoints,
-        entries: const [],
-        pairCount: 0,
-        realizedPoints: 0.0,
-        lastEvent: '已启动 · 下一开仓价 ${initOpenPx.toStringAsFixed(1)} · 档位 $sGap/$bGap',
-      ),
+    final created = AdvancedGridStrategy(
+      id: 'ADV${(_advGridSeq++).toString().padLeft(3, '0')}',
+      symbol: selectedSymbol,
+      name: name.isEmpty ? '$selectedSymbol 动态网格' : name,
+      direction: direction,
+      planLots: planLots,
+      lotsPerOrder: lotsPerOrder,
+      gridStepPoints: gridStepPoints,
+      sellGap: sellGap,
+      buyGap: buyGap,
+      gearEnable: gearEnable,
+      stepWidenEnable: stepWidenEnable,
+      pxFloor: pxFloor,
+      pxCeil: pxCeil,
+      active: true,
+      nextOpenPrice: initOpenPx,
+      activeSellGap: sGap,
+      activeBuyGap: bGap,
+      effectiveStepTicks: gridStepPoints,
+      entries: const [],
+      pairCount: 0,
+      realizedPoints: 0.0,
+      lastEvent: '已启动 · 下一开仓价 ${initOpenPx.toStringAsFixed(1)} · 档位 $sGap/$bGap',
     );
+    if (_isHttpHubConnected) {
+      final payload = created.toJson()..remove('id');
+      cloudStrategies.insert(0, created);
+      notifyListeners();
+      _postHubCmd('/adv_create', jsonEncode(payload));
+      return null;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      final payload = created.toJson()..remove('id');
+      cloudStrategies.insert(0, created);
+      notifyListeners();
+      _sendWs({'action': 'create_adv_grid', 'strategy': payload});
+      return null;
+    }
+    advancedGrids.insert(0, created);
     notifyListeners();
     return null;
   }
 
   void adjustAdvancedGridPlan(String id, int delta) {
-    if (_isHttpHubConnected && id.startsWith('CLOUD_')) {
-      final port = int.tryParse(id.replaceFirst('CLOUD_', '')) ?? 0;
-      final path = delta >= 0 ? '/planup' : '/plandown';
-      _postDirectPeerCmd(port, path, '${delta.abs()}');
+    if (_isHttpHubConnected) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) {
+        final g = cloudStrategies[cIdx];
+        final nextPlan = max(0, g.planLots + delta);
+        cloudStrategies[cIdx] = g.copyWith(
+          planLots: nextPlan,
+          lastEvent: '同步计划手数 → $nextPlan 手...',
+        );
+        notifyListeners();
+      }
+      if (id.startsWith('CLOUD_')) {
+        final port = int.tryParse(id.replaceFirst('CLOUD_', '')) ?? 0;
+        final path = delta >= 0 ? '/planup' : '/plandown';
+        _postDirectPeerCmd(port, path, '${delta.abs()}');
+      } else {
+        _postHubCmd(delta >= 0 ? '/planup' : '/plandown', '${delta.abs()}', strategyId: id);
+      }
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) {
+        final g = cloudStrategies[cIdx];
+        cloudStrategies[cIdx] = g.copyWith(planLots: max(0, g.planLots + delta));
+        notifyListeners();
+      }
+      _sendWs({'action': 'adjust_adv_grid_plan', 'id': id, 'delta': delta});
       return;
     }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
@@ -2003,6 +2487,29 @@ class TradingController extends ChangeNotifier {
   }
 
   void toggleAdvancedGrid(String id) {
+    if (_isHttpHubConnected) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) {
+        final g = cloudStrategies[cIdx];
+        cloudStrategies[cIdx] = g.copyWith(
+          active: !g.active,
+          lastEvent: !g.active ? '同步启动策略...' : '同步暂停策略...',
+        );
+        notifyListeners();
+      }
+      _postHubCmd('/toggle', jsonEncode({'id': id}), strategyId: id);
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
+      if (cIdx >= 0) {
+        final g = cloudStrategies[cIdx];
+        cloudStrategies[cIdx] = g.copyWith(active: !g.active);
+        notifyListeners();
+      }
+      _sendWs({'action': 'toggle_adv_grid', 'id': id});
+      return;
+    }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
     if (idx < 0) return;
     final g = advancedGrids[idx];
@@ -2014,6 +2521,14 @@ class TradingController extends ChangeNotifier {
   }
 
   void deleteAdvancedGrid(String id) {
+    if (_isHttpHubConnected) {
+      _postHubCmd('/adv_delete', jsonEncode({'id': id}), strategyId: id);
+      return;
+    }
+    if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      _sendWs({'action': 'delete_adv_grid', 'id': id});
+      return;
+    }
     advancedGrids.removeWhere((g) => g.id == id);
     notifyListeners();
   }
@@ -2407,7 +2922,10 @@ class TradingController extends ChangeNotifier {
       _postHubCmd(
         '/trade',
         jsonEncode({
+          'symbol': selectedSymbol,
           'side': side.toLowerCase(),
+          'offset': offset.toLowerCase(),
+          'price_mode': priceMode,
           'price': px,
           'vol': volume,
         }),
@@ -2441,6 +2959,10 @@ class TradingController extends ChangeNotifier {
   }
 
   String? cancelOrder(String id) {
+    if (_isHttpHubConnected) {
+      _postHubCmd('/cancel_order', jsonEncode({'order_id': id}));
+      return null;
+    }
     if (isTqConnected) {
       _sendWs({'action': 'cancel_order', 'order_id': id});
       return null;
@@ -2452,6 +2974,10 @@ class TradingController extends ChangeNotifier {
   }
 
   String? reversePosition(String symbol, bool isLong) {
+    if (_isHttpHubConnected) {
+      _postHubCmd('/reverse', jsonEncode({'symbol': symbol, 'is_long': isLong}), symbol: symbol);
+      return null;
+    }
     if (isTqConnected) {
       _sendWs({'action': 'reverse_position', 'symbol': symbol, 'is_long': isLong});
       return null;
@@ -2463,6 +2989,10 @@ class TradingController extends ChangeNotifier {
   }
 
   void closeAll({String? symbol}) {
+    if (_isHttpHubConnected) {
+      _postHubCmd('/close_all', jsonEncode({'symbol': symbol ?? ''}), symbol: symbol);
+      return;
+    }
     if (isTqConnected) {
       _sendWs({'action': 'close_all', 'symbol': symbol ?? ''});
       return;
