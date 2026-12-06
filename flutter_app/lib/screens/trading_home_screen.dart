@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/trading_models.dart';
 import '../services/app_updater.dart';
 import '../services/trading_bridge.dart';
+import '../widgets/dom_order_panel.dart';
 import '../widgets/grid_strategy_panel.dart';
 import '../widgets/kline_chart.dart';
 import '../widgets/orderbook_panel.dart';
@@ -20,6 +21,8 @@ class TradingHomeScreen extends StatefulWidget {
 class _TradingHomeScreenState extends State<TradingHomeScreen> {
   late final TradingController _ctrl;
   int _tabIndex = 0;
+  bool _showDomOrder = true;
+  bool _showKlineInTrade = false;
 
   @override
   void initState() {
@@ -389,63 +392,219 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
 
   Widget _buildTradeTab(QuoteTick quote) {
     final pal = _ctrl.palette;
+    final sym = _ctrl.selectedSymbol;
+    final symPos = _ctrl.snapshot.positions.where((p) => p.symbol == sym).toList();
+    final symOrders = _ctrl.snapshot.orders
+        .where((o) => o.symbol == sym && o.status == 'Working')
+        .toList();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
       children: [
-        KlineChart(
-          bars: _ctrl.currentKlines,
-          activeGrids: _ctrl.currentSymbolGrids,
-          activeAdvancedGrids: _ctrl.currentSymbolAdvancedGrids,
-          lastPrice: quote.lastPrice,
-          palette: pal,
-        ),
-        const SizedBox(height: 6),
-        // 单按钮一键切换背景：午夜灰 -> 纯黑 -> 白色
-        Align(
-          alignment: Alignment.centerRight,
-          child: InkWell(
-            onTap: _ctrl.cycleBgPreset,
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: pal.cardBg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: pal.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.palette_outlined, size: 13, color: pal.textSecondary),
-                  const SizedBox(width: 4),
-                  Text(
-                    '背景: ${pal.label}',
-                    style: TextStyle(fontSize: 11, color: pal.textPrimary, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
+        // 顶部模式条：无限下单(DOM) / 极速四键 / K线显隐 / 背景切换
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              flex: 11,
-              child: OrderBookPanel(
-                quote: quote,
-                onSelectPrice: _ctrl.pickLimitPrice,
-                palette: pal,
+            InkWell(
+              onTap: () => setState(() => _showDomOrder = !_showDomOrder),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _showDomOrder ? const Color(0xFF2962FF).withOpacity(0.18) : pal.cardBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: _showDomOrder ? const Color(0xFF2962FF) : pal.border),
+                ),
+                child: Text(
+                  _showDomOrder ? '无限下单 · DOM' : '切换无限下单',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: _showDomOrder ? const Color(0xFF93C5FD) : pal.textPrimary,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 13,
-              child: QuickOrderPanel(controller: _ctrl),
+            const SizedBox(width: 6),
+            InkWell(
+              onTap: () => setState(() => _showKlineInTrade = !_showKlineInTrade),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _showKlineInTrade ? const Color(0xFF1F2B44) : pal.cardBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: pal.border),
+                ),
+                child: Text(
+                  _showKlineInTrade ? '收起K线' : '显示K线',
+                  style: TextStyle(fontSize: 11, color: pal.textPrimary),
+                ),
+              ),
+            ),
+            const Spacer(),
+            InkWell(
+              onTap: _ctrl.cycleBgPreset,
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: pal.cardBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: pal.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.palette_outlined, size: 13, color: pal.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      pal.label,
+                      style: TextStyle(fontSize: 11, color: pal.textPrimary, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
+        if (_showKlineInTrade) ...[
+          const SizedBox(height: 6),
+          KlineChart(
+            bars: _ctrl.currentKlines,
+            activeGrids: _ctrl.currentSymbolGrids,
+            activeAdvancedGrids: _ctrl.currentSymbolAdvancedGrids,
+            lastPrice: quote.lastPrice,
+            palette: pal,
+          ),
+        ],
+        const SizedBox(height: 6),
+        if (_showDomOrder)
+          DomOrderPanel(controller: _ctrl)
+        else ...[
+          // 无限易风格：当前合约持仓快捷条
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: pal.cardBg,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: pal.border),
+            ),
+            child: symPos.isEmpty
+                ? Text('当前合约无持仓', style: TextStyle(fontSize: 11, color: pal.textSecondary))
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final p in symPos)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${p.direction == 'Long' ? '多' : '空'}${p.volume}手',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: p.direction == 'Long' ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '@${p.avgPrice.toStringAsFixed(1)} (${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(0)})',
+                              style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
+                            ),
+                            const SizedBox(width: 4),
+                            InkWell(
+                              onTap: () => _ctrl.reversePosition(sym, p.direction == 'Long'),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1F2B44),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text('反手', style: TextStyle(fontSize: 9.5, color: Color(0xFF93C5FD))),
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 11,
+                child: OrderBookPanel(
+                  quote: quote,
+                  onSelectPrice: _ctrl.pickLimitPrice,
+                  palette: pal,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 13,
+                child: QuickOrderPanel(controller: _ctrl),
+              ),
+            ],
+          ),
+        ],
+        if (symOrders.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: pal.cardBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: pal.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '本合约在途挂单 (${symOrders.length})',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                ),
+                const SizedBox(height: 4),
+                for (final o in symOrders)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Text(
+                          '${o.side == 'Buy' ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: o.side == 'Buy' ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${o.volume - o.filledVolume}/${o.volume}手 @ ${o.price.toStringAsFixed(o.price >= 1000 ? 1 : 2)}',
+                          style: TextStyle(fontSize: 11, color: pal.textPrimary),
+                        ),
+                        const Spacer(),
+                        InkWell(
+                          onTap: () => _ctrl.cancelOrder(o.id),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7F1D1D).withOpacity(0.35),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFEF5350).withOpacity(0.6)),
+                            ),
+                            child: const Text('撤单', style: TextStyle(fontSize: 10.5, color: Color(0xFFFCA5A5))),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -1531,42 +1531,116 @@ function render() {
   }
 }
 
+function domOrder(side, px) {
+  const mode = state.domOffsetMode || 'Auto';
+  let offset = 'Open';
+  if (mode === 'Close') offset = 'Close';
+  else if (mode === 'Auto') {
+    const opp = Object.values(state.positions).some(p => p.sym === state.symbol && p.vol > 0 && ((side === 'Buy' && p.dir === 'Short') || (side === 'Sell' && p.dir === 'Long')));
+    offset = opp ? 'Close' : 'Open';
+  }
+  placeOrder(state.symbol, side, offset, state.orderVol || 1, 'Limit', px);
+  render();
+}
+
+function recenterDom() {
+  const q = state.quotes[state.symbol];
+  const inst = getInst(state.symbol);
+  if (q && q.last) state.domCenter = Math.round(q.last / inst.tick) * inst.tick;
+  render();
+}
+
+function domCloseAll() {
+  Object.values(state.positions).filter(p => p.sym === state.symbol && p.vol > 0).forEach(p => {
+    placeOrder(state.symbol, p.dir === 'Long' ? 'Sell' : 'Buy', 'Close', p.vol, 'Counterparty');
+  });
+  render();
+}
+
 function renderTradeTab(box, q) {
-  const ask1 = q.asks[0]?.p || q.last || '--';
-  const bid1 = q.bids[0]?.p || q.last || '--';
+  const inst = getInst(state.symbol);
+  const tick = inst.tick || 1;
   const themeLabel = (BG_THEMES.find(t => t.id === currentBgTheme) || BG_THEMES[0]).label;
+  if (!state.domCenter || state.domSym !== state.symbol) {
+    state.domSym = state.symbol;
+    state.domCenter = Math.round((q.last || 0) / tick) * tick;
+  }
+  const center = state.domCenter || q.last || 0;
+  const lastKey = Math.round((q.last || 0) / tick);
+  const askMap = {}; (q.asks || []).forEach(a => { askMap[Math.round(a.p / tick)] = a.v; });
+  const bidMap = {}; (q.bids || []).forEach(b => { bidMap[Math.round(b.p / tick)] = b.v; });
+
+  const symPos = Object.values(state.positions).filter(p => p.sym === state.symbol);
+  const longVol = symPos.filter(p => p.dir === 'Long').reduce((s, p) => s + p.vol, 0);
+  const shortVol = symPos.filter(p => p.dir === 'Short').reduce((s, p) => s + p.vol, 0);
+  const totalPnl = symPos.reduce((s, p) => s + ((p.dir === 'Long' ? (q.last - p.avg) : (p.avg - q.last)) * inst.mult * p.vol), 0);
+
+  const half = 7;
+  const rows = [];
+  for (let i = 0; i <= half * 2; i++) {
+    rows.push(+(center + (half - i) * tick).toFixed(2));
+  }
+  const offsetMode = state.domOffsetMode || 'Auto';
+  const vol = state.orderVol || 1;
+  const ask1Vol = q.asks[0]?.v || 0;
+  const bid1Vol = q.bids[0]?.v || 0;
+
   box.innerHTML = `
-    <div class="card" style="padding:6px"><canvas id="kline" width="356" height="185"></canvas></div>
-    <div style="display:flex;justify-content:flex-end;margin:-2px 0 6px">
-      <button class="icon-btn" onclick="cycleBgTheme()" style="font-size:11px;padding:3px 9px">🎨 背景: ${themeLabel}</button>
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+      <button class="icon-btn" style="font-size:11px;padding:3px 9px;background:#1e3a8a;border-color:#2563eb;color:#93c5fd">无限下单 · DOM</button>
+      <button class="icon-btn" onclick="state.showKline=!state.showKline;render()" style="font-size:11px;padding:3px 9px">${state.showKline ? '收起K线' : '显示K线'}</button>
+      <button class="icon-btn" onclick="cycleBgTheme()" style="margin-left:auto;font-size:11px;padding:3px 9px">🎨 ${themeLabel}</button>
     </div>
-    <div class="split">
-      <div class="card">
-        <div class="small" style="margin-bottom:4px">五档盘口(点价)</div>
-        ${q.asks.slice().reverse().map((a, i) => `<div class="ob-row" onclick="pickPx(${a.p})"><span class="small">卖${q.asks.length-i}</span><span class="dn"><b>${a.p}</b></span><span>${a.v}</span></div>`).join('')}
-        <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
-        ${q.bids.map((b, i) => `<div class="ob-row" onclick="pickPx(${b.p})"><span class="small">买${i+1}</span><span class="up"><b>${b.p}</b></span><span>${b.v}</span></div>`).join('')}
+    ${state.showKline ? `<div class="card" style="padding:6px;margin-bottom:6px"><canvas id="kline" width="356" height="165"></canvas></div>` : ''}
+    <div class="card" style="padding:8px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11.5px">
+        <span>持仓 <b class="up">${longVol}</b>|<b class="dn">${shortVol}</b></span>
+        <span>持盈 <b class="${totalPnl>=0?'up':'dn'}">${totalPnl>=0?'+':''}${totalPnl.toFixed(0)}</b></span>
+        <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:#93c5fd">价格居中</button>
       </div>
-      <div class="card">
-        <div class="seg">
-          <button class="${state.priceMode==='Counterparty'?'active':''}" onclick="state.priceMode='Counterparty';render()">对手价</button>
-          <button class="${state.priceMode==='Limit'?'active':''}" onclick="state.priceMode='Limit';render()">限价</button>
+      <div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          ${[['Auto','自动(平今)'],['Open','仅开仓'],['Close','仅平仓']].map(([k,lbl]) =>
+            `<button class="icon-btn" style="padding:5px 4px;font-size:10.5px;${offsetMode===k?'background:var(--pri);border-color:var(--pri);color:#fff':''}" onclick="state.domOffsetMode='${k}';render()">${lbl}</button>`
+          ).join('')}
+          <div style="display:flex;align-items:center;gap:3px;margin-top:3px">
+            <button class="icon-btn" style="padding:3px 7px" onclick="state.orderVol=Math.max(1,(state.orderVol||1)-1);render()">-</button>
+            <b style="flex:1;text-align:center;font-size:12.5px">${vol}</b>
+            <button class="icon-btn" style="padding:3px 7px" onclick="state.orderVol=(state.orderVol||1)+1;render()">+</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px">
+            ${[1,5,10,20,30,50].map(v =>
+              `<button class="icon-btn" style="padding:4px 0;font-size:10.5px;${vol===v?'background:var(--pri);color:#fff':''}" onclick="state.orderVol=${v};render()">${v}</button>`
+            ).join('')}
+          </div>
+          <button class="btn btn-pri" style="margin-top:4px;padding:7px 4px;font-size:11.5px" onclick="domCloseAll()">平净仓</button>
         </div>
-        <div class="row"><input type="number" placeholder="${state.priceMode==='Limit'?'限价':'对手价'}" value="${state.limitPrice}" ${state.priceMode!=='Limit'?'disabled':''} onchange="state.limitPrice=this.value"></div>
-        <div class="row">
-          ${[1,2,5,10].map(v => `<button class="icon-btn" style="flex:1;${state.orderVol===v?'background:var(--pri)':''}" onclick="state.orderVol=${v};render()">${v}手</button>`).join('')}
-        </div>
-        <div class="row">
-          <button class="btn btn-buy" onclick="placeOrder('${state.symbol}','Buy','Open',state.orderVol,state.priceMode,state.limitPrice);render()">买多<br><span style="font-size:10px">${ask1}</span></button>
-          <button class="btn btn-sell" onclick="placeOrder('${state.symbol}','Sell','Open',state.orderVol,state.priceMode,state.limitPrice);render()">卖空<br><span style="font-size:10px">${bid1}</span></button>
-        </div>
-        <div class="row">
-          <button class="btn btn-c1" onclick="placeOrder('${state.symbol}','Sell','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平多</button>
-          <button class="btn btn-c2" onclick="placeOrder('${state.symbol}','Buy','Close',state.orderVol,state.priceMode,state.limitPrice);render()">平空</button>
+        <div style="border:1px solid var(--line);border-radius:5px;overflow:hidden;font-size:11px">
+          <div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;background:#182030;padding:4px 0;text-align:center;color:var(--mut);font-size:10px;border-bottom:1px solid var(--line)">
+            <span>可撤</span><span class="up">买入</span><span class="dn">卖出</span><span>价格</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;padding:3px 0;text-align:center;font-size:10.5px;border-bottom:1px solid var(--line);background:#101520">
+            <span style="color:#fca5a5">0|0</span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
+          </div>
+          ${rows.map(px => {
+            const key = Math.round(px / tick);
+            const isLast = key === lastKey;
+            const isAsk = px > q.last + tick * 0.1;
+            const aVol = askMap[key] || 0;
+            const bVol = bidMap[key] || 0;
+            const buyBg = !isAsk ? (bVol > 0 ? '#d32f2f' : 'rgba(153,27,27,0.72)') : 'rgba(69,10,10,0.65)';
+            const sellBg = isAsk ? (aVol > 0 ? '#00897b' : 'rgba(6,95,70,0.78)') : 'rgba(2,44,34,0.75)';
+            return `<div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;height:22px;line-height:22px;text-align:center;border-bottom:1px solid ${isLast?'#fbbf24':'#1c2333'}">
+              <span style="color:#fca5a5;font-size:9.5px"></span>
+              <span style="background:${buyBg};color:#fff;font-weight:700;cursor:pointer" onclick="domOrder('Buy',${px})">${bVol||''}</span>
+              <span style="background:${sellBg};color:#fff;font-weight:700;cursor:pointer" onclick="domOrder('Sell',${px})">${aVol||''}</span>
+              <span style="font-weight:${isLast?800:600};color:${isLast?'#fbbf24':(isAsk?'#26a69a':'var(--txt)')};${isLast?'background:rgba(66,32,6,0.65);box-shadow:inset 0 0 0 1px #fbbf24':''}">${px}</span>
+            </div>`;
+          }).join('')}
         </div>
       </div>
     </div>`;
-  drawKline();
+  if (state.showKline) drawKline();
 }
 
 function renderPosTab(box) {

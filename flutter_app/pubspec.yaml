@@ -1,7 +1,7 @@
 name: quant_mobile_trader
 description: Clean-room Flutter + Rust mobile paper trading client with quick ordering and grid strategy.
 publish_to: "none"
-version: 0.2.21+23
+version: 0.2.22+24
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

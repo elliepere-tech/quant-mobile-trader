@@ -42,14 +42,22 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
     });
   }
 
+  void _stepVolume(int delta) {
+    setState(() {
+      _volume = (_volume + delta).clamp(1, 500);
+    });
+  }
+
   void _fireOrder(String side, String offset) {
+    final quote = widget.controller.currentQuote;
+    final effectiveMode = _priceMode == 'Last' ? 'Limit' : _priceMode;
     final limitPrice = _priceMode == 'Limit'
-        ? (double.tryParse(_priceCtrl.text) ?? widget.controller.currentQuote.lastPrice)
-        : null;
+        ? (double.tryParse(_priceCtrl.text) ?? quote.lastPrice)
+        : (_priceMode == 'Last' ? quote.lastPrice : null);
     final err = widget.controller.submitOrder(
       side: side,
       offset: offset,
-      priceMode: _priceMode,
+      priceMode: effectiveMode,
       limitPrice: limitPrice,
       volume: _volume,
     );
@@ -82,46 +90,56 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Price mode selector
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(
-                value: 'Counterparty',
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text('对手价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
+          // 无限易价格模式：对手 / 排队 / 最新 / 限价
+          Row(
+            children: [
+              for (final m in [
+                ('Counterparty', '对手'),
+                ('Queue', '排队'),
+                ('Last', '最新'),
+                ('Limit', '限价'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                    child: InkWell(
+                      onTap: () => setState(() {
+                        _priceMode = m.$1;
+                        if (_priceMode == 'Limit' && _priceCtrl.text.isEmpty) {
+                          _priceCtrl.text = quote.lastPrice.toStringAsFixed(quote.lastPrice >= 1000 ? 1 : 2);
+                        }
+                      }),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: _priceMode == m.$1 ? const Color(0xFF2962FF) : pal.cardBg2,
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: _priceMode == m.$1 ? const Color(0xFF2962FF) : pal.border,
+                          ),
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            m.$2,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: _priceMode == m.$1 ? Colors.white : pal.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              ButtonSegment(
-                value: 'Queue',
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text('排队价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
-                ),
-              ),
-              ButtonSegment(
-                value: 'Limit',
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text('限价', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 10.5)),
-                ),
-              ),
             ],
-            selected: {_priceMode},
-            onSelectionChanged: (s) => setState(() {
-              _priceMode = s.first;
-              if (_priceMode == 'Limit' && _priceCtrl.text.isEmpty) {
-                _priceCtrl.text = quote.lastPrice.toStringAsFixed(quote.lastPrice >= 1000 ? 1 : 2);
-              }
-            }),
-            showSelectedIcon: false,
-            style: ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 2, vertical: 4)),
-            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
           // Limit price stepper
           Row(
@@ -137,8 +155,10 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.textPrimary),
                   decoration: InputDecoration(
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                    hintText: _priceMode == 'Counterparty' ? '对手价' : '排队价',
+                    contentPadding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+                    hintText: _priceMode == 'Counterparty'
+                        ? '对手价'
+                        : (_priceMode == 'Queue' ? '排队价' : '最新价 ${quote.lastPrice.toStringAsFixed(quote.lastPrice >= 1000 ? 1 : 2)}'),
                     filled: true,
                     fillColor: pal.cardBg2,
                     border: OutlineInputBorder(
@@ -152,32 +172,44 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
               _miniIconBtn(Icons.add, () => _stepPrice(1)),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
-          // Volume selector
+          // Volume stepper + quick presets
           Row(
             children: [
-              Text('手数', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
-              const SizedBox(width: 6),
-              for (final preset in [1, 2, 5, 10])
+              _miniIconBtn(Icons.remove, () => _stepVolume(-1)),
+              Expanded(
+                child: Text(
+                  '$_volume 手',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                ),
+              ),
+              _miniIconBtn(Icons.add, () => _stepVolume(1)),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              for (final preset in [1, 2, 5, 10, 20])
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    padding: const EdgeInsets.symmetric(horizontal: 1.5),
                     child: InkWell(
                       onTap: () => setState(() => _volume = preset),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: _volume == preset
                               ? const Color(0xFF2962FF)
                               : pal.cardBg2,
-                          borderRadius: BorderRadius.circular(5),
+                          borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           '$preset',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: _volume == preset ? Colors.white : pal.textPrimary,
                           ),
@@ -188,7 +220,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
 
           // InfiniTrader-style quick 4-key order buttons
           Row(
@@ -218,7 +250,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
               Expanded(
                 child: _orderActionButton(
                   title: '平多',
-                  subtitle: '卖平',
+                  subtitle: '卖平 ${bid1.toStringAsFixed(bid1 >= 1000 ? 1 : 2)}',
                   color: const Color(0xFF5D4037),
                   onTap: () => _fireOrder('Sell', 'Close'),
                 ),
@@ -227,7 +259,7 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
               Expanded(
                 child: _orderActionButton(
                   title: '平空',
-                  subtitle: '买平',
+                  subtitle: '买平 ${ask1.toStringAsFixed(ask1 >= 1000 ? 1 : 2)}',
                   color: const Color(0xFF37474F),
                   onTap: () => _fireOrder('Buy', 'Close'),
                 ),
@@ -235,19 +267,55 @@ class _QuickOrderPanelState extends State<QuickOrderPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          OutlinedButton.icon(
-            onPressed: () => widget.controller.closeAll(symbol: widget.controller.selectedSymbol),
-            icon: const Icon(Icons.flash_on, size: 14),
-            label: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text('当前合约一键全平', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11)),
-            ),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFFFB74D),
-              side: const BorderSide(color: Color(0xFF423A27)),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              visualDensity: VisualDensity.compact,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () {
+                    final sym = widget.controller.selectedSymbol;
+                    final working = widget.controller.snapshot.orders
+                        .where((o) => o.symbol == sym && o.status == 'Working')
+                        .toList();
+                    for (final o in working) {
+                      widget.controller.cancelOrder(o.id);
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        duration: const Duration(milliseconds: 1100),
+                        content: Text(working.isEmpty ? '当前合约无挂单' : '已撤 ${working.length} 笔挂单'),
+                      ),
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF93C5FD),
+                    side: BorderSide(color: pal.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('全撤', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: () => widget.controller.closeAll(symbol: widget.controller.selectedSymbol),
+                  icon: const Icon(Icons.flash_on, size: 13),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('一键全平', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11)),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFFFB74D),
+                    side: const BorderSide(color: Color(0xFF423A27)),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
