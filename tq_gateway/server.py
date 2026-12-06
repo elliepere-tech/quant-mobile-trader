@@ -56,7 +56,6 @@ except ImportError as exc:
 DEFAULT_SYMBOLS = [
     "DCE.p2705",
     "DCE.y2705",
-    "DCE.SPC y2705&p2705",
     "SHFE.ag2703",
 ]
 

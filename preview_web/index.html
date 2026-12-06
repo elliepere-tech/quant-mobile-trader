@@ -278,7 +278,7 @@
       <div class="row"><input type="password" id="tqToken" placeholder="云端 Token (链接已含可留空)"></div>
       <div class="row"><input type="text" id="tqUser" placeholder="天勤账号(服务端已配可留空)"></div>
       <div class="row"><input type="password" id="tqPass" placeholder="天勤密码(服务端已配可留空)"></div>
-      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SPC y2705&p2705,SHFE.ag2703" placeholder="订阅合约(逗号分隔)"></div>
+      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SHFE.ag2703" placeholder="订阅合约(逗号分隔)"></div>
       <div id="tqMsg" class="small" style="color:var(--warn);margin-bottom:8px;min-height:14px"></div>
       <div class="row">
         <button class="btn btn-c2" onclick="disconnectTq()">断开切回本地</button>
@@ -301,7 +301,6 @@
 let INSTRUMENTS = [
   { symbol: 'DCE.p2705', name: '棕榈油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8948 },
   { symbol: 'DCE.y2705', name: '豆油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8356 },
-  { symbol: 'SPC y2705&p2705', name: '豆棕价差 y-p', tick: 2, mult: 10, margin: 0.10, fee: 5.0, base: -592, allowNeg: true },
   { symbol: 'SHFE.ag2703', name: '沪银主力2703', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 10954 },
 ];
 
@@ -458,56 +457,6 @@ const state = {
       pairCount: 0,
       realizedPts: 0,
       lastEvent: 'y2705 专属 · 2t默认步长(4点)',
-    },
-    {
-      id: 'STR_SPC_SHORT',
-      type: 'adv',
-      name: 'SPC y2705&p2705 做空价差网格',
-      symbol: 'SPC y2705&p2705',
-      dir: 'Short',
-      plan: 100,
-      lot: 1,
-      stepPoints: 4,
-      gearOn: true,
-      sellGap: 7,
-      buyGap: 5,
-      widenOn: true,
-      autoSessionOn: true,
-      floor: '',
-      ceil: '',
-      active: false,
-      activeGear: '6/7',
-      effStepPts: 4,
-      nextOpen: 0,
-      entries: [],
-      pairCount: 0,
-      realizedPts: 0,
-      lastEvent: '豆棕价差专属 · 2t默认步长(4点) · 支持负价差区间',
-    },
-    {
-      id: 'STR_SPC_LONG',
-      type: 'adv',
-      name: 'SPC y2705&p2705 做多价差网格',
-      symbol: 'SPC y2705&p2705',
-      dir: 'Long',
-      plan: 100,
-      lot: 1,
-      stepPoints: 4,
-      gearOn: true,
-      sellGap: 7,
-      buyGap: 5,
-      widenOn: true,
-      autoSessionOn: true,
-      floor: '',
-      ceil: '',
-      active: false,
-      activeGear: '7/6',
-      effStepPts: 4,
-      nextOpen: 0,
-      entries: [],
-      pairCount: 0,
-      realizedPts: 0,
-      lastEvent: '豆棕价差专属 · 2t默认步长(4点) · 支持负价差区间',
     },
     {
       id: 'STR_AG_LONG',

@@ -360,46 +360,6 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "lastEvent": "y2705 专属 · 2t默认步长 · 100手",
     },
     {
-        "id": "STR_SPC_SHORT",
-        "symbol": "SPC y2705&p2705",
-        "name": "SPC y2705&p2705 做空价差网格",
-        "direction": "Short",
-        "planLots": 100,
-        "lotsPerOrder": 1,
-        "gridStepPoints": 4,
-        "sellGap": 7,
-        "buyGap": 5,
-        "gearEnable": True,
-        "stepWidenEnable": True,
-        "rollEnable": True,
-        "rollPoolPct": 100,
-        "rearrangeEnable": True,
-        "rearrangeFullEnable": False,
-        "noFillRearrangeSec": 60,
-        "autoSessionEnable": True,
-        "lastEvent": "豆棕价差专属 · 2t步长 · 支持负价差",
-    },
-    {
-        "id": "STR_SPC_LONG",
-        "symbol": "SPC y2705&p2705",
-        "name": "SPC y2705&p2705 做多价差网格",
-        "direction": "Long",
-        "planLots": 100,
-        "lotsPerOrder": 1,
-        "gridStepPoints": 4,
-        "sellGap": 7,
-        "buyGap": 5,
-        "gearEnable": True,
-        "stepWidenEnable": True,
-        "rollEnable": True,
-        "rollPoolPct": 100,
-        "rearrangeEnable": True,
-        "rearrangeFullEnable": False,
-        "noFillRearrangeSec": 60,
-        "autoSessionEnable": True,
-        "lastEvent": "豆棕价差专属 · 2t步长 · 支持负价差",
-    },
-    {
         "id": "STR_AG_LONG",
         "symbol": "SHFE.ag2703",
         "name": "ag2703 白银做多动态网格",
@@ -617,7 +577,7 @@ class DynamicGridManager(object):
                     self.strategies.append(g)
             self.strategies = [
                 g for g in self.strategies
-                if not (g.id.startswith("STR_RB_") and not g.active and not g.entries)
+                if not (g.id.startswith(("STR_RB_", "STR_SPC_")) and not g.active and not g.entries)
             ]
 
     def save_state(self) -> None:

@@ -355,7 +355,7 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     state_path = os.path.join(tmpdir, "dg_state.json")
     mgr = DG.DynamicGridManager(state_path=state_path)
     ids = {g.id for g in mgr.strategies}
-    check("补齐 DCE.y2705 策略且移除 rb2705", ("STR_Y_LONG" in ids and "STR_Y_SHORT" in ids and "STR_RB_LONG" not in ids), str(sorted(ids)))
+    check("补齐 DCE.y2705 策略且移除 rb2705/SPC价差", ("STR_Y_LONG" in ids and "STR_Y_SHORT" in ids and "STR_RB_LONG" not in ids and "STR_SPC_LONG" not in ids), str(sorted(ids)))
 
     p_long = mgr.find("STR_P_LONG")
     y_long = mgr.find("STR_Y_LONG")
@@ -493,13 +493,13 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
     snap = core._build_snapshot(quotes, klines, api.get_account(), positions, api.get_order())
     core._latest_snapshot = snap
 
-    spc_q = next(q for q in snap["quotes"] if q["symbol"] == "SPC y2705&p2705")
-    check("SPC 负价差五档盘口与现价完整保留", spc_q["last_price"] == -592.0 and len(spc_q["asks"]) > 0 and spc_q["asks"][0]["price"] == -590.0, str(spc_q))
-    check("Snapshot 包含 advanced_grids(8) 与 night_auction(6)", len(snap["advanced_grids"]) == 8 and len(snap["night_auction"]["items"]) == 6)
+    p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
+    check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
+    check("Snapshot 包含 advanced_grids(6) 与 night_auction(6)", len(snap["advanced_grids"]) == 6 and len(snap["night_auction"]["items"]) == 6)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 8 and len(hub["advanced_grids"]) == 8 and len(hub["night_auction"]["items"]) == 6)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 6 and len(hub["advanced_grids"]) == 6 and len(hub["night_auction"]["items"]) == 6)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 入队计划手数热调", res["ok"] is True and len(core._cmd_queue) == 1)

@@ -320,15 +320,6 @@ class LocalDartFallbackBackend implements TradingBackend {
       commissionPerLot: 2.5,
     ),
     const Instrument(
-      symbol: 'SPC y2705&p2705',
-      name: '豆棕价差 y-p',
-      exchange: 'DCE',
-      tickSize: 2.0,
-      multiplier: 10.0,
-      marginRate: 0.10,
-      commissionPerLot: 5.0,
-    ),
-    const Instrument(
       symbol: 'SHFE.ag2703',
       name: '沪银主力2703',
       exchange: 'SHFE',
@@ -357,7 +348,6 @@ class LocalDartFallbackBackend implements TradingBackend {
     const basePrices = {
       'DCE.p2705': 8948.0,
       'DCE.y2705': 8356.0,
-      'SPC y2705&p2705': -592.0,
       'SHFE.ag2703': 10954.0,
     };
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1448,8 +1438,6 @@ class TradingController extends ChangeNotifier {
       mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 4, 'p2705 专属 · 2t默认步长'),
       mk('STR_Y_LONG', 'DCE.y2705', 'LongY2705 做多动态网格', 'Long', 4, 'y2705 专属 · 2t默认步长'),
       mk('STR_Y_SHORT', 'DCE.y2705', 'ShortY2705 做空动态网格', 'Short', 4, 'y2705 专属 · 2t默认步长'),
-      mk('STR_SPC_SHORT', 'SPC y2705&p2705', 'SPC y2705&p2705 做空价差网格', 'Short', 4, '豆棕价差专属 · 支持负价差'),
-      mk('STR_SPC_LONG', 'SPC y2705&p2705', 'SPC y2705&p2705 做多价差网格', 'Long', 4, '豆棕价差专属 · 支持负价差'),
       mk('STR_AG_LONG', 'SHFE.ag2703', 'ag2703 白银做多动态网格', 'Long', 3, 'ag2703 专属 · 单击修改参数'),
       mk('STR_AG_SHORT', 'SHFE.ag2703', 'ag2703 白银做空动态网格', 'Short', 3, 'ag2703 专属 · 单击修改参数'),
     ]);
