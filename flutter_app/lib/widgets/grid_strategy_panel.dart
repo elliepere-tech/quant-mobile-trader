@@ -26,6 +26,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
   NightAuctionState? _auctionDraft;
   bool _auctionDirty = false;
+  bool _auctionCfgExpanded = false;
   final TextEditingController _naPlaceCtrl = TextEditingController();
   final TextEditingController _naOpenCtrl = TextEditingController();
   final TextEditingController _naDeadCtrl = TextEditingController();
@@ -954,32 +955,58 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       final it = draft.items[index];
       final buyCtrl = TextEditingController(text: '${it.buyOff == it.buyOff.roundToDouble() ? it.buyOff.toInt() : it.buyOff}');
       final sellCtrl = TextEditingController(text: '${it.sellOff == it.sellOff.roundToDouble() ? it.sellOff.toInt() : it.sellOff}');
+      final stepCtrl = TextEditingController(text: '${it.step ?? draft.step}');
+      final levelsCtrl = TextEditingController(text: '${it.levels ?? draft.levels}');
       final lotsCtrl = TextEditingController(text: '${it.lots}');
       final updated = await showDialog<NightAuctionItem>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text('编辑 ${it.symbol} 竞价参数', style: const TextStyle(fontSize: 15)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: buyCtrl,
-                keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-                decoration: const InputDecoration(labelText: '买梯起点偏离 (如 -40)', isDense: true),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: sellCtrl,
-                keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-                decoration: const InputDecoration(labelText: '卖梯起点偏离 (如 20)', isDense: true),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: lotsCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: '每档手数 (lots)', isDense: true),
-              ),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: buyCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+                  decoration: const InputDecoration(labelText: '买起挂偏离 (正负均可, 如 -40 或 +10)', isDense: true),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: sellCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+                  decoration: const InputDecoration(labelText: '卖起挂偏离 (正负均可, 如 +20 或 -5)', isDense: true),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: stepCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: '步长(点)', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: levelsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: '档数', isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: lotsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: '每档手数', isDense: true),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
@@ -987,8 +1014,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               onPressed: () {
                 final bOff = double.tryParse(buyCtrl.text.trim()) ?? it.buyOff;
                 final sOff = double.tryParse(sellCtrl.text.trim()) ?? it.sellOff;
+                final step = (int.tryParse(stepCtrl.text.trim()) ?? (it.step ?? draft.step)).clamp(1, 50);
+                final levels = (int.tryParse(levelsCtrl.text.trim()) ?? (it.levels ?? draft.levels)).clamp(1, 20);
                 final lots = (int.tryParse(lotsCtrl.text.trim()) ?? it.lots).clamp(1, 500);
-                Navigator.pop(ctx, it.copyWith(buyOff: bOff, sellOff: sOff, lots: lots));
+                Navigator.pop(ctx, it.copyWith(buyOff: bOff, sellOff: sOff, step: step, levels: levels, lots: lots));
               },
               child: const Text('确定'),
             ),
@@ -997,6 +1026,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       );
       buyCtrl.dispose();
       sellCtrl.dispose();
+      stepCtrl.dispose();
+      levelsCtrl.dispose();
       lotsCtrl.dispose();
       if (updated != null && mounted) {
         final nextItems = List<NightAuctionItem>.from(draft.items);
@@ -1039,7 +1070,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       _auctionDirty = false;
       await widget.controller.saveNightAuctionConfig(next);
       if (mounted) {
-        setState(() => _syncAuctionControllers(widget.controller.nightAuction));
+        setState(() {
+          _auctionCfgExpanded = false;
+          _syncAuctionControllers(widget.controller.nightAuction);
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(widget.controller.isTqConnected ? '夜盘竞价配置已同步保存至云端网关' : '夜盘竞价配置已保存本地')),
         );
@@ -1431,155 +1465,275 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('参数配置（改完点保存）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary)),
-                        if (_auctionDirty)
-                          TextButton(
-                            onPressed: () => setState(() => _syncAuctionControllers(live)),
-                            child: const Text('撤销修改', style: TextStyle(fontSize: 11)),
+                    InkWell(
+                      onTap: () => setState(() => _auctionCfgExpanded = !_auctionCfgExpanded),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '时间与止盈配置（点击${_auctionCfgExpanded ? "收起" : "展开修改"}）',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '挂单 ${_naPlaceCtrl.text} · 开盘 ${_naOpenCtrl.text} · ${_naDeadCtrl.text}s清仓 · 止盈+${_naExitsCtrl.text} (拆${_naSplitCtrl.text})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
+                                ),
+                              ],
+                            ),
                           ),
-                      ],
+                          if (_auctionDirty)
+                            TextButton(
+                              onPressed: () => setState(() => _syncAuctionControllers(live)),
+                              child: const Text('撤销', style: TextStyle(fontSize: 11)),
+                            ),
+                          Icon(
+                            _auctionCfgExpanded ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                            color: pal.textSecondary,
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _naPlaceCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '挂单时刻', isDense: true, border: OutlineInputBorder()),
+                    if (_auctionCfgExpanded) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _naPlaceCtrl,
+                              onChanged: (_) => _auctionDirty = true,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(labelText: '挂单时刻', isDense: true, border: OutlineInputBorder()),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _naOpenCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '开盘时刻', isDense: true, border: OutlineInputBorder()),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _naOpenCtrl,
+                              onChanged: (_) => _auctionDirty = true,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(labelText: '开盘时刻', isDense: true, border: OutlineInputBorder()),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _naDeadCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '清仓秒数', isDense: true, border: OutlineInputBorder()),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _naDeadCtrl,
+                              onChanged: (_) => _auctionDirty = true,
+                              keyboardType: TextInputType.number,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(labelText: '清仓秒数', isDense: true, border: OutlineInputBorder()),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _naStepCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '档间距(点)', isDense: true, border: OutlineInputBorder()),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _naExitsCtrl,
+                              onChanged: (_) => _auctionDirty = true,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(labelText: '止盈点差 (如 7,10,13)', isDense: true, border: OutlineInputBorder()),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _naLevelsCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '双向档数', isDense: true, border: OutlineInputBorder()),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _naSplitCtrl,
+                              onChanged: (_) => _auctionDirty = true,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(labelText: '三批拆分 (如 2,2,1)', isDense: true, border: OutlineInputBorder()),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _naExitsCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '止盈点差', isDense: true, border: OutlineInputBorder()),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _naSplitCtrl,
-                            onChanged: (_) => _auctionDirty = true,
-                            style: const TextStyle(fontSize: 12),
-                            decoration: const InputDecoration(labelText: '拆分手数', isDense: true, border: OutlineInputBorder()),
-                          ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 10),
-                    Text('品种清单（点击偏离/手数可微调）', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
+                    Text('品种清单（红滑块=买起挂 / 绿滑块=卖起挂，正负可调）', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
                     const SizedBox(height: 6),
                     for (var i = 0; i < draft.items.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: pal.cardBg2,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: pal.border),
-                          ),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 28,
-                                child: Checkbox(
-                                  value: draft.items[i].enabled,
-                                  onChanged: (v) {
-                                    final nextItems = List<NightAuctionItem>.from(draft.items);
-                                    nextItems[i] = nextItems[i].copyWith(enabled: v ?? true);
-                                    setState(() {
-                                      _auctionDirty = true;
-                                      _auctionDraft = draft.copyWith(items: nextItems);
-                                    });
-                                  },
-                                ),
+                      Builder(
+                        builder: (context) {
+                          final it = draft.items[i];
+                          final pc = it.placedPc ?? it.preClose;
+                          final itStep = it.step ?? draft.step;
+                          final itLevels = it.levels ?? draft.levels;
+                          final buyVal = it.buyOff.clamp(-100.0, 100.0);
+                          final sellVal = it.sellOff.clamp(-100.0, 100.0);
+                          final buyTxt = '${it.buyOff >= 0 ? "+" : ""}${it.buyOff.toStringAsFixed(0)}';
+                          final sellTxt = '${it.sellOff >= 0 ? "+" : ""}${it.sellOff.toStringAsFixed(0)}';
+                          final buyPxTxt = pc != null ? ' @ ${(pc + it.buyOff).toStringAsFixed(0)}' : '';
+                          final sellPxTxt = pc != null ? ' @ ${(pc + it.sellOff).toStringAsFixed(0)}' : '';
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+                              decoration: BoxDecoration(
+                                color: pal.cardBg2,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: it.enabled ? pal.border : pal.border.withOpacity(0.4)),
                               ),
-                              SizedBox(
-                                width: 58,
-                                child: Text(draft.items[i].symbol, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary)),
-                              ),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => editItemOffsets(i),
-                                  child: Text(
-                                    '买${draft.items[i].buyOff.toStringAsFixed(0)} ｜ 卖+${draft.items[i].sellOff.toStringAsFixed(0)} ｜ ${draft.items[i].lots}手/档',
-                                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF4FC3F7)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: Checkbox(
+                                          value: it.enabled,
+                                          onChanged: (v) {
+                                            final nextItems = List<NightAuctionItem>.from(draft.items);
+                                            nextItems[i] = it.copyWith(enabled: v ?? true);
+                                            setState(() {
+                                              _auctionDirty = true;
+                                              _auctionDraft = draft.copyWith(items: nextItems);
+                                            });
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(it.symbol, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1E293B),
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          '昨收 ${pc?.toStringAsFixed(0) ?? "-"}',
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      InkWell(
+                                        onTap: () => editItemOffsets(i),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1F2B44),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            '步长$itStep · $itLevels档 · ${it.lots}手',
+                                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF93C5FD)),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      InkWell(
+                                        onTap: () {
+                                          final nextItems = List<NightAuctionItem>.from(draft.items)..removeAt(i);
+                                          setState(() {
+                                            _auctionDirty = true;
+                                            _auctionDraft = draft.copyWith(items: nextItems);
+                                          });
+                                        },
+                                        child: const Icon(Icons.close, size: 15, color: Color(0xFFEF5350)),
+                                      ),
+                                    ],
                                   ),
-                                ),
+                                  const SizedBox(height: 2),
+                                  // 红色滑块：买入起始挂价偏离（正负均可）
+                                  Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 42,
+                                        child: Text('买起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFEF5350))),
+                                      ),
+                                      Expanded(
+                                        child: SliderTheme(
+                                          data: SliderTheme.of(context).copyWith(
+                                            trackHeight: 3,
+                                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                                          ),
+                                          child: Slider(
+                                            value: buyVal,
+                                            min: -100,
+                                            max: 100,
+                                            divisions: 200,
+                                            activeColor: const Color(0xFFEF5350),
+                                            inactiveColor: const Color(0xFFEF5350).withOpacity(0.25),
+                                            onChanged: (v) {
+                                              final nextItems = List<NightAuctionItem>.from(draft.items);
+                                              nextItems[i] = it.copyWith(buyOff: v.roundToDouble());
+                                              setState(() {
+                                                _auctionDirty = true;
+                                                _auctionDraft = draft.copyWith(items: nextItems);
+                                              });
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 78,
+                                        child: Text(
+                                          '$buyTxt$buyPxTxt',
+                                          textAlign: TextAlign.right,
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFEF5350)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  // 绿色滑块：做空卖出起始挂价偏离（正负均可）
+                                  Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 42,
+                                        child: Text('卖起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF26A69A))),
+                                      ),
+                                      Expanded(
+                                        child: SliderTheme(
+                                          data: SliderTheme.of(context).copyWith(
+                                            trackHeight: 3,
+                                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                                          ),
+                                          child: Slider(
+                                            value: sellVal,
+                                            min: -100,
+                                            max: 100,
+                                            divisions: 200,
+                                            activeColor: const Color(0xFF26A69A),
+                                            inactiveColor: const Color(0xFF26A69A).withOpacity(0.25),
+                                            onChanged: (v) {
+                                              final nextItems = List<NightAuctionItem>.from(draft.items);
+                                              nextItems[i] = it.copyWith(sellOff: v.roundToDouble());
+                                              setState(() {
+                                                _auctionDirty = true;
+                                                _auctionDraft = draft.copyWith(items: nextItems);
+                                              });
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 78,
+                                        child: Text(
+                                          '$sellTxt$sellPxTxt',
+                                          textAlign: TextAlign.right,
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF26A69A)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.edit, size: 15, color: Color(0xFF93C5FD)),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                                onPressed: () => editItemOffsets(i),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                icon: const Icon(Icons.close, size: 15, color: Color(0xFFEF5350)),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                                onPressed: () {
-                                  final nextItems = List<NightAuctionItem>.from(draft.items)..removeAt(i);
-                                  setState(() {
-                                    _auctionDirty = true;
-                                    _auctionDraft = draft.copyWith(items: nextItems);
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     const SizedBox(height: 6),
                     Row(

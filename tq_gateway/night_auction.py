@@ -166,6 +166,8 @@ class WalletEngine(object):
                     "buy_off": float(row.get("buy_offset", -40)),
                     "sell_off": float(row.get("sell_offset", 20)),
                     "lots": int(row.get("lots", self.lots)),
+                    "step": int(row.get("step", row.get("step_points", self.step_points))),
+                    "levels": int(row.get("levels", self.levels)),
                     "enabled": bool(row.get("enabled", True)),
                     "quote": None, "pre_close": None, "tick": 1.0,
                     "mult": 1.0, "upper": None, "lower": None, "last": None,
@@ -212,6 +214,8 @@ class WalletEngine(object):
                     it["buy_off"] = float(r.get("buy_offset", it["buy_off"]))
                     it["sell_off"] = float(r.get("sell_offset", it["sell_off"]))
                     it["lots"] = int(r.get("lots", it["lots"]))
+                    it["step"] = int(r.get("step", r.get("step_points", self.step_points)))
+                    it["levels"] = int(r.get("levels", self.levels))
                 it["enabled"] = bool(r.get("enabled", True))
         return True
 
@@ -370,9 +374,11 @@ class WalletEngine(object):
                     continue
                 ok = True
                 placed_n = 0
-                for i in range(self.levels):
-                    bp = self._clamp(it, pc + it["buy_off"] - i * self.step_points)
-                    sp = self._clamp(it, pc + it["sell_off"] + i * self.step_points)
+                it_levels = max(1, int(it.get("levels", self.levels)))
+                it_step = max(1, int(it.get("step", self.step_points)))
+                for i in range(it_levels):
+                    bp = self._clamp(it, pc + it["buy_off"] - i * it_step)
+                    sp = self._clamp(it, pc + it["sell_off"] + i * it_step)
                     if self._insert(it, "BUY", "OPEN", it["lots"], bp, "entry", i) is None:
                         ok = False
                     else:
@@ -388,9 +394,9 @@ class WalletEngine(object):
                         "已挂：买 %.0f~%.0f / 卖 %.0f~%.0f（昨收 %.0f）"
                         % (
                             pc + it["buy_off"],
-                            pc + it["buy_off"] - (self.levels - 1) * self.step_points,
+                            pc + it["buy_off"] - (it_levels - 1) * it_step,
                             pc + it["sell_off"],
-                            pc + it["sell_off"] + (self.levels - 1) * self.step_points,
+                            pc + it["sell_off"] + (it_levels - 1) * it_step,
                             pc,
                         )
                     )
@@ -840,11 +846,13 @@ class WalletEngine(object):
                         })
 
                 ent_map = {(e["dir"], int(e["level"])): e for e in it["entries"]}
+                it_levels = max(1, int(it.get("levels", self.levels)))
+                it_step = max(1, int(it.get("step", self.step_points)))
                 ladders: List[Dict[str, Any]] = []
-                for side, rng in (("SELL", range(self.levels - 1, -1, -1)), ("BUY", range(self.levels))):
+                for side, rng in (("SELL", range(it_levels - 1, -1, -1)), ("BUY", range(it_levels))):
                     for i in rng:
                         if pc_show is not None:
-                            raw_px = pc_show + (it["sell_off"] + i * self.step_points if side == "SELL" else it["buy_off"] - i * self.step_points)
+                            raw_px = pc_show + (it["sell_off"] + i * it_step if side == "SELL" else it["buy_off"] - i * it_step)
                             px = self._clamp(it, raw_px)
                         else:
                             px = None
@@ -881,6 +889,8 @@ class WalletEngine(object):
                     "buy_off": it["buy_off"],
                     "sell_off": it["sell_off"],
                     "lots": it["lots"],
+                    "step": it_step,
+                    "levels": it_levels,
                     "pre_close": it["pre_close"],
                     "placed_pc": it.get("placed_pc"),
                     "buy_start": buy_start,

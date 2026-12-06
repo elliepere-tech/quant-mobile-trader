@@ -1318,36 +1318,62 @@ function saveNightAuctionCfg() {
   const pt = document.getElementById('naPlace')?.value.trim();
   const ot = document.getElementById('naOpen')?.value.trim();
   const dl = parseInt(document.getElementById('naDead')?.value || na.deadline_sec, 10);
-  const st = parseInt(document.getElementById('naStep')?.value || na.step, 10);
-  const lv = parseInt(document.getElementById('naLevels')?.value || na.levels, 10);
   const ex = (document.getElementById('naExits')?.value || '').split(',').map(x => parseFloat(x.trim())).filter(v => Number.isFinite(v) && v > 0);
   const sp = (document.getElementById('naSplit')?.value || '').split(',').map(x => parseInt(x.trim(), 10)).filter(v => Number.isFinite(v) && v > 0);
   if (ex.length && ex.length === sp.length) { na.exits = ex; na.split = sp; }
   if (pt) na.place_time = pt;
   if (ot) na.open_time = ot;
   if (Number.isFinite(dl) && dl >= 5) na.deadline_sec = dl;
-  if (Number.isFinite(st) && st >= 1) na.step = st;
-  if (Number.isFinite(lv) && lv >= 1) na.levels = lv;
   na.items.forEach((it, idx) => {
     const bo = parseFloat(document.getElementById(`naB_${idx}`)?.value);
     const so = parseFloat(document.getElementById(`naS_${idx}`)?.value);
+    const st = parseInt(document.getElementById(`naStep_${idx}`)?.value, 10);
+    const lv = parseInt(document.getElementById(`naLv_${idx}`)?.value, 10);
     const lo = parseInt(document.getElementById(`naL_${idx}`)?.value, 10);
     const en = document.getElementById(`naE_${idx}`)?.checked;
     if (Number.isFinite(bo)) it.buy_off = bo;
     if (Number.isFinite(so)) it.sell_off = so;
+    if (Number.isFinite(st) && st >= 1) it.step = st;
+    if (Number.isFinite(lv) && lv >= 1) it.levels = lv;
     if (Number.isFinite(lo) && lo >= 1) it.lots = lo;
     if (en !== undefined) it.enabled = en;
     if (it.pre_close != null) { it.buy_start = it.pre_close + it.buy_off; it.sell_start = it.pre_close + it.sell_off; }
   });
+  state.naCfgExpanded = false;
   const cfgPayload = {
     place_time: na.place_time, open_time: na.open_time, deadline_sec: na.deadline_sec,
-    step_points: na.step, levels: na.levels, lots_per_level: na.items[0]?.lots || 5,
+    step_points: na.items[0]?.step || na.step, levels: na.items[0]?.levels || na.levels, lots_per_level: na.items[0]?.lots || 5,
     exit_offsets: na.exits, exit_split: na.split,
-    symbols: na.items.map(it => ({ symbol: it.symbol, buy_offset: it.buy_off, sell_offset: it.sell_off, lots: it.lots, enabled: it.enabled })),
+    symbols: na.items.map(it => ({ symbol: it.symbol, buy_offset: it.buy_off, sell_offset: it.sell_off, step: it.step ?? na.step, levels: it.levels ?? na.levels, lots: it.lots, enabled: it.enabled })),
   };
   if (state.tqHubUrl) { postHubCmd('/auction/config', cfgPayload); }
   else if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_save_config', config: cfgPayload }); }
   else { na.msg = '夜盘竞价配置已保存本地'; render(); }
+}
+
+function toggleNaCfgExpand() {
+  state.naCfgExpanded = !state.naCfgExpanded;
+  render();
+}
+
+function onNaSliderInput(idx, side, val) {
+  const it = state.nightAuction.items[idx];
+  if (!it) return;
+  const num = parseInt(val, 10);
+  if (!Number.isFinite(num)) return;
+  if (side === 'buy') it.buy_off = num;
+  else it.sell_off = num;
+  const pc = it.placed_pc ?? it.pre_close;
+  if (pc != null) {
+    it.buy_start = pc + it.buy_off;
+    it.sell_start = pc + it.sell_off;
+  }
+  const lbl = document.getElementById(`na_${side}_lbl_${idx}`);
+  if (lbl) {
+    const sign = num >= 0 ? '+' : '';
+    const px = pc != null ? ` @ ${Math.round(pc + num)}` : '';
+    lbl.textContent = `${sign}${num}${px}`;
+  }
 }
 
 function toggleNaLadder(sym) {
@@ -1358,7 +1384,7 @@ function toggleNaLadder(sym) {
 function buildEffectiveLadders(it, na) {
   if (Array.isArray(it.ladders) && it.ladders.length) return it.ladders;
   const pc = it.placed_pc ?? it.pre_close;
-  const lv = na.levels || 5, st = na.step || 1;
+  const lv = it.levels || na.levels || 5, st = it.step || na.step || 1;
   const out = [];
   for (let i = lv - 1; i >= 0; i--) {
     out.push({ side: 'SELL', label: `卖${i + 1}`, price: pc != null ? pc + it.sell_off + i * st : null, lots: it.lots, status: it.enabled ? (it.placed ? '已挂' : '待挂') : '停用' });
@@ -1624,27 +1650,57 @@ function renderStrategyZone(box) {
         })()}
       </div>
       <div class="card" id="naConfigCard">
-        <b style="font-size:12px;display:block;margin-bottom:6px">参数配置（开盘捡钱包）</b>
+        <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;margin-bottom:${state.naCfgExpanded?'8px':'6px'}" onclick="toggleNaCfgExpand()">
+          <div>
+            <b style="font-size:12px">时间与止盈配置（点击${state.naCfgExpanded?'收起':'展开修改'}）</b>
+            <div class="small">挂单 ${na.place_time} · 开盘 ${na.open_time} · ${na.deadline_sec}s清仓 · 止盈+${(na.exits||[]).join(',')} (拆${(na.split||[]).join(',')})</div>
+          </div>
+          <span class="small" style="color:var(--acc)">${state.naCfgExpanded?'▲ 收起':'▼ 展开'}</span>
+        </div>
+        ${state.naCfgExpanded ? `
         <div class="row">
           <input type="text" id="naPlace" value="${na.place_time}" placeholder="挂单 20:55:01">
           <input type="text" id="naOpen" value="${na.open_time}" placeholder="开盘 21:00:00">
           <input type="number" id="naDead" value="${na.deadline_sec}" placeholder="清仓秒">
         </div>
         <div class="row">
-          <input type="number" id="naStep" value="${na.step}" placeholder="档距">
-          <input type="number" id="naLevels" value="${na.levels}" placeholder="档数">
-          <input type="text" id="naExits" value="${(na.exits||[]).join(',')}" placeholder="止盈点差">
-          <input type="text" id="naSplit" value="${(na.split||[]).join(',')}" placeholder="拆分">
-        </div>
-        ${(na.items || []).map((it, idx) => `
-          <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px;font-size:11px">
-            <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:16px">
-            <b style="width:48px">${it.symbol}</b>
-            <input type="number" id="naB_${idx}" value="${it.buy_off}" style="width:58px" title="买偏离">
-            <input type="number" id="naS_${idx}" value="${it.sell_off}" style="width:58px" title="卖偏离">
-            <input type="number" id="naL_${idx}" value="${it.lots}" style="width:46px" title="手数">
-          </div>
-        `).join('')}
+          <input type="text" id="naExits" value="${(na.exits||[]).join(',')}" placeholder="止盈点差 7,10,13">
+          <input type="text" id="naSplit" value="${(na.split||[]).join(',')}" placeholder="三批拆分 2,2,1">
+        </div>` : ''}
+        <div class="small" style="font-weight:bold;color:var(--txt);margin:6px 0">品种清单（红滑块=买起挂 / 绿滑块=卖起挂，正负可调）</div>
+        ${(na.items || []).map((it, idx) => {
+          const pc = it.placed_pc ?? it.pre_close;
+          const itStep = it.step ?? na.step ?? 1;
+          const itLevels = it.levels ?? na.levels ?? 5;
+          const bOff = Number(it.buy_off || 0);
+          const sOff = Number(it.sell_off || 0);
+          const bSign = bOff >= 0 ? '+' : '';
+          const sSign = sOff >= 0 ? '+' : '';
+          const bPx = pc != null ? ` @ ${Math.round(pc + bOff)}` : '';
+          const sPx = pc != null ? ` @ ${Math.round(pc + sOff)}` : '';
+          return `<div style="background:#0e1420;border:1px solid #243047;border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
+              <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px">
+              <b style="font-size:12px">${it.symbol}</b>
+              <span style="background:#1e293b;color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:600">昨收 ${pc ?? '-'}</span>
+              <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut)">
+                步长<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:38px;padding:2px 4px;font-size:11px">
+                档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:36px;padding:2px 4px;font-size:11px">
+                手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:40px;padding:2px 4px;font-size:11px">
+              </span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+              <span style="width:40px;color:#ef5350;font-weight:bold">买起挂</span>
+              <input type="range" id="naB_${idx}" min="-100" max="100" step="1" value="${Math.max(-100, Math.min(100, bOff))}" style="flex:1;accent-color:#ef5350" oninput="onNaSliderInput(${idx},'buy',this.value)">
+              <span id="na_buy_lbl_${idx}" style="width:74px;text-align:right;color:#ef5350;font-weight:bold">${bSign}${bOff}${bPx}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <span style="width:40px;color:#26a69a;font-weight:bold">卖起挂</span>
+              <input type="range" id="naS_${idx}" min="-100" max="100" step="1" value="${Math.max(-100, Math.min(100, sOff))}" style="flex:1;accent-color:#26a69a" oninput="onNaSliderInput(${idx},'sell',this.value)">
+              <span id="na_sell_lbl_${idx}" style="width:74px;text-align:right;color:#26a69a;font-weight:bold">${sSign}${sOff}${sPx}</span>
+            </div>
+          </div>`;
+        }).join('')}
         <div class="row" style="margin-top:6px">
           <input type="text" id="naNewSym" placeholder="新增品种 如 m2705">
           <button class="icon-btn" onclick="addNightAuctionSym()">+ 添加</button>
