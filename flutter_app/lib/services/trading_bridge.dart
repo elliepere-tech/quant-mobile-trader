@@ -1104,8 +1104,10 @@ class TradingController extends ChangeNotifier {
   bool _cloudHasKqConfig = false;
   bool _switchingAccount = false;
 
+  static const String defaultCloudGatewayUrl = 'http://106.15.124.217:8766';
+
   bool cloudDesired = false;
-  String? tqGatewayUrl;
+  String? tqGatewayUrl = defaultCloudGatewayUrl;
   String? savedCloudUser;
   String? savedCloudPass;
   String? tqStatusMessage;
@@ -1385,7 +1387,8 @@ class TradingController extends ChangeNotifier {
       final f = await _cloudConfigFile();
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        tqGatewayUrl = j['url'] as String?;
+        final loadedUrl = (j['url'] as String?)?.trim() ?? '';
+        tqGatewayUrl = loadedUrl.isNotEmpty ? loadedUrl : defaultCloudGatewayUrl;
         savedCloudUser = j['user'] as String?;
         savedCloudPass = j['pass'] as String?;
         notifyListeners();

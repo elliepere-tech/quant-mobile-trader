@@ -936,7 +936,9 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
   }
 
   void _showTqGatewayDialog() {
-    var initUrl = _ctrl.tqGatewayUrl ?? '';
+    var initUrl = (_ctrl.tqGatewayUrl ?? '').trim().isNotEmpty
+        ? _ctrl.tqGatewayUrl!.trim()
+        : TradingController.defaultCloudGatewayUrl;
     var initTok = _ctrl.savedCloudUser ?? '';
     if (initUrl.contains('?token=')) {
       final u = Uri.tryParse(initUrl);
