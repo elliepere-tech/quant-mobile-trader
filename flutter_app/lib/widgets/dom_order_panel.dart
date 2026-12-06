@@ -354,10 +354,33 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                             flex: 2,
                             child: InkWell(
                               onTap: () => _cancelAtPrice(workingOrders),
-                              child: Text(
-                                '$buyCancelVol|$sellCancelVol',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 10, color: Color(0xFFFCA5A5)),
+                              borderRadius: BorderRadius.circular(3),
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                padding: const EdgeInsets.symmetric(vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: workingOrders.isNotEmpty
+                                      ? const Color(0xFF7F1D1D).withOpacity(0.35)
+                                      : pal.cardBg2,
+                                  borderRadius: BorderRadius.circular(3),
+                                  border: Border.all(
+                                    color: workingOrders.isNotEmpty
+                                        ? const Color(0xFFEF5350).withOpacity(0.6)
+                                        : pal.border.withOpacity(0.5),
+                                    width: 0.6,
+                                  ),
+                                ),
+                                child: RichText(
+                                  textAlign: TextAlign.center,
+                                  text: TextSpan(
+                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                                    children: [
+                                      TextSpan(text: '$buyCancelVol', style: const TextStyle(color: Color(0xFFEF5350))),
+                                      TextSpan(text: '/', style: TextStyle(color: pal.textSecondary)),
+                                      TextSpan(text: '$sellCancelVol', style: const TextStyle(color: Color(0xFF26A69A))),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ),

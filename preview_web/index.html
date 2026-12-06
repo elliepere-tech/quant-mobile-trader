@@ -1678,7 +1678,7 @@ function renderTradeTab(box, q) {
             <span>可撤</span><span class="up">买入</span><span class="dn">卖出</span><span>价格</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;padding:3px 0;text-align:center;font-size:10.5px;border-bottom:1px solid var(--line);background:#101520">
-            <span style="color:#fca5a5;cursor:pointer" onclick="cancelAllDom()">${buyCancelTotal}|${sellCancelTotal}</span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
+            <span title="点击全撤本合约全部挂单" style="cursor:pointer;margin:0 3px;border-radius:3px;border:1px solid ${workingOrders.length?'rgba(239,83,80,0.6)':'#263044'};background:${workingOrders.length?'rgba(127,29,29,0.35)':'#161d2b'};font-weight:700" onclick="cancelAllDom()"><span class="up">${buyCancelTotal}</span><span style="color:var(--mut)">/</span><span class="dn">${sellCancelTotal}</span></span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
           </div>
           ${rows.map(px => {
             const key = Math.round(px / tick);
