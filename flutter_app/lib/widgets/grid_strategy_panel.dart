@@ -21,6 +21,7 @@ const String _nightAuctionEditId = '__NIGHT_AUCTION__';
 
 class _GridStrategyPanelState extends State<GridStrategyPanel> {
   String? _editingId; // null = Strategy List view; non-null = click-to-edit detail view
+  String? _expandedAuctionSymbol;
   Map<String, dynamic>? _lastBacktest;
 
   NightAuctionState? _auctionDraft;
@@ -205,7 +206,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: isCloud
-              ? (matched ? const Color(0xFF22C55E).withValues(alpha: 0.5) : const Color(0xFFF59E0B).withValues(alpha: 0.7))
+              ? (matched ? const Color(0xFF22C55E).withOpacity(0.5) : const Color(0xFFF59E0B).withOpacity(0.7))
               : pal.border,
         ),
       ),
@@ -233,7 +234,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: (matched ? const Color(0xFF22C55E) : const Color(0xFFF59E0B)).withValues(alpha: 0.16),
+                  color: (matched ? const Color(0xFF22C55E) : const Color(0xFFF59E0B)).withOpacity(0.16),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
@@ -854,7 +855,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           color: pal.cardBg,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: na.running ? accent.withValues(alpha: 0.75) : pal.border,
+            color: na.running ? accent.withOpacity(0.75) : pal.border,
             width: na.running ? 1.4 : 1.0,
           ),
         ),
@@ -866,7 +867,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.16),
+                    color: accent.withOpacity(0.16),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -1179,7 +1180,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
                               color: live.phase == p.$1
-                                  ? const Color(0xFFF59E0B).withValues(alpha: 0.22)
+                                  ? const Color(0xFFF59E0B).withOpacity(0.22)
                                   : pal.cardBg2,
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
@@ -1199,7 +1200,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF7F1D1D).withValues(alpha: 0.35),
+                              color: const Color(0xFF7F1D1D).withOpacity(0.35),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: Text(
@@ -1252,13 +1253,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '实盘验单表（昨收锁基准 / 起挂价格 / 在场与成交汇总）',
+                      '实盘验单表（单击合约如 p2701 自动展开上下挂单）',
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
                     ),
                     const SizedBox(height: 6),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: DataTable(
+                        showCheckboxColumn: false,
                         columnSpacing: 12,
                         horizontalMargin: 4,
                         headingRowHeight: 28,
@@ -1277,14 +1279,31 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                         rows: [
                           for (final it in live.items)
                             DataRow(
+                              selected: _expandedAuctionSymbol == it.symbol,
+                              onSelectChanged: (_) => setState(() {
+                                _expandedAuctionSymbol = _expandedAuctionSymbol == it.symbol ? null : it.symbol;
+                              }),
                               cells: [
-                                DataCell(Text(
-                                  it.symbol,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: it.enabled ? pal.textPrimary : pal.textSecondary,
-                                  ),
+                                DataCell(Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _expandedAuctionSymbol == it.symbol ? Icons.expand_less : Icons.expand_more,
+                                      size: 14,
+                                      color: const Color(0xFF4FC3F7),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      it.symbol,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: _expandedAuctionSymbol == it.symbol
+                                            ? const Color(0xFF4FC3F7)
+                                            : (it.enabled ? pal.textPrimary : pal.textSecondary),
+                                      ),
+                                    ),
+                                  ],
                                 )),
                                 DataCell(Text(
                                   (it.placedPc ?? it.preClose)?.toStringAsFixed(0) ?? '-',
@@ -1307,7 +1326,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                   style: TextStyle(fontSize: 10.5, color: pal.textPrimary),
                                 )),
                                 DataCell(Text(
-                                  '买${it.buySummary.filled}@${it.buySummary.openAvg > 0 ? it.buySummary.openAvg.toStringAsFixed(0) : "-"} / 卖${it.sellSummary.filled}@${it.sellSummary.openAvg > 0 ? it.sellSummary.openAvg.toStringAsFixed(0) : "-"}',
+                                  '买${it.buySummary.filled}@${(it.buySummary.openAvg ?? 0) > 0 ? it.buySummary.openAvg!.toStringAsFixed(0) : "-"} / 卖${it.sellSummary.filled}@${(it.sellSummary.openAvg ?? 0) > 0 ? it.sellSummary.openAvg!.toStringAsFixed(0) : "-"}',
                                   style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
                                 )),
                                 DataCell(ConstrainedBox(
@@ -1323,6 +1342,80 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                         ],
                       ),
                     ),
+                    if (_expandedAuctionSymbol != null) ...[
+                      for (final expItem in live.items.where((x) => x.symbol == _expandedAuctionSymbol)) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: pal.cardBg2,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF264170)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    '${expItem.symbol} 上下挂单梯子（昨收 ${(expItem.placedPc ?? expItem.preClose)?.toStringAsFixed(0) ?? "-"} · ${live.levels}档×${expItem.lots}手）',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7)),
+                                  ),
+                                  InkWell(
+                                    onTap: () => setState(() => _expandedAuctionSymbol = null),
+                                    child: const Icon(Icons.close, size: 15, color: Color(0xFF8C96AD)),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              for (final l in expItem.effectiveLadders(live.levels, live.step))
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 46,
+                                        child: Text(
+                                          l.label.isNotEmpty ? l.label : (l.side == 'SELL' ? '卖${l.level}' : '买${l.level}'),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: l.side == 'SELL' ? const Color(0xFF00C853) : const Color(0xFFE53935),
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 72,
+                                        child: Text(
+                                          l.price?.toStringAsFixed(0) ?? '-',
+                                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 44,
+                                        child: Text('${l.lots}手', style: TextStyle(fontSize: 10.5, color: pal.textSecondary)),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          l.status,
+                                          textAlign: TextAlign.right,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: l.status.contains('已成')
+                                                ? const Color(0xFFFFCA28)
+                                                : (l.status.contains('挂单中') ? const Color(0xFF38BDF8) : pal.textSecondary),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),

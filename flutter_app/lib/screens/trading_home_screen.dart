@@ -181,8 +181,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: _ctrl.isLiveAccount
-                                ? const Color(0xFFEF5350).withValues(alpha: 0.2)
-                                : const Color(0xFF2962FF).withValues(alpha: 0.14),
+                                ? const Color(0xFFEF5350).withOpacity(0.2)
+                                : const Color(0xFF2962FF).withOpacity(0.14),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
                               color: _ctrl.isLiveAccount

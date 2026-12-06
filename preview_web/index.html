@@ -1350,6 +1350,25 @@ function saveNightAuctionCfg() {
   else { na.msg = '夜盘竞价配置已保存本地'; render(); }
 }
 
+function toggleNaLadder(sym) {
+  state.expandedAuctionSym = state.expandedAuctionSym === sym ? null : sym;
+  render();
+}
+
+function buildEffectiveLadders(it, na) {
+  if (Array.isArray(it.ladders) && it.ladders.length) return it.ladders;
+  const pc = it.placed_pc ?? it.pre_close;
+  const lv = na.levels || 5, st = na.step || 1;
+  const out = [];
+  for (let i = lv - 1; i >= 0; i--) {
+    out.push({ side: 'SELL', label: `卖${i + 1}`, price: pc != null ? pc + it.sell_off + i * st : null, lots: it.lots, status: it.enabled ? (it.placed ? '已挂' : '待挂') : '停用' });
+  }
+  for (let i = 0; i < lv; i++) {
+    out.push({ side: 'BUY', label: `买${i + 1}`, price: pc != null ? pc + it.buy_off - i * st : null, lots: it.lots, status: it.enabled ? (it.placed ? '已挂' : '待挂') : '停用' });
+  }
+  return out;
+}
+
 function addNightAuctionSym() {
   const v = (document.getElementById('naNewSym')?.value || '').trim();
   if (!v) return;
@@ -1565,7 +1584,7 @@ function renderStrategyZone(box) {
         ${na.err ? `<div class="small" style="color:#f87171;margin-top:4px">⚠ ${na.err}</div>` : ''}
       </div>
       <div class="card" style="overflow-x:auto">
-        <b style="font-size:12px">实盘验单表</b>
+        <b style="font-size:12px">实盘验单表（单击合约如 p2701 展开上下挂单）</b>
         <table style="width:100%;border-collapse:collapse;font-size:10.5px;margin-top:6px;white-space:nowrap">
           <tr style="color:var(--mut);border-bottom:1px solid var(--line)">
             <th align="left">合约</th><th align="right">昨收🔒</th><th align="right">买起挂</th><th align="right">卖起挂</th><th align="right">最新</th><th align="right">在场</th><th align="right">成交/平</th><th align="left" style="padding-left:6px">备注</th>
@@ -1573,8 +1592,9 @@ function renderStrategyZone(box) {
           ${(na.items || []).map(it => {
             const b = (it.summary && it.summary.BUY) || { filled: 0, closed: 0 };
             const se = (it.summary && it.summary.SELL) || { filled: 0, closed: 0 };
-            return `<tr style="border-bottom:1px solid #1c2230">
-              <td><b>${it.symbol}</b></td>
+            const isExp = state.expandedAuctionSym === it.symbol;
+            return `<tr style="border-bottom:1px solid #1c2230;cursor:pointer;${isExp ? 'background:#162033;' : ''}" onclick="toggleNaLadder('${it.symbol}')">
+              <td><b style="color:${isExp ? 'var(--acc)' : 'inherit'}">${isExp ? '▾ ' : '▸ '}${it.symbol}</b></td>
               <td align="right">${it.placed_pc ?? it.pre_close ?? '-'}</td>
               <td align="right" class="up">${it.buy_start ?? '-'}</td>
               <td align="right" class="dn">${it.sell_start ?? '-'}</td>
@@ -1585,6 +1605,23 @@ function renderStrategyZone(box) {
             </tr>`;
           }).join('')}
         </table>
+        ${(() => {
+          const exp = (na.items || []).find(x => x.symbol === state.expandedAuctionSym);
+          if (!exp) return '';
+          const ladders = buildEffectiveLadders(exp, na);
+          return `<div style="margin-top:8px;padding:8px;background:#0e1420;border:1px solid #264170;border-radius:6px;font-size:11px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+              <b style="color:var(--acc)">${exp.symbol} 上下挂单梯子（昨收 ${exp.placed_pc ?? exp.pre_close ?? '-'} · ${na.levels}档×${exp.lots}手）</b>
+              <button class="icon-btn" onclick="toggleNaLadder('${exp.symbol}')">✕</button>
+            </div>
+            ${ladders.map(l => `<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px dashed #1c2436">
+              <b style="width:48px" class="${l.side==='SELL'?'dn':'up'}">${l.label}</b>
+              <span style="width:68px"><b>${l.price ?? '-'}</b></span>
+              <span style="width:42px;color:var(--mut)">${l.lots}手</span>
+              <span style="flex:1;text-align:right;color:${String(l.status).includes('已成')?'var(--warn)':(String(l.status).includes('挂单中')?'var(--acc)':'var(--mut)')}">${l.status}</span>
+            </div>`).join('')}
+          </div>`;
+        })()}
       </div>
       <div class="card" id="naConfigCard">
         <b style="font-size:12px;display:block;margin-bottom:6px">参数配置（开盘捡钱包）</b>

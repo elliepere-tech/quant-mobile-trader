@@ -809,6 +809,72 @@ class WalletEngine(object):
                 if pc_show is not None:
                     buy_start = self._clamp(it, pc_show + it["buy_off"])
                     sell_start = self._clamp(it, pc_show + it["sell_off"])
+
+                entry_ord_map: Dict[tuple[str, int], Dict[str, Any]] = {}
+                exit_ladders: List[Dict[str, Any]] = []
+                for oi in self.orders.values():
+                    if oi["sym"] != sym:
+                        continue
+                    o = oi["order"]
+                    is_dead = bool(getattr(o, "is_dead", False))
+                    vol_orign = int(getattr(o, "volume_orign", oi.get("vol", 0)) or 0)
+                    vol_left = int(getattr(o, "volume_left", 0) or 0)
+                    filled_o = max(0, vol_orign - vol_left)
+                    if oi.get("kind") == "entry":
+                        entry_ord_map[(str(oi.get("direction", "")), int(oi.get("level", -1)))] = {
+                            "alive": not is_dead,
+                            "filled": filled_o,
+                            "price": oi.get("price"),
+                            "vol": vol_orign or it["lots"],
+                        }
+                    else:
+                        exit_ladders.append({
+                            "side": str(oi.get("direction", "")),
+                            "kind": str(oi.get("kind", "exit")),
+                            "level": int(oi.get("level", -1)) + 1,
+                            "label": "止盈%d" % (int(oi.get("level", 0)) + 1) if oi.get("kind") == "exit" else "清仓",
+                            "price": oi.get("price"),
+                            "lots": vol_orign,
+                            "filled": filled_o,
+                            "status": ("已成 %d手" % filled_o) if filled_o > 0 else ("挂单中" if not is_dead else "已撤"),
+                        })
+
+                ent_map = {(e["dir"], int(e["level"])): e for e in it["entries"]}
+                ladders: List[Dict[str, Any]] = []
+                for side, rng in (("SELL", range(self.levels - 1, -1, -1)), ("BUY", range(self.levels))):
+                    for i in rng:
+                        if pc_show is not None:
+                            raw_px = pc_show + (it["sell_off"] + i * self.step_points if side == "SELL" else it["buy_off"] - i * self.step_points)
+                            px = self._clamp(it, raw_px)
+                        else:
+                            px = None
+                        om = entry_ord_map.get((side, i))
+                        em = ent_map.get((side, i))
+                        filled_cnt = em["filled"] if em else (om["filled"] if om else 0)
+                        if it.get("giveup"):
+                            st = "已放弃"
+                        elif filled_cnt > 0:
+                            st = "已成 %d手" % filled_cnt
+                        elif om and om["alive"]:
+                            st = "挂单中"
+                        elif it["placed"]:
+                            st = "已撤"
+                        elif not it["enabled"]:
+                            st = "停用"
+                        else:
+                            st = "待挂"
+                        ladders.append({
+                            "side": side,
+                            "kind": "entry",
+                            "level": i + 1,
+                            "label": "%s%d" % ("卖" if side == "SELL" else "买", i + 1),
+                            "price": px,
+                            "lots": om["vol"] if om else it["lots"],
+                            "filled": filled_cnt,
+                            "status": st,
+                        })
+                ladders.extend(exit_ladders)
+
                 items.append({
                     "symbol": sym,
                     "enabled": it["enabled"],
@@ -825,6 +891,7 @@ class WalletEngine(object):
                     "finished": it["finished"],
                     "alive_orders": alive,
                     "entries": entries,
+                    "ladders": ladders,
                     "summary": summ,
                     "msg": it["msg"],
                 })

@@ -589,6 +589,39 @@ class NightAuctionSideSummary {
   }
 }
 
+class NightAuctionLadderOrder {
+  final String side;
+  final String kind;
+  final int level;
+  final String label;
+  final double? price;
+  final int lots;
+  final int filled;
+  final String status;
+
+  const NightAuctionLadderOrder({
+    required this.side,
+    this.kind = 'entry',
+    this.level = 1,
+    this.label = '',
+    this.price,
+    this.lots = 5,
+    this.filled = 0,
+    this.status = '待挂',
+  });
+
+  factory NightAuctionLadderOrder.fromJson(Map<String, dynamic> j) => NightAuctionLadderOrder(
+        side: '${j['side'] ?? ''}',
+        kind: '${j['kind'] ?? 'entry'}',
+        level: (j['level'] as num?)?.toInt() ?? 1,
+        label: '${j['label'] ?? ''}',
+        price: (j['price'] as num?)?.toDouble(),
+        lots: (j['lots'] as num?)?.toInt() ?? 0,
+        filled: (j['filled'] as num?)?.toInt() ?? 0,
+        status: '${j['status'] ?? ''}',
+      );
+}
+
 class NightAuctionItem {
   final String symbol;
   final bool enabled;
@@ -604,6 +637,7 @@ class NightAuctionItem {
   final bool opened;
   final bool finished;
   final int aliveOrders;
+  final List<NightAuctionLadderOrder> ladders;
   final NightAuctionSideSummary buySummary;
   final NightAuctionSideSummary sellSummary;
   final String msg;
@@ -623,13 +657,42 @@ class NightAuctionItem {
     this.opened = false,
     this.finished = false,
     this.aliveOrders = 0,
+    this.ladders = const [],
     this.buySummary = const NightAuctionSideSummary(),
     this.sellSummary = const NightAuctionSideSummary(),
     this.msg = '',
   });
 
+  List<NightAuctionLadderOrder> effectiveLadders(int levels, int step) {
+    if (ladders.isNotEmpty) return ladders;
+    final pc = placedPc ?? preClose;
+    final out = <NightAuctionLadderOrder>[];
+    for (var i = levels - 1; i >= 0; i--) {
+      out.add(NightAuctionLadderOrder(
+        side: 'SELL',
+        level: i + 1,
+        label: '卖${i + 1}',
+        price: pc == null ? null : pc + sellOff + i * step,
+        lots: lots,
+        status: enabled ? (placed ? '已挂' : '待挂') : '停用',
+      ));
+    }
+    for (var i = 0; i < levels; i++) {
+      out.add(NightAuctionLadderOrder(
+        side: 'BUY',
+        level: i + 1,
+        label: '买${i + 1}',
+        price: pc == null ? null : pc + buyOff - i * step,
+        lots: lots,
+        status: enabled ? (placed ? '已挂' : '待挂') : '停用',
+      ));
+    }
+    return out;
+  }
+
   factory NightAuctionItem.fromJson(Map<String, dynamic> j) {
     final summ = j['summary'] as Map<String, dynamic>?;
+    final rawLadders = j['ladders'] as List? ?? const [];
     return NightAuctionItem(
       symbol: '${j['symbol'] ?? ''}',
       enabled: j['enabled'] as bool? ?? true,
@@ -645,6 +708,10 @@ class NightAuctionItem {
       opened: j['opened'] as bool? ?? false,
       finished: j['finished'] as bool? ?? false,
       aliveOrders: (j['alive_orders'] as num?)?.toInt() ?? 0,
+      ladders: rawLadders
+          .whereType<Map>()
+          .map((e) => NightAuctionLadderOrder.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
       buySummary: NightAuctionSideSummary.fromJson(summ?['BUY'] as Map<String, dynamic>?),
       sellSummary: NightAuctionSideSummary.fromJson(summ?['SELL'] as Map<String, dynamic>?),
       msg: '${j['msg'] ?? ''}',
@@ -674,6 +741,7 @@ class NightAuctionItem {
     bool? opened,
     bool? finished,
     int? aliveOrders,
+    List<NightAuctionLadderOrder>? ladders,
     NightAuctionSideSummary? buySummary,
     NightAuctionSideSummary? sellSummary,
     String? msg,
@@ -693,6 +761,7 @@ class NightAuctionItem {
         opened: opened ?? this.opened,
         finished: finished ?? this.finished,
         aliveOrders: aliveOrders ?? this.aliveOrders,
+        ladders: ladders ?? this.ladders,
         buySummary: buySummary ?? this.buySummary,
         sellSummary: sellSummary ?? this.sellSummary,
         msg: msg ?? this.msg,
