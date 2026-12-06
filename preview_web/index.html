@@ -234,6 +234,7 @@
     <button class="tab-btn" id="tab0" onclick="setTab(0)">📈<span>行情下单</span></button>
     <button class="tab-btn" id="tab1" onclick="setTab(1)">💼<span>持仓委托</span><span class="badge" id="posBadge" style="display:none">0</span></button>
     <button class="tab-btn active" id="tab2" onclick="setTab(2)">⚙️<span>策略区</span><span class="badge" id="strBadge" style="display:none">0</span></button>
+    <button class="tab-btn" id="tab3" onclick="setTab(3)">⚡<span>夜盘竞价</span><span class="badge" id="naBadge" style="display:none;background:#f59e0b;color:#000">ON</span></button>
   </div>
 
   <!-- 自选合约管理弹窗 -->
@@ -1511,17 +1512,20 @@ function render() {
   qPct.textContent = `${q.chg >= 0 ? '+' : ''}${(q.pct || 0).toFixed(2)}%`;
   qPct.className = q.chg >= 0 ? 'up' : 'dn';
 
-  for (let i = 0; i < 3; i++) document.getElementById('tab' + i).className = 'tab-btn' + (state.tab === i ? ' active' : '');
+  for (let i = 0; i < 4; i++) document.getElementById('tab' + i).className = 'tab-btn' + (state.tab === i ? ' active' : '');
   const posN = Object.keys(state.positions).length;
   const strN = state.strategies.filter(s => s.active).length;
   const pb = document.getElementById('posBadge'); pb.style.display = posN ? 'block' : 'none'; pb.textContent = posN;
   const sb = document.getElementById('strBadge'); sb.style.display = strN ? 'block' : 'none'; sb.textContent = strN;
+  const nb = document.getElementById('naBadge'); if (nb) nb.style.display = state.nightAuction?.running ? 'block' : 'none';
 
   const box = document.getElementById('content');
   if (state.tab === 0) {
     renderTradeTab(box, q);
   } else if (state.tab === 1) {
     renderPosTab(box);
+  } else if (state.tab === 3) {
+    renderNightAuctionTab(box);
   } else {
     renderStrategyZone(box);
   }
@@ -1586,16 +1590,13 @@ function renderPosTab(box) {
     </div>`).join('')}`;
 }
 
-function renderStrategyZone(box) {
+function renderNightAuctionTab(box) {
   const na = state.nightAuction;
-  const naEnabledCount = (na.items || []).filter(i => i.enabled).length;
-
-  if (state.editingId === '__NIGHT_AUCTION__') {
-    const phases = [['idle', '待命'], ['placed', '20:55已挂'], ['opened', '21:00开盘'], ['done', '60s已结']];
-    box.innerHTML = `
+  const phases = [['idle', '待命'], ['placed', '20:55已挂'], ['opened', '21:00开盘'], ['done', '60s已结']];
+  box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <button class="icon-btn" onclick="backToList()">‹ 返回策略列表</button>
-        <span class="tag tag-basic">${(na.mode || 'local').toUpperCase()}${na.account ? ' · ' + na.account : ''}</span>
+        <b style="font-size:13.5px">💰 夜盘竞价 · 开盘捡钱包（独立看板）</b>
+        <span class="tag tag-basic">${(na.mode || 'live').toUpperCase()}${na.account ? ' · ' + na.account : ''}</span>
       </div>
       <div class="row" style="margin-bottom:8px">
         <button class="btn ${na.running ? 'btn-sell' : 'btn-warn'}" onclick="${na.running ? 'stopNightAuction()' : 'startNightAuction()'}">${na.running ? '■ 停止竞价' : '▶ 启动竞价'}</button>
@@ -1707,9 +1708,9 @@ function renderStrategyZone(box) {
         </div>
         <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存夜盘竞价配置</button>
       </div>`;
-    return;
-  }
+}
 
+function renderStrategyZone(box) {
   // 只展示当前选中合约对应的策略
   const scoped = state.strategies.filter(s => s.symbol === state.symbol);
 
@@ -1721,17 +1722,6 @@ function renderStrategyZone(box) {
           <b style="font-size:14px">${state.symbol} 可用策略 (${scoped.length})</b>
           <div class="small">切换上方合约即可查看对应策略 · 单击改参</div>
         </div>
-      </div>
-      <div class="strategy-item ${na.running?'on':''}" style="border-color:${na.running?'#f59e0b':'#2b3854'}" onclick="openStrategy('__NIGHT_AUCTION__')">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
-          <div style="display:flex;gap:5px;align-items:center">
-            <span class="tag ${na.running?'tag-run':'tag-stop'}">${na.running?'运行中·'+na.phase:(na.phase==='done'?'本轮完成':'待命中')}</span>
-            <b style="font-size:13px">💰 夜盘竞价 · 开盘捡钱包</b>
-          </div>
-          <span class="small" style="color:var(--warn)">详情 ›</span>
-        </div>
-        <div class="small" style="color:#c9d1d9">${naEnabledCount}品种 ｜ 挂单 ${na.place_time} ｜ 开盘 ${na.open_time}+${na.deadline_sec}s清仓 ｜ 止盈 +${(na.exits||[]).join('/')}</div>
-        <div class="small" style="margin-top:4px;color:var(--acc)">${na.msg || '待命'}</div>
       </div>
       ${scoped.length === 0
         ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
