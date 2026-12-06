@@ -458,7 +458,14 @@ class DynamicGridManager(object):
         self._order_meta: Dict[str, Dict[str, Any]] = {}
         self._seen_trades: set[str] = set()
         self._baseline_done = False
+        self._last_trades_ref: Any = None
+        self._last_trades_len: int = -1
         self._load_or_seed()
+
+    def next_entry_id(self) -> int:
+        eid = self._entry_seq
+        self._entry_seq += 1
+        return eid
 
     # ------------------------------------------------------------ 规则计算
     @staticmethod
@@ -640,7 +647,13 @@ class DynamicGridManager(object):
                     return g
             return None
 
-    def toggle(self, gid: str, api: Any = None, quotes: Optional[Dict[str, Any]] = None) -> Optional[DynamicGridStrategy]:
+    def toggle(
+        self,
+        gid: str,
+        api: Any = None,
+        quotes: Optional[Dict[str, Any]] = None,
+        now_dt: Optional[datetime] = None,
+    ) -> Optional[DynamicGridStrategy]:
         with self.lock:
             g = self.find(gid)
             if g is None:
@@ -660,7 +673,7 @@ class DynamicGridManager(object):
                         is_long = g.direction == "Long"
                         cand = last_p - step_pts if is_long else last_p + step_pts
                         g.next_open_price = self.next_empty_open_price(cand, is_long, step_pts, tick, g.entries)
-                g.last_fill_ms = int(time.time() * 1000)
+                g.last_fill_ms = int(now_dt.timestamp() * 1000) if now_dt is not None else 0
                 g.last_event = f"已启动 · 待挂开仓 {g.next_open_price:.2f}"
             else:
                 if api is not None:
@@ -937,7 +950,13 @@ class DynamicGridManager(object):
             self._baseline_done = True
             for k, tr in trades.items():
                 self._seen_trades.add(str(getattr(tr, "trade_id", "") or k))
+            self._last_trades_ref = trades
+            self._last_trades_len = len(trades)
             return False
+        if trades is self._last_trades_ref and len(trades) == self._last_trades_len:
+            return False
+        self._last_trades_ref = trades
+        self._last_trades_len = len(trades)
 
         changed = False
         for k, tr in trades.items():
@@ -970,12 +989,11 @@ class DynamicGridManager(object):
                 raw_close = round_to_tick(px + close_gap * tick if is_long else px - close_gap * tick, tick)
                 target_close = self.next_empty_close_price(raw_close, is_long, tick, g.entries)
                 ent = DynamicGridEntry(
-                    id=self._entry_seq,
+                    id=self.next_entry_id(),
                     entry_price=round_to_tick(px, tick),
                     target_close_price=target_close,
                     volume=vol,
                 )
-                self._entry_seq += 1
                 g.entries.append(ent)
 
                 # 若整笔开仓单已全部成交或死亡，推进 next_open_price
@@ -1023,9 +1041,10 @@ class DynamicGridManager(object):
                     g.last_event = f"平仓套利 @ {px:.1f} ({pts:+.1f}点) · 回补 {g.next_open_price:.1f}"
         return changed
 
-    def _reconcile_dead_orders(self, api: Any, g: DynamicGridStrategy) -> bool:
+    def _reconcile_dead_orders(self, api: Any, g: DynamicGridStrategy, now_sec: Optional[float] = None) -> bool:
         changed = False
         orders_map = api.get_order() or {}
+        ts_sec = now_sec if now_sec is not None else time.time()
         if g.open_order_id:
             o = orders_map.get(g.open_order_id)
             if o is None or getattr(o, "is_dead", False) or str(getattr(o, "status", "")) != "ALIVE":
@@ -1033,7 +1052,7 @@ class DynamicGridManager(object):
                 left = safe_int(getattr(o, "volume_left", 0)) if o is not None else 0
                 if not g.open_cancelling and o is not None and left > 0 and msg and ("撤" not in msg):
                     g.reject_streak += 1
-                    g.last_retry_ts = time.time()
+                    g.last_retry_ts = ts_sec
                     g.last_event = f"开仓拒单({g.reject_streak}/5): {msg}"
                     if g.reject_streak >= 5:
                         g.active = False
@@ -1051,7 +1070,7 @@ class DynamicGridManager(object):
                     left = safe_int(getattr(o, "volume_left", 0)) if o is not None else 0
                     if not e.tp_cancelling and o is not None and left > 0 and msg and ("撤" not in msg):
                         g.reject_streak += 1
-                        g.last_retry_ts = time.time()
+                        g.last_retry_ts = ts_sec
                         g.last_event = f"止盈拒单({g.reject_streak}/5): {msg}"
                         if g.reject_streak >= 5:
                             g.active = False
@@ -1079,7 +1098,7 @@ class DynamicGridManager(object):
                 self._flow_windows: Dict[str, List[tuple[float, float]]] = {}
 
             for g in self.strategies:
-                if self._reconcile_dead_orders(api, g):
+                if self._reconcile_dead_orders(api, g, now_sec):
                     changed = True
 
                 held = g.held_lots
@@ -1338,12 +1357,21 @@ class DynamicGridManager(object):
                     raw_tp = round_to_tick(e.target_close_price, tick)
                     tp_px = max(raw_tp, round_to_tick(ask1 + tick, tick)) if is_long else min(raw_tp, round_to_tick(bid1 - tick, tick))
                     if e.tp_order_id:
-                        if e.tp_price is not None and abs(e.tp_price - tp_px) >= tick * 0.4:
-                            if self._cancel_oid(api, e.tp_order_id):
-                                e.tp_order_id = None
-                                e.tp_price = None
-                            else:
-                                e.tp_cancelling = True
+                        if e.tp_price is not None:
+                            # 仅在目标止盈位变化，或此前因防吃单被外推且现可向目标位回拉时撤单重挂；
+                            # 已在目标位排队的止盈挂单不因盘口逼近而推飞。
+                            tol = tick * 0.4
+                            need_reprice = (
+                                (e.tp_price < raw_tp - tol or tp_px < e.tp_price - tol)
+                                if is_long
+                                else (e.tp_price > raw_tp + tol or tp_px > e.tp_price + tol)
+                            )
+                            if need_reprice:
+                                if self._cancel_oid(api, e.tp_order_id):
+                                    e.tp_order_id = None
+                                    e.tp_price = None
+                                else:
+                                    e.tp_cancelling = True
                         continue
                     if backoff_sec > 0 and now_sec - g.last_retry_ts < backoff_sec:
                         continue
