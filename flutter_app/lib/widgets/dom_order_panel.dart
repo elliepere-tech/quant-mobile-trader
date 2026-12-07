@@ -132,6 +132,76 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
       orderMap.putIfAbsent(k, () => []).add(o);
     }
 
+    // 未排队的隐藏单（条件/预埋/网格待触发/竞价待挂，到该价位附近才挂，且可能躲单调整）
+    final hiddenBuyMap = <int, int>{};
+    final hiddenSellMap = <int, int>{};
+    bool hasWorkingSideAt(int k, String side) {
+      final list = orderMap[k];
+      if (list == null) return false;
+      return list.any((o) => o.side == side);
+    }
+
+    for (final o in ctrl.snapshot.orders) {
+      if (o.symbol == sym && (o.status == 'Pending' || o.status == 'Hidden')) {
+        final k = (o.price / tick).round();
+        final rem = max(0, o.volume - o.filledVolume);
+        if (rem <= 0) continue;
+        if (o.side == 'Buy') {
+          hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + rem;
+        } else {
+          hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + rem;
+        }
+      }
+    }
+    for (final g in ctrl.currentSymbolAdvancedGrids) {
+      if (!g.active) continue;
+      final isLong = g.direction == 'Long';
+      final openSide = isLong ? 'Buy' : 'Sell';
+      final closeSide = isLong ? 'Sell' : 'Buy';
+      final held = g.entries.fold<int>(0, (s, e) => s + e.volume);
+      if (g.nextOpenPrice > 0 && held + g.lotsPerOrder <= g.planLots) {
+        final inBand = (g.pxFloor == null || g.nextOpenPrice >= g.pxFloor!) &&
+            (g.pxCeil == null || g.nextOpenPrice <= g.pxCeil!);
+        if (inBand) {
+          final k = (g.nextOpenPrice / tick).round();
+          if (!hasWorkingSideAt(k, openSide)) {
+            if (openSide == 'Buy') {
+              hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + g.lotsPerOrder;
+            } else {
+              hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + g.lotsPerOrder;
+            }
+          }
+        }
+      }
+      for (final e in g.entries) {
+        if (e.targetClosePrice > 0 && e.volume > 0) {
+          final k = (e.targetClosePrice / tick).round();
+          if (!hasWorkingSideAt(k, closeSide)) {
+            if (closeSide == 'Buy') {
+              hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + e.volume;
+            } else {
+              hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + e.volume;
+            }
+          }
+        }
+      }
+    }
+    final na = ctrl.nightAuction;
+    final shortSym = sym.contains('.') ? sym.split('.').last : sym;
+    for (final item in na.items) {
+      final itemShort = item.symbol.contains('.') ? item.symbol.split('.').last : item.symbol;
+      if (itemShort != shortSym || !item.enabled || item.finished) continue;
+      for (final l in item.effectiveLadders(na.levels, na.step)) {
+        if (l.price == null || l.lots <= 0 || l.status != '待挂') continue;
+        final k = (l.price! / tick).round();
+        if (l.side.toUpperCase() == 'BUY') {
+          hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + l.lots;
+        } else {
+          hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + l.lots;
+        }
+      }
+    }
+
     final center = _centerPrice ?? _roundTick(quote.lastPrice, tick);
     final lastKey = (quote.lastPrice / tick).round();
     const halfRows = 7; // 15 price rows total
@@ -148,6 +218,8 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
     final sellCancelVol = workingOrders
         .where((o) => o.side == 'Sell')
         .fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
+    final buyHiddenTotal = hiddenBuyMap.values.fold<int>(0, (s, v) => s + v);
+    final sellHiddenTotal = hiddenSellMap.values.fold<int>(0, (s, v) => s + v);
 
     return Container(
       decoration: BoxDecoration(
@@ -373,11 +445,11 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                                 child: RichText(
                                   textAlign: TextAlign.center,
                                   text: TextSpan(
-                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold),
                                     children: [
-                                      TextSpan(text: '$buyCancelVol', style: const TextStyle(color: Color(0xFFEF5350))),
-                                      TextSpan(text: '/', style: TextStyle(color: pal.textSecondary)),
-                                      TextSpan(text: '$sellCancelVol', style: const TextStyle(color: Color(0xFF26A69A))),
+                                      TextSpan(text: '($buyHiddenTotal)$buyCancelVol', style: const TextStyle(color: Color(0xFFEF5350))),
+                                      TextSpan(text: '|', style: TextStyle(color: pal.textSecondary)),
+                                      TextSpan(text: '$sellCancelVol($sellHiddenTotal)', style: const TextStyle(color: Color(0xFF26A69A))),
                                     ],
                                   ),
                                 ),
@@ -416,6 +488,11 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                           final ords = orderMap[key] ?? const [];
                           final buyOrdVol = ords.where((o) => o.side == 'Buy').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
                           final sellOrdVol = ords.where((o) => o.side == 'Sell').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
+                          final buyHiddenVol = hiddenBuyMap[key] ?? 0;
+                          final sellHiddenVol = hiddenSellMap[key] ?? 0;
+                          final hasBuy = buyOrdVol > 0 || buyHiddenVol > 0;
+                          final hasSell = sellOrdVol > 0 || sellHiddenVol > 0;
+                          final hasAnyCancelCol = ords.isNotEmpty || hasBuy || hasSell;
 
                           return Container(
                             height: 24,
@@ -431,24 +508,41 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                             ),
                             child: Row(
                               children: [
-                                // 可撤列（纯数字：红买/绿卖，点击撤该价位挂单）
+                                // 可撤列（纯数字为排队挂单，括号数字为未排队隐藏单：红买/绿卖）
                                 Expanded(
                                   flex: 2,
                                   child: InkWell(
-                                    onTap: ords.isEmpty ? null : () => _cancelAtPrice(ords),
+                                    onTap: !hasAnyCancelCol
+                                        ? null
+                                        : () {
+                                            if (ords.isNotEmpty) {
+                                              _cancelAtPrice(ords);
+                                            } else {
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                const SnackBar(
+                                                  duration: Duration(milliseconds: 1400),
+                                                  content: Text('未排队隐藏单：到该价位附近才挂，可能随躲单/移单调整'),
+                                                ),
+                                              );
+                                            }
+                                          },
                                     child: Center(
-                                      child: ords.isEmpty
+                                      child: !hasAnyCancelCol
                                           ? const SizedBox.shrink()
                                           : RichText(
                                               text: TextSpan(
-                                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
                                                 children: [
+                                                  if (buyHiddenVol > 0)
+                                                    TextSpan(text: '($buyHiddenVol)', style: const TextStyle(color: Color(0xFFEF5350))),
                                                   if (buyOrdVol > 0)
                                                     TextSpan(text: '$buyOrdVol', style: const TextStyle(color: Color(0xFFEF5350))),
-                                                  if (buyOrdVol > 0 && sellOrdVol > 0)
-                                                    TextSpan(text: '/', style: TextStyle(color: pal.textSecondary)),
+                                                  if (hasBuy && hasSell)
+                                                    TextSpan(text: '|', style: TextStyle(color: pal.textSecondary)),
                                                   if (sellOrdVol > 0)
                                                     TextSpan(text: '$sellOrdVol', style: const TextStyle(color: Color(0xFF26A69A))),
+                                                  if (sellHiddenVol > 0)
+                                                    TextSpan(text: '($sellHiddenVol)', style: const TextStyle(color: Color(0xFF26A69A))),
                                                 ],
                                               ),
                                             ),

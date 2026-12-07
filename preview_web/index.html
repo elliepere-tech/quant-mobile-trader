@@ -1605,6 +1605,56 @@ function renderTradeTab(box, q) {
   const buyCancelTotal = workingOrders.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
   const sellCancelTotal = workingOrders.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
 
+  // 未排队的隐藏单（策略待触发价位 / 竞价待挂，到该价位附近才挂，可能随躲单/移单调整）
+  const hiddenBuyMap = {};
+  const hiddenSellMap = {};
+  const hasWorkingSideAt = (k, side) => (orderMap[k] || []).some(o => o.side === side);
+  state.orders.filter(o => o.sym === state.symbol && (o.status === 'Pending' || o.status === 'Hidden')).forEach(o => {
+    const k = Math.round(o.px / tick);
+    if (o.side === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + (o.vol || 0);
+    else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + (o.vol || 0);
+  });
+  state.strategies.filter(s => s.active && s.type === 'adv' && s.symbol === state.symbol).forEach(s => {
+    const isLong = s.dir === 'Long';
+    const openSide = isLong ? 'Buy' : 'Sell';
+    const closeSide = isLong ? 'Sell' : 'Buy';
+    const held = (s.entries || []).reduce((a, b) => a + (b.vol || 0), 0);
+    const fl = s.floor ? Number(s.floor) : null;
+    const cl = s.ceil ? Number(s.ceil) : null;
+    if (s.nextOpen > 0 && held + (s.lot || 1) <= (s.plan || 0)) {
+      const inBand = (!fl || s.nextOpen >= fl) && (!cl || s.nextOpen <= cl);
+      if (inBand) {
+        const k = Math.round(s.nextOpen / tick);
+        if (!hasWorkingSideAt(k, openSide)) {
+          if (openSide === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + (s.lot || 1);
+          else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + (s.lot || 1);
+        }
+      }
+    }
+    (s.entries || []).forEach(e => {
+      if (e.targetClose > 0 && e.vol > 0) {
+        const k = Math.round(e.targetClose / tick);
+        if (!hasWorkingSideAt(k, closeSide)) {
+          if (closeSide === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + e.vol;
+          else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + e.vol;
+        }
+      }
+    });
+  });
+  const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
+  (state.nightAuction?.items || []).forEach(it => {
+    const itShort = (it.symbol || '').includes('.') ? it.symbol.split('.').pop() : it.symbol;
+    if (itShort !== shortSym || !it.enabled || it.finished) return;
+    (it.ladders || []).forEach(l => {
+      if (!l.price || !l.lots || l.status !== '待挂') return;
+      const k = Math.round(l.price / tick);
+      if (String(l.side || '').toUpperCase() === 'BUY') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + l.lots;
+      else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + l.lots;
+    });
+  });
+  const buyHiddenTotal = Object.values(hiddenBuyMap).reduce((s, v) => s + v, 0);
+  const sellHiddenTotal = Object.values(hiddenSellMap).reduce((s, v) => s + v, 0);
+
   const symPos = Object.values(state.positions).filter(p => p.sym === state.symbol);
   const longVol = symPos.filter(p => p.dir === 'Long').reduce((s, p) => s + p.vol, 0);
   const shortVol = symPos.filter(p => p.dir === 'Short').reduce((s, p) => s + p.vol, 0);
@@ -1656,7 +1706,7 @@ function renderTradeTab(box, q) {
             <span>可撤</span><span class="up">买入</span><span class="dn">卖出</span><span>价格</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;padding:3px 0;text-align:center;font-size:10.5px;border-bottom:1px solid var(--line);background:#101520">
-            <span title="点击全撤本合约全部挂单" style="cursor:pointer;margin:0 3px;border-radius:3px;border:1px solid ${workingOrders.length?'rgba(239,83,80,0.6)':'#263044'};background:${workingOrders.length?'rgba(127,29,29,0.35)':'#161d2b'};font-weight:700" onclick="cancelAllDom()"><span class="up">${buyCancelTotal}</span><span style="color:var(--mut)">/</span><span class="dn">${sellCancelTotal}</span></span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
+            <span title="点击全撤本合约全部挂单" style="cursor:pointer;margin:0 3px;border-radius:3px;border:1px solid ${workingOrders.length?'rgba(239,83,80,0.6)':'#263044'};background:${workingOrders.length?'rgba(127,29,29,0.35)':'#161d2b'};font-weight:700;font-size:9.5px" onclick="cancelAllDom()"><span class="up">(${buyHiddenTotal})${buyCancelTotal}</span><span style="color:var(--mut)">|</span><span class="dn">${sellCancelTotal}(${sellHiddenTotal})</span></span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
           </div>
           ${rows.map(px => {
             const key = Math.round(px / tick);
@@ -1667,11 +1717,17 @@ function renderTradeTab(box, q) {
             const ords = orderMap[key] || [];
             const bOrdV = ords.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
             const sOrdV = ords.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
-            const cancelHtml = (bOrdV ? `<span class="up">${bOrdV}</span>` : '') + (bOrdV && sOrdV ? '<span style="color:var(--mut)">/</span>' : '') + (sOrdV ? `<span class="dn">${sOrdV}</span>` : '');
+            const bHidV = hiddenBuyMap[key] || 0;
+            const sHidV = hiddenSellMap[key] || 0;
+            const hasB = bOrdV > 0 || bHidV > 0;
+            const hasS = sOrdV > 0 || sHidV > 0;
+            const buyPart = hasB ? `<span class="up">${bHidV ? `(${bHidV})` : ''}${bOrdV || ''}</span>` : '';
+            const sellPart = hasS ? `<span class="dn">${sOrdV || ''}${sHidV ? `(${sHidV})` : ''}</span>` : '';
+            const cancelHtml = buyPart + (hasB && hasS ? '<span style="color:var(--mut)">|</span>' : '') + sellPart;
             const buyBg = !isAsk ? (bVol > 0 ? '#d32f2f' : 'rgba(153,27,27,0.72)') : 'rgba(69,10,10,0.65)';
             const sellBg = isAsk ? (aVol > 0 ? '#00897b' : 'rgba(6,95,70,0.78)') : 'rgba(2,44,34,0.75)';
             return `<div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;height:22px;line-height:22px;text-align:center;border-bottom:1px solid ${isLast?'#fbbf24':'#1c2333'}">
-              <span style="font-size:10.5px;font-weight:700;cursor:${cancelHtml?'pointer':'default'}" ${cancelHtml?`onclick="cancelDomPrice(${px})"`:''}>${cancelHtml}</span>
+              <span style="font-size:10px;font-weight:700;cursor:${cancelHtml?'pointer':'default'}" ${ords.length?`onclick="cancelDomPrice(${px})"`:(cancelHtml?`onclick="toast('未排队隐藏单：到该价位附近才挂，可能随躲单/移单调整')"`:'')}>${cancelHtml}</span>
               <span style="background:${buyBg};color:#fff;font-weight:700;cursor:pointer" onclick="domOrder('Buy',${px})">${bVol||''}</span>
               <span style="background:${sellBg};color:#fff;font-weight:700;cursor:pointer" onclick="domOrder('Sell',${px})">${aVol||''}</span>
               <span style="font-weight:${isLast?800:600};color:${isLast?'#fbbf24':(isAsk?'#26a69a':'var(--txt)')};${isLast?'background:rgba(66,32,6,0.65);box-shadow:inset 0 0 0 1px #fbbf24':''}">${px}</span>
