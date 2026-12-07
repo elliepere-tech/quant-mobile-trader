@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import datetime, timedelta
 import json
 import math
 import os
@@ -813,6 +814,13 @@ class TqGatewayCore:
                 }
             )
 
+        now_dt = datetime.now()
+        if now_dt.hour >= 18:
+            session_start_dt = now_dt.replace(hour=18, minute=0, second=0, microsecond=0)
+        else:
+            session_start_dt = (now_dt - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
+        session_start_ns = int(session_start_dt.timestamp() * 1_000_000_000)
+
         trades_out = []
         if trades_map:
             t_items = sorted(
@@ -823,6 +831,9 @@ class TqGatewayCore:
             for tid, tr_obj in t_items:
                 raw_tr_sym = f"{getattr(tr_obj, 'exchange_id', '')}.{getattr(tr_obj, 'instrument_id', '')}"
                 t_ns = safe_int(getattr(tr_obj, "trade_date_time", 0))
+                # 18:00 盘后结算切日：18:00 之后只保留本夜盘起（>= 今日18:00）的成交，避免把已结算的日盘成交带入今晚盘前
+                if t_ns > 0 and t_ns < session_start_ns:
+                    continue
                 t_str = ""
                 if t_ns > 0:
                     try:
