@@ -431,20 +431,31 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                             ),
                             child: Row(
                               children: [
-                                // 可撤列
+                                // 可撤列（纯数字：红买/绿卖，点击撤该价位挂单）
                                 Expanded(
                                   flex: 2,
                                   child: InkWell(
                                     onTap: ords.isEmpty ? null : () => _cancelAtPrice(ords),
                                     child: Center(
-                                      child: Text(
-                                        ords.isEmpty ? '' : '${buyOrdVol > 0 ? "买$buyOrdVol" : ""}${sellOrdVol > 0 ? "卖$sellOrdVol" : ""}',
-                                        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFFFCA5A5)),
-                                      ),
+                                      child: ords.isEmpty
+                                          ? const SizedBox.shrink()
+                                          : RichText(
+                                              text: TextSpan(
+                                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                                                children: [
+                                                  if (buyOrdVol > 0)
+                                                    TextSpan(text: '$buyOrdVol', style: const TextStyle(color: Color(0xFFEF5350))),
+                                                  if (buyOrdVol > 0 && sellOrdVol > 0)
+                                                    TextSpan(text: '/', style: TextStyle(color: pal.textSecondary)),
+                                                  if (sellOrdVol > 0)
+                                                    TextSpan(text: '$sellOrdVol', style: const TextStyle(color: Color(0xFF26A69A))),
+                                                ],
+                                              ),
+                                            ),
                                     ),
                                   ),
                                 ),
-                                // 买入列（点击按该价买入）
+                                // 买入列（点击按该价买入，保持干净仅显示盘口买量）
                                 Expanded(
                                   flex: 2,
                                   child: InkWell(
@@ -462,7 +473,7 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                                     ),
                                   ),
                                 ),
-                                // 卖出列（点击按该价卖出）
+                                // 卖出列（点击按该价卖出，保持干净仅显示盘口卖量）
                                 Expanded(
                                   flex: 2,
                                   child: InkWell(
