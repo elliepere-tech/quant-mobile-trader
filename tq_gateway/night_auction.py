@@ -234,15 +234,34 @@ class WalletEngine(object):
         q = it["quote"]
         if q is None:
             return
-        pc = self._num(getattr(q, "pre_close", None))
-        if pc is None or pc <= 0:
-            pc = self._num(getattr(q, "pre_settlement", None))
+        now_hhmm = time.strftime("%H:%M")
+        close_px = self._num(getattr(q, "close", None))
+        last_px = self._num(getattr(q, "last_price", None))
+        pre_close_px = self._num(getattr(q, "pre_close", None))
+        pre_settle_px = self._num(getattr(q, "pre_settlement", None))
+
+        # 15:00~20:55 盘后夜盘开盘前，TqApi 的 pre_close 往往还是前一日的旧昨收，
+        # 此时当日 15:00 收盘价在 q.close 或 q.last_price 上，需优先读取并缓存；
+        # 20:55 进入新交易日集合竞价后 q.close 归 NaN，TqApi 的 q.pre_close 会切换为 15:00 收盘价。
+        if close_px is not None and close_px > 0:
+            pc = close_px
+            it["cached_day_close"] = close_px
+        elif "15:00" <= now_hhmm < "20:55" and last_px is not None and last_px > 0:
+            pc = last_px
+            it["cached_day_close"] = last_px
+        elif pre_close_px is not None and pre_close_px > 0:
+            pc = pre_close_px
+        elif it.get("cached_day_close"):
+            pc = it["cached_day_close"]
+        else:
+            pc = pre_settle_px
+
         it["pre_close"] = pc
         it["tick"] = self._num(getattr(q, "price_tick", None)) or 1.0
         it["mult"] = self._num(getattr(q, "volume_multiple", None)) or 1.0
         it["upper"] = self._num(getattr(q, "upper_limit", None))
         it["lower"] = self._num(getattr(q, "lower_limit", None))
-        it["last"] = self._num(getattr(q, "last_price", None))
+        it["last"] = last_px
 
     def _clamp(self, it: Dict[str, Any], px: float) -> float:
         """钳到涨跌停板内（B5 教训：超板连拒会熔断）。"""
