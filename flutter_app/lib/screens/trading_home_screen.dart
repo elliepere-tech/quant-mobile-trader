@@ -646,8 +646,10 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Center(child: Text('暂无成交记录', style: TextStyle(color: pal.textSecondary, fontSize: 12))),
           )
-        else
+        else ...[
+          _buildFillSummaryCard(filledOrders),
           for (final o in filledOrders.take(30)) _buildOrderTile(o),
+        ],
         const SizedBox(height: 12),
         Text('当前挂单 (${workingOrders.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
         const SizedBox(height: 6),
@@ -732,9 +734,106 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     );
   }
 
+  static String _zhStatus(String s) {
+    switch (s) {
+      case 'Filled':
+        return '已成交';
+      case 'Working':
+        return '挂单中';
+      case 'Cancelled':
+        return '已撤单';
+      case 'Rejected':
+        return '已拒单';
+      default:
+        return s;
+    }
+  }
+
+  static String _zhSource(String s) {
+    switch (s.toLowerCase()) {
+      case 'live':
+        return '实盘';
+      case 'sim':
+        return '模拟';
+      case 'manual':
+        return '手动';
+      case 'grid':
+        return '网格';
+      case 'gateway':
+        return '网关';
+      case 'auction':
+        return '竞价';
+      default:
+        return s;
+    }
+  }
+
+  Widget _buildFillSummaryCard(List<OrderRecord> filledOrders) {
+    final pal = _ctrl.palette;
+    final bySym = <String, Map<String, List<double>>>{};
+    var totalLots = 0;
+    for (final o in filledOrders) {
+      final vol = o.filledVolume > 0 ? o.filledVolume : o.volume;
+      final px = o.filledPrice > 0 ? o.filledPrice : o.price;
+      totalLots += vol;
+      final dirKey = '${o.side == 'Buy' ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}';
+      final symMap = bySym.putIfAbsent(o.symbol, () => {});
+      final agg = symMap.putIfAbsent(dirKey, () => [0.0, 0.0]);
+      agg[0] += vol;
+      agg[1] += vol * px;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: pal.cardBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFFCA28).withOpacity(0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('成交汇总', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
+              Text('共 ${filledOrders.length} 笔 · 合计 $totalLots 手', style: TextStyle(fontSize: 11, color: pal.textSecondary)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final entry in bySym.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(entry.key, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
+                  for (final d in entry.value.entries)
+                    Text(
+                      '${d.key} ${d.value[0].toInt()}手@${(d.value[1] / d.value[0]).toStringAsFixed(1)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: d.key.startsWith('买') ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildOrderTile(OrderRecord o) {
     final pal = _ctrl.palette;
     final isBuy = o.side == 'Buy';
+    final showVol = o.filledVolume > 0 ? o.filledVolume : o.volume;
+    final showPx = o.filledPrice > 0 ? o.filledPrice : o.price;
+    final stZh = _zhStatus(o.status);
+    final srcZh = _zhSource(o.source);
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -758,8 +857,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${o.symbol}  ${o.volume}手 @ ${o.price.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: pal.textPrimary)),
-                Text('${o.source} · ${o.message}', style: TextStyle(fontSize: 10, color: pal.textSecondary)),
+                Text('${o.symbol}  $showVol手 @ ${showPx.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: pal.textPrimary)),
+                Text('$srcZh · ${o.message.isNotEmpty ? o.message : stZh}', style: TextStyle(fontSize: 10, color: pal.textSecondary)),
               ],
             ),
           ),
@@ -769,7 +868,14 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
               child: const Text('撤单', style: TextStyle(fontSize: 11)),
             )
           else
-            Text(o.status, style: TextStyle(fontSize: 11, color: pal.textSecondary)),
+            Text(
+              stZh,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: o.status == 'Filled' ? FontWeight.w600 : FontWeight.normal,
+                color: o.status == 'Filled' ? const Color(0xFF4ADE80) : pal.textSecondary,
+              ),
+            ),
         ],
       ),
     );

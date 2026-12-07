@@ -1666,11 +1666,43 @@ function renderTradeTab(box, q) {
   if (state.showKline) drawKline();
 }
 
+function zhStatus(s) {
+  return ({ Filled: '已成交', Working: '挂单中', Cancelled: '已撤单', Rejected: '已拒单' })[s] || s || '';
+}
+function zhSource(s) {
+  return ({ live: '实盘', sim: '模拟', manual: '手动', grid: '网格', gateway: '网关', auction: '竞价' })[String(s || '').toLowerCase()] || s || '';
+}
+
 function renderPosTab(box) {
   const posList = Object.values(state.positions);
   const workingList = state.orders.filter(o => o.status === 'Working');
   const filledList = state.orders.filter(o => (o.filledVol || 0) > 0 || o.status === 'Filled');
   const otherList = state.orders.filter(o => o.status !== 'Working' && (o.filledVol || 0) === 0 && o.status !== 'Filled');
+
+  const fillAgg = {};
+  let totalFillLots = 0;
+  filledList.forEach(o => {
+    const v = o.filledVol || o.vol || 0;
+    const p = o.filledPx || o.px || 0;
+    totalFillLots += v;
+    const dk = (o.side === 'Buy' ? '买' : '卖') + (o.offset === 'Open' ? '开' : '平');
+    if (!fillAgg[o.sym]) fillAgg[o.sym] = {};
+    if (!fillAgg[o.sym][dk]) fillAgg[o.sym][dk] = [0, 0];
+    fillAgg[o.sym][dk][0] += v;
+    fillAgg[o.sym][dk][1] += v * p;
+  });
+
+  const fillSummaryHtml = filledList.length ? `<div class="card" style="padding:8px 10px;border-color:rgba(251,191,36,0.45);margin-bottom:6px">
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px">
+      <b style="color:var(--warn)">成交汇总</b>
+      <span class="small">共 ${filledList.length} 笔 · 合计 ${totalFillLots} 手</span>
+    </div>
+    ${Object.entries(fillAgg).map(([sym, dirs]) => `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:11px;margin-top:2px">
+      <b>${sym}</b>
+      ${Object.entries(dirs).map(([dk, [lv, amt]]) => `<span class="${dk.startsWith('买')?'up':'dn'}">${dk} ${lv}手@${(amt/Math.max(1,lv)).toFixed(1)}</span>`).join('')}
+    </div>`).join('')}
+  </div>` : '';
+
   box.innerHTML = `
     <div class="small" style="margin-bottom:6px">当前持仓 (${posList.length})</div>
     ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : posList.map(p => {
@@ -1684,9 +1716,10 @@ function renderPosTab(box) {
       </div>`;
     }).join('')}
     <div class="small" style="margin:10px 0 6px;color:var(--warn)">成交记录 (${filledList.length})</div>
+    ${fillSummaryHtml}
     ${filledList.length === 0 ? '<div class="card small" style="text-align:center">暂无成交记录</div>' : filledList.slice(0, 30).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px;border-color:#2b3854">
       <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> <b>${o.sym}</b> ${o.filledVol||o.vol}手 @ <b>${o.filledPx||o.px}</b></span>
-      <span class="small" style="color:#4ade80">${o.source} · 已成</span>
+      <span class="small" style="color:#4ade80">${zhSource(o.source)} · 已成交</span>
     </div>`).join('')}
     <div class="small" style="margin:10px 0 6px">当前挂单 (${workingList.length})</div>
     ${workingList.length === 0 ? '<div class="card small" style="text-align:center">暂无挂单</div>' : workingList.slice(0, 30).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px">
@@ -1695,7 +1728,7 @@ function renderPosTab(box) {
     </div>`).join('')}
     ${otherList.length ? `<div class="small" style="margin:10px 0 6px">已撤 / 其它委托 (${otherList.length})</div>` + otherList.slice(0, 10).map(o => `<div class="card" style="padding:6px 10px;display:flex;justify-content:space-between;font-size:10.5px;opacity:0.75">
       <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> ${o.sym} ${o.vol}手 @ ${o.px}</span>
-      <span class="small">${o.ts || o.status}</span>
+      <span class="small">${zhSource(o.source)} · ${zhStatus(o.status)}</span>
     </div>`).join('') : ''}`;
 }
 
