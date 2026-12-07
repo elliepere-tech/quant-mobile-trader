@@ -29,8 +29,8 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.25';
-  static const int currentBuild = 27;
+  static const String currentVersion = '0.2.26';
+  static const int currentBuild = 28;
 
   static const String defaultCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';
@@ -167,7 +167,11 @@ class AppUpdater {
       }
 
       final dir = await getTemporaryDirectory();
-      final apkFile = File('${dir.path}/quant_mobile_update.apk');
+      final safeVer = info.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
+      final apkFile = File('${dir.path}/quant_mobile_update_$safeVer.apk');
+      if (await apkFile.exists()) {
+        await apkFile.delete();
+      }
       final sink = apkFile.openWrite();
       final total = resp.contentLength;
       var received = 0;

@@ -297,6 +297,7 @@ class TqGatewayCore:
                 self.symbols = valid_symbols
                 account = api.get_account()
                 orders_map = api.get_order()
+                trades_map = api.get_trade() if hasattr(api, "get_trade") else {}
 
                 self.night_auction.bind_api(api, broker_label=self.broker_label, mode=self.mode)
 
@@ -328,7 +329,7 @@ class TqGatewayCore:
                         if last_p != 0 or "SPC" in sym:
                             self._evaluate_grids(api, sym, q, last_p)
 
-                    snap = self._build_snapshot(quotes, klines, account, positions, orders_map)
+                    snap = self._build_snapshot(quotes, klines, account, positions, orders_map, trades_map)
                     with self._lock:
                         self._latest_snapshot = snap
                         self._error = None
@@ -658,6 +659,7 @@ class TqGatewayCore:
         account: Any,
         positions: Dict[str, Any],
         orders_map: Dict[str, Any],
+        trades_map: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         instruments_out = []
         quotes_out = []
@@ -773,7 +775,15 @@ class TqGatewayCore:
                 )
 
         orders_out = []
-        for oid, ord_obj in list(orders_map.items())[-80:][::-1]:
+        working_items = []
+        other_items = []
+        for oid, ord_obj in list(orders_map.items())[::-1]:
+            status_raw = str(getattr(ord_obj, "status", "FINISHED"))
+            if status_raw == "ALIVE" and not getattr(ord_obj, "is_dead", False):
+                working_items.append((oid, ord_obj))
+            elif len(other_items) < 500:
+                other_items.append((oid, ord_obj))
+        for oid, ord_obj in working_items + other_items:
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
             vol_orig = safe_int(getattr(ord_obj, "volume_orign", 0))
             vol_left = safe_int(getattr(ord_obj, "volume_left", 0))
@@ -802,6 +812,36 @@ class TqGatewayCore:
                 }
             )
 
+        trades_out = []
+        if trades_map:
+            t_items = sorted(
+                trades_map.items(),
+                key=lambda kv: safe_int(getattr(kv[1], "trade_date_time", 0)),
+                reverse=True,
+            )
+            for tid, tr_obj in t_items:
+                raw_tr_sym = f"{getattr(tr_obj, 'exchange_id', '')}.{getattr(tr_obj, 'instrument_id', '')}"
+                t_ns = safe_int(getattr(tr_obj, "trade_date_time", 0))
+                t_str = ""
+                if t_ns > 0:
+                    try:
+                        t_str = datetime.fromtimestamp(t_ns / 1_000_000_000).strftime("%H:%M:%S")
+                    except Exception:
+                        t_str = ""
+                trades_out.append(
+                    {
+                        "id": str(tid),
+                        "order_id": str(getattr(tr_obj, "order_id", "")),
+                        "symbol": normalize_ui_symbol(raw_tr_sym),
+                        "side": "Buy" if getattr(tr_obj, "direction", "BUY") == "BUY" else "Sell",
+                        "offset": "Open" if str(getattr(tr_obj, "offset", "OPEN")).upper() == "OPEN" else "Close",
+                        "volume": safe_int(getattr(tr_obj, "volume", 0)),
+                        "price": safe_float(getattr(tr_obj, "price", 0.0)),
+                        "time": t_str,
+                        "source": self.mode,
+                    }
+                )
+
         static_bal = safe_float(getattr(account, "static_balance", self.init_balance), self.init_balance)
         equity = safe_float(getattr(account, "balance", static_bal), static_bal)
         return {
@@ -824,6 +864,7 @@ class TqGatewayCore:
             },
             "positions": positions_out,
             "orders": orders_out,
+            "trades": trades_out,
             "grids": [g.to_dict() for g in self._grids],
             "advanced_grids": self.dynamic_grids.list_dicts(),
             "night_auction": self.night_auction.snapshot(),
@@ -927,6 +968,7 @@ class TqGatewayCore:
             "account": snap["account"],
             "positions": snap["positions"],
             "orders": snap["orders"],
+            "trades": snap.get("trades", []),
             "grids": snap["grids"],
             "advanced_grids": snap["advanced_grids"],
             "night_auction": snap["night_auction"],

@@ -911,6 +911,7 @@ class EngineSnapshot {
   final AccountSummary account;
   final List<PositionRecord> positions;
   final List<OrderRecord> orders;
+  final List<OrderRecord> trades;
   final List<GridStrategy> grids;
   final List<AdvancedGridStrategy> advancedGrids;
   final NightAuctionState? nightAuction;
@@ -926,6 +927,7 @@ class EngineSnapshot {
     required this.account,
     required this.positions,
     required this.orders,
+    this.trades = const [],
     required this.grids,
     this.advancedGrids = const [],
     this.nightAuction,
@@ -943,6 +945,7 @@ class EngineSnapshot {
     });
 
     final rawAdv = j['advanced_grids'] as List? ?? const [];
+    final rawTrades = j['trades'] as List? ?? const [];
     final rawAuction = j['night_auction'] as Map<String, dynamic>?;
 
     return EngineSnapshot(
@@ -954,6 +957,23 @@ class EngineSnapshot {
       positions:
           (j['positions'] as List).map((e) => PositionRecord.fromJson(e)).toList(),
       orders: (j['orders'] as List).map((e) => OrderRecord.fromJson(e)).toList(),
+      trades: rawTrades
+          .whereType<Map>()
+          .map((e) => OrderRecord(
+                id: '${e['id'] ?? ''}',
+                symbol: '${e['symbol'] ?? ''}',
+                side: '${e['side'] ?? 'Buy'}',
+                offset: '${e['offset'] ?? 'Open'}',
+                priceMode: 'Limit',
+                price: (e['price'] as num?)?.toDouble() ?? 0.0,
+                volume: (e['volume'] as num?)?.toInt() ?? 0,
+                filledVolume: (e['volume'] as num?)?.toInt() ?? 0,
+                filledPrice: (e['price'] as num?)?.toDouble() ?? 0.0,
+                status: 'Filled',
+                source: '${e['source'] ?? 'live'}',
+                message: '${e['time'] ?? '已成交'}',
+              ))
+          .toList(),
       grids: (j['grids'] as List).map((e) => GridStrategy.fromJson(e)).toList(),
       advancedGrids: rawAdv
           .whereType<Map>()

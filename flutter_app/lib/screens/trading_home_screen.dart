@@ -613,7 +613,9 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     final pal = _ctrl.palette;
     final positions = _ctrl.snapshot.positions;
     final orders = _ctrl.snapshot.orders;
-    final filledOrders = orders.where((o) => o.filledVolume > 0 || o.status == 'Filled').toList();
+    final filledOrders = _ctrl.snapshot.trades.isNotEmpty
+        ? _ctrl.snapshot.trades
+        : orders.where((o) => o.filledVolume > 0 || o.status == 'Filled').toList();
     final workingOrders = orders.where((o) => o.status == 'Working').toList();
     final otherOrders = orders.where((o) => o.status != 'Working' && o.filledVolume == 0 && o.status != 'Filled').toList();
 

@@ -1085,6 +1085,7 @@ class TradingController extends ChangeNotifier {
   AccountSummary? _cloudAccount;
   List<PositionRecord> _cloudPositions = [];
   List<OrderRecord> _cloudOrders = [];
+  List<OrderRecord> _cloudTrades = [];
   List<Instrument>? _cloudInstruments;
   List<QuoteTick>? _cloudQuotes;
   Map<String, List<KlineBar>>? _cloudKlines;
@@ -1833,6 +1834,7 @@ class TradingController extends ChangeNotifier {
         final rawAcc = decoded['account'] as Map<String, dynamic>?;
         final rawPos = decoded['positions'] as List?;
         final rawOrd = decoded['orders'] as List?;
+        final rawTrades = decoded['trades'] as List?;
 
         if (rawInst != null && rawInst.isNotEmpty) {
           _cloudInstruments = rawInst.whereType<Map>().map((e) => Instrument.fromJson(Map<String, dynamic>.from(e))).toList();
@@ -1857,6 +1859,25 @@ class TradingController extends ChangeNotifier {
         }
         if (rawOrd != null) {
           _cloudOrders = rawOrd.whereType<Map>().map((e) => OrderRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+        }
+        if (rawTrades != null) {
+          _cloudTrades = rawTrades
+              .whereType<Map>()
+              .map((e) => OrderRecord(
+                    id: '${e['id'] ?? ''}',
+                    symbol: '${e['symbol'] ?? ''}',
+                    side: '${e['side'] ?? 'Buy'}',
+                    offset: '${e['offset'] ?? 'Open'}',
+                    priceMode: 'Limit',
+                    price: (e['price'] as num?)?.toDouble() ?? 0.0,
+                    volume: (e['volume'] as num?)?.toInt() ?? 0,
+                    filledVolume: (e['volume'] as num?)?.toInt() ?? 0,
+                    filledPrice: (e['price'] as num?)?.toDouble() ?? 0.0,
+                    status: 'Filled',
+                    source: '${e['source'] ?? 'live'}',
+                    message: '${e['time'] ?? '已成交'}',
+                  ))
+              .toList();
         }
         cloudStrategies = rawAdv
             .whereType<Map>()
@@ -2042,6 +2063,7 @@ class TradingController extends ChangeNotifier {
       account: _cloudAccount ?? base.account,
       positions: _cloudPositions,
       orders: _cloudOrders,
+      trades: _cloudTrades,
       grids: base.grids,
       advancedGrids: cloudStrategies,
       nightAuction: cloudNightAuction,
@@ -2186,6 +2208,7 @@ class TradingController extends ChangeNotifier {
     _cloudAccount = null;
     _cloudPositions = [];
     _cloudOrders = [];
+    _cloudTrades = [];
     _cloudInstruments = null;
     _cloudQuotes = null;
     _cloudKlines = null;
