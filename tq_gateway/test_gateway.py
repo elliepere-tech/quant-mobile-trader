@@ -397,6 +397,9 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     api = FakeApi()
     dt_in_sess = datetime(2026, 12, 7, 21, 15, 0)
     mgr.toggle("STR_Y_LONG", api=api, quotes=api.quotes)
+    y_long_cfg = mgr.find("STR_Y_LONG")
+    assert y_long_cfg is not None
+    y_long_cfg.stealth_open = False
     mgr.evaluate_all(api, api.quotes, now_dt=dt_in_sess)
     y_long = mgr.find("STR_Y_LONG")
     assert y_long is not None and y_long.open_order_id is not None
@@ -430,6 +433,19 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     mgr.evaluate_all(api, api.quotes, now_dt=dt_next_sess)
     check("全仓位真空重排拉远端开仓单至对手价 ask1=8358", y_long.rearrange_count >= 1 and y_long.next_open_price == 8358.0, f"cnt={y_long.rearrange_count} px={y_long.next_open_price}")
 
+    # Rule E2: 隐身盘口开仓模式 (ask1 > open_px 时不预挂单，ask1 <= open_px 时才触发)
+    y_long.stealth_open = True
+    y_long.open_order_id = None
+    y_long.next_open_price = 8350.0
+    api.quotes["DCE.y2705"].ask_price1 = 8356.0
+    api.quotes["DCE.y2705"].last_price = 8354.0
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 9, 5, 5))
+    check("隐身模式未触价(ask1=8356 > 8350)时不预挂开仓单", y_long.open_order_id is None)
+    api.quotes["DCE.y2705"].ask_price1 = 8350.0
+    api.quotes["DCE.y2705"].last_price = 8348.0
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 9, 5, 10))
+    check("隐身模式盘口触价(ask1=8350 <= 8350)后立即发单", y_long.open_order_id is not None)
+
     # Rule F: 90% 滚动移单 (occ >= 90%, roll_acc_pts >= need -> move shallowest TP closer)
     y_long.plan_lots = 10
     y_long.entries = [
@@ -445,6 +461,7 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     # Rule G: SHFE.ag2703 CLOSETODAY + 02:29 close cancel
     ag_long = mgr.find("STR_AG_LONG")
     assert ag_long is not None
+    ag_long.stealth_open = False
     mgr.toggle("STR_AG_LONG", api=api, quotes=api.quotes)
     mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 1, 15, 0))
     ag_open = api.orders[ag_long.open_order_id]
@@ -553,7 +570,7 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
                 got_401 = e.code == 401
             check("8766 Hub 错误/缺口令返回 401", got_401)
             hub_http = json.loads(urllib.request.urlopen("http://127.0.0.1:18766/hubstate?token=tok_test").read())
-            check("8766 HTTP 实测返回 8 个策略", len(hub_http["advanced_grids"]) == 8)
+            check("8766 HTTP 实测返回 6 个策略", len(hub_http["advanced_grids"]) == 6)
             html = urllib.request.urlopen("http://127.0.0.1:18766/wallet?token=tok_test").read().decode()
             check("8766 /wallet 夜盘竞价看板网页可用", "夜盘竞价" in html and "设置区" in html)
         finally:

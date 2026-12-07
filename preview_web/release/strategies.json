@@ -1,7 +1,12 @@
 {
-  "strategy_version": "2026.12.06.2",
-  "notes": "删去rb2705、补齐y2705、p/y默认2t步长(4点)、100手、开仓跳3格+单价硬上限<=2笔、止盈合并上限<=3笔、收盘前1分钟自动撤单、同步夜盘竞价(开盘捡钱包)",
+  "strategy_version": "2026.12.07.1",
+  "notes": "新增隐身盘口开仓(ask1/bid1触价+6t流速静默等着不买)+15分钟线前8根K线破位停开新仓(止盈照常)，保留2t步长/100手/跳3格<=2笔/止盈<=3笔",
   "rules": {
+    "stealthOpen": true,
+    "flowDodgeTicks": 6,
+    "breakdownPauseEnable": true,
+    "breakdownBarMinutes": 15,
+    "breakdownLookbackBars": 8,
     "openJumpSteps": 3,
     "openMaxPerPrice": 2,
     "tpMaxPerPrice": 3,

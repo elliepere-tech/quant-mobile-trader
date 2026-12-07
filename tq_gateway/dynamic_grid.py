@@ -159,6 +159,9 @@ class DynamicGridStrategy:
     px_floor: Optional[float] = None
     px_ceil: Optional[float] = None
     active: bool = False
+    stealth_open: bool = True
+    flow_dodge_ticks: int = 6
+    breakdown_pause_enable: bool = True
 
     # Runtime state
     next_open_price: float = 0.0
@@ -185,6 +188,7 @@ class DynamicGridStrategy:
     last_retry_ts: float = 0.0
     flow_hold_until: float = 0.0
     reconciled_on_start: bool = False
+    breakdown_paused: bool = False
 
     @property
     def held_lots(self) -> int:
@@ -212,6 +216,10 @@ class DynamicGridStrategy:
             "px_floor": self.px_floor,
             "px_ceil": self.px_ceil,
             "active": self.active,
+            "stealth_open": self.stealth_open,
+            "flow_dodge_ticks": self.flow_dodge_ticks,
+            "breakdown_pause_enable": self.breakdown_pause_enable,
+            "breakdown_paused": self.breakdown_paused,
             "next_open_price": self.next_open_price,
             "active_sell_gap": self.active_sell_gap,
             "active_buy_gap": self.active_buy_gap,
@@ -257,6 +265,9 @@ class DynamicGridStrategy:
             px_floor=opt_float(d.get("px_floor", d.get("pxFloor"))),
             px_ceil=opt_float(d.get("px_ceil", d.get("pxCeil"))),
             active=bool(d.get("active", False)),
+            stealth_open=bool(d.get("stealth_open", d.get("stealthOpen", True))),
+            flow_dodge_ticks=max(1, safe_int(d.get("flow_dodge_ticks", d.get("flowDodgeTicks")), 6)),
+            breakdown_pause_enable=bool(d.get("breakdown_pause_enable", d.get("breakdownPauseEnable", True))),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
             active_buy_gap=safe_int(d.get("active_buy_gap", d.get("activeBuyGap")), 6 if direction == "Long" else 7),
@@ -1056,6 +1067,8 @@ class DynamicGridManager(object):
             changed = self._scan_trades(api, quotes, now_ms)
             if not hasattr(self, "_flow_windows"):
                 self._flow_windows: Dict[str, List[tuple[float, float]]] = {}
+            if not hasattr(self, "_bars_15m"):
+                self._bars_15m: Dict[str, List[List[float]]] = {}  # [bucket_id, o, h, l, c]
 
             for g in self.strategies:
                 if self._reconcile_dead_orders(api, g, now_sec):
@@ -1171,14 +1184,56 @@ class DynamicGridManager(object):
                         g.effective_step_ticks = self.resolve_step_ticks(g, held)
                         g.reconciled_on_start = True
 
-                # 流速躲避（2秒内单向移动 >= 10 tick -> 撤开仓挂单并静默20秒，防插针爆单）
+                # 15分钟 K 线实时聚合与破位停开检测（仅用已收盘 K 线，零未来函数）
+                bucket_15m = int(dt.timestamp() // 900)
+                sym_bars = self._bars_15m.setdefault(tq_sym, [])
+                if not sym_bars or sym_bars[-1][0] != bucket_15m:
+                    if sym_bars and g.breakdown_pause_enable and len(sym_bars) >= 9:
+                        closed = sym_bars[-1]
+                        prev8 = sym_bars[-9:-1]
+                        prev4 = sym_bars[-4:]
+                        _, bo, _, _, bc = closed
+                        if is_long:
+                            min8 = min(x[3] for x in prev8)
+                            mid4 = (max(x[2] for x in prev4) + min(x[3] for x in prev4)) * 0.5
+                            if not g.breakdown_paused and bc < min8:
+                                g.breakdown_paused = True
+                                g.last_event = f"[15m破位停开] 收{bc:.1f}<前8低{min8:.1f}，暂停开新多(止盈照常)"
+                                changed = True
+                            elif g.breakdown_paused and bc > bo and bc > mid4:
+                                g.breakdown_paused = False
+                                g.last_event = f"[15m企稳恢复] 阳线站上中轨{mid4:.1f}，恢复开仓"
+                                changed = True
+                        else:
+                            max8 = max(x[2] for x in prev8)
+                            mid4 = (max(x[2] for x in prev4) + min(x[3] for x in prev4)) * 0.5
+                            if not g.breakdown_paused and bc > max8:
+                                g.breakdown_paused = True
+                                g.last_event = f"[15m突破停开] 收{bc:.1f}>前8高{max8:.1f}，暂停开新空(止盈照常)"
+                                changed = True
+                            elif g.breakdown_paused and bc < bo and bc < mid4:
+                                g.breakdown_paused = False
+                                g.last_event = f"[15m企稳恢复] 阴线跌破中轨{mid4:.1f}，恢复开仓"
+                                changed = True
+                    sym_bars.append([bucket_15m, last_p, last_p, last_p, last_p])
+                    if len(sym_bars) > 32:
+                        sym_bars.pop(0)
+                else:
+                    cur_b = sym_bars[-1]
+                    if last_p > cur_b[2]:
+                        cur_b[2] = last_p
+                    if last_p < cur_b[3]:
+                        cur_b[3] = last_p
+                    cur_b[4] = last_p
+
+                # 流速躲避（2秒内单向移动 >= flow_dodge_ticks -> 撤开仓挂单并静默20秒，隐身等着不买）
                 fw = self._flow_windows.setdefault(g.id, [])
                 fw.append((now_sec, last_p))
                 while fw and now_sec - fw[0][0] > 2.0:
                     fw.pop(0)
                 if len(fw) >= 2:
                     span = max(x[1] for x in fw) - min(x[1] for x in fw)
-                    if span >= 10.0 * tick and now_sec >= g.flow_hold_until:
+                    if span >= float(max(1, g.flow_dodge_ticks)) * tick and now_sec >= g.flow_hold_until:
                         g.flow_hold_until = now_sec + 20.0
                         if g.open_order_id and not g.open_cancelling:
                             if self._cancel_oid(api, g.open_order_id):
@@ -1186,9 +1241,10 @@ class DynamicGridManager(object):
                                 g.open_order_price = None
                             else:
                                 g.open_cancelling = True
-                        g.last_event = f"[流速躲避] 2秒急变{span:.1f}点，撤开仓单静默20s"
+                        g.last_event = f"[流速躲避] 2秒急变{span:.1f}点，静默20s等着不开仓"
                         changed = True
                 flow_busy = now_sec < g.flow_hold_until
+                pause_open = flow_busy or (g.breakdown_pause_enable and g.breakdown_paused)
 
                 # 集合竞价 & 开盘首分钟禁止报新单
                 if is_in_call_auction(dt):
@@ -1255,7 +1311,7 @@ class DynamicGridManager(object):
                                     changed = True
                         else:
                             g.roll_need_pts = 0.0
-                    elif g.roll_side == "low":
+                    elif g.roll_side == "low" and not pause_open:
                         give_up = abs(last_p - g.next_open_price)
                         pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                         g.roll_need_pts = give_up * g.lots_per_order * pct_factor
@@ -1280,9 +1336,9 @@ class DynamicGridManager(object):
                     g.roll_side = ""
                     g.roll_need_pts = 0.0
 
-                # 2. 全仓位真空重排（流速躲避期间冻结；单边区间：做多只拦ceil，做空只拦floor）
+                # 2. 全仓位真空重排（流速/15m破位期间冻结；单边区间：做多只拦ceil，做空只拦floor）
                 in_band_now = (g.px_ceil is None or last_p <= g.px_ceil) if is_long else (g.px_floor is None or last_p >= g.px_floor)
-                if not flow_busy and g.rearrange_enable and g.plan_lots > 0 and in_band_now and held + g.lots_per_order <= g.plan_lots:
+                if not pause_open and g.rearrange_enable and g.plan_lots > 0 and in_band_now and held + g.lots_per_order <= g.plan_lots:
                     no_fill_sec = (now_ms - g.last_fill_ms) / 1000.0
                     cool_sec = (now_ms - g.last_rearrange_ms) / 1000.0
                     vac = 8.0 * tick
@@ -1354,8 +1410,15 @@ class DynamicGridManager(object):
                         e.tp_price = tp_px
                         changed = True
 
-                # 4. 维护开仓挂单（流速躲避期间冻结 + 跳3格 + 单价硬上限<=2笔 + 单边区间与计划手数守卫）
-                if flow_busy or g.open_cancelling:
+                # 4. 维护开仓挂单（流速/15m破位期间暂停新开 + 隐身盘口触价 + 跳3格 + 单价硬上限<=2笔）
+                if pause_open or g.open_cancelling:
+                    if pause_open and g.open_order_id and not g.open_cancelling:
+                        if self._cancel_oid(api, g.open_order_id):
+                            g.open_order_id = None
+                            g.open_order_price = None
+                        else:
+                            g.open_cancelling = True
+                        changed = True
                     continue
                 if self.count_entries_at_price(g.entries, g.next_open_price, tick) >= 2:
                     base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
@@ -1395,6 +1458,14 @@ class DynamicGridManager(object):
 
                 if backoff_sec > 0 and now_sec - g.last_retry_ts < backoff_sec:
                     continue
+                if g.stealth_open:
+                    book_hit = (ask1 <= open_px) if is_long else (bid1 >= open_px)
+                    if not book_hit:
+                        continue
+                    send_px = min(open_px, math.ceil(ask1 / tick) * tick) if is_long else max(open_px, math.floor(bid1 / tick) * tick)
+                    send_px = round_to_tick(send_px, tick)
+                else:
+                    send_px = open_px
                 open_dir = "BUY" if is_long else "SELL"
                 oid = self._insert_order(
                     api,
@@ -1402,13 +1473,13 @@ class DynamicGridManager(object):
                     open_dir,
                     "OPEN",
                     g.lots_per_order,
-                    open_px,
-                    {"gid": g.id, "kind": "open", "price": open_px},
+                    send_px,
+                    {"gid": g.id, "kind": "open", "price": send_px},
                 )
                 if oid:
                     g.open_order_id = oid
-                    g.open_order_price = open_px
-                    g.last_event = f"挂{'买开' if is_long else '卖开'} {g.lots_per_order}手 @ {open_px:.1f} · 档位{sg}/{bg}"
+                    g.open_order_price = send_px
+                    g.last_event = f"{'隐身触发' if g.stealth_open else '挂'}{'买开' if is_long else '卖开'} {g.lots_per_order}手 @ {send_px:.1f} · 档位{sg}/{bg}"
                     changed = True
 
             if changed:
