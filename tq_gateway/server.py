@@ -1027,7 +1027,7 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
     if p in ("/planup", "/plandown"):
         val = safe_int(data.get("delta", data.get("raw", 1)), 1)
         delta = abs(val) if p == "/planup" else -abs(val)
-        core.enqueue_command({"action": "adjust_adv_grid_plan", "id": target_id, "delta": delta})
+        core.dynamic_grids.adjust_plan(target_id, delta)
         return {"ok": True}
     if p == "/toggle":
         payload = {"action": "toggle_adv_grid", "id": target_id}
@@ -1038,7 +1038,9 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
     if p == "/params":
         if target_id and "id" not in data:
             data["id"] = target_id
-        core.enqueue_command({"action": "update_adv_grid", "strategy": data})
+        core.dynamic_grids.update_params(data)
+        if data.get("symbol"):
+            core.enqueue_command({"action": "update_adv_grid", "strategy": {"id": target_id, "symbol": data["symbol"]}})
         return {"ok": True}
     if p == "/adv_create":
         core.enqueue_command({"action": "create_adv_grid", "strategy": data})

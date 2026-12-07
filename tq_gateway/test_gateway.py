@@ -519,8 +519,7 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
     check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 6 and len(hub["advanced_grids"]) == 6 and len(hub["night_auction"]["items"]) == 6)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
-    check("8766 /hubcmd 入队计划手数热调", res["ok"] is True and len(core._cmd_queue) == 1)
-    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
+    check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)
     check("计划手数热调生效 100->110", dm.find("STR_Y_LONG").plan_lots == 110)
 
     # Also test auction & dynamic grid WS/Hub dispatch commands

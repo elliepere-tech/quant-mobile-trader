@@ -1503,6 +1503,14 @@ class TradingController extends ChangeNotifier {
   }
 
   Future<void> startNightAuction() async {
+    if (isTqConnected && cloudNightAuction != null) {
+      cloudNightAuction = cloudNightAuction!.copyWith(
+        running: true,
+        ctrlState: 'running',
+        msg: '同步启动夜盘竞价...',
+      );
+      notifyListeners();
+    }
     if (_isHttpHubConnected) {
       await _postHubCmd('/auction/start', '{}');
       return;
@@ -1522,6 +1530,14 @@ class TradingController extends ChangeNotifier {
   }
 
   Future<void> stopNightAuction() async {
+    if (isTqConnected && cloudNightAuction != null) {
+      cloudNightAuction = cloudNightAuction!.copyWith(
+        running: false,
+        ctrlState: 'stopped',
+        msg: '同步停止夜盘竞价...',
+      );
+      notifyListeners();
+    }
     if (_isHttpHubConnected) {
       await _postHubCmd('/auction/stop', '{}');
       return;
@@ -2553,10 +2569,14 @@ class TradingController extends ChangeNotifier {
 
   void deleteAdvancedGrid(String id) {
     if (_isHttpHubConnected) {
+      cloudStrategies.removeWhere((g) => g.id == id);
+      notifyListeners();
       _postHubCmd('/adv_delete', jsonEncode({'id': id}), strategyId: id);
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
+      cloudStrategies.removeWhere((g) => g.id == id);
+      notifyListeners();
       _sendWs({'action': 'delete_adv_grid', 'id': id});
       return;
     }
