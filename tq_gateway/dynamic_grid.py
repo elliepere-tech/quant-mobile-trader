@@ -1145,6 +1145,11 @@ class DynamicGridManager(object):
                 if auction_blocking or (g.auto_session_enable and not is_in_trading_session(g.symbol, dt)):
                     c = self._cancel_strategy_orders(api, g)
                     g.last_fill_ms = now_ms  # 重置真空计时
+                    if not auction_blocking and dt.hour == 14 and dt.minute >= 59:
+                        g.active = False
+                        g.last_event = "[白盘收盘停止] 已撤单停机，下个交易日请手动开启"
+                        changed = True
+                        continue
                     new_note = (
                         "[让位竞价] 夜盘竞价运行中，21:01 后自动接管"
                         if auction_blocking
