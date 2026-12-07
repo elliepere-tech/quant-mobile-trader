@@ -1041,13 +1041,18 @@ class NightAuctionManager(object):
                     sym = str(r.get("symbol") or "").strip()
                     if not sym:
                         continue
-                    clean.append({
+                    item_cfg = {
                         "symbol": sym,
                         "buy_offset": float(r.get("buy_offset", -40)),
                         "sell_offset": float(r.get("sell_offset", 20)),
                         "lots": max(1, int(r.get("lots", w.get("lots_per_level", 5)))),
                         "enabled": bool(r.get("enabled", True)),
-                    })
+                    }
+                    if r.get("step") is not None:
+                        item_cfg["step"] = max(1, int(r["step"]))
+                    if r.get("levels") is not None:
+                        item_cfg["levels"] = max(1, int(r["levels"]))
+                    clean.append(item_cfg)
                 w["symbols"] = clean
             save_cfg(self.cfg_path, cfg)
             if self.eng is not None:

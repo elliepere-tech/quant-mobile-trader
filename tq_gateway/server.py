@@ -1080,8 +1080,8 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         core.enqueue_command({"action": "auction_stop"})
         return {"ok": True}
     if p in ("/auction/config", "/api/auction/config"):
-        core.enqueue_command({"action": "auction_save_config", "config": data})
-        return {"ok": True}
+        ok, msg = core.night_auction.save_config(data)
+        return {"ok": ok, "message": msg}
     return {"ok": False, "error": f"未知指令路径: {p}"}
 
 

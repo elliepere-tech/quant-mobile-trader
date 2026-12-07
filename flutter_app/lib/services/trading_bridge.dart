@@ -1541,6 +1541,10 @@ class TradingController extends ChangeNotifier {
 
   Future<void> saveNightAuctionConfig(NightAuctionState next) async {
     localNightAuction = next;
+    if (isTqConnected) {
+      cloudNightAuction = next;
+    }
+    notifyListeners();
     await _persistNightAuctionConfig(next);
     if (_isHttpHubConnected) {
       await _postHubCmd('/auction/config', jsonEncode(next.toConfigJson()));
@@ -1550,7 +1554,6 @@ class TradingController extends ChangeNotifier {
       _sendWs({'action': 'auction_save_config', 'config': next.toConfigJson()});
       return;
     }
-    notifyListeners();
     await refreshNightAuctionQuotes();
   }
 
