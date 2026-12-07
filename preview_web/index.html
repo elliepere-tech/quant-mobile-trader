@@ -1646,17 +1646,19 @@ function renderTradeTab(box, q) {
       }
     });
   });
-  const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
-  (state.nightAuction?.items || []).forEach(it => {
-    const itShort = (it.symbol || '').includes('.') ? it.symbol.split('.').pop() : it.symbol;
-    if (itShort !== shortSym || !it.enabled || it.finished) return;
-    (it.ladders || []).forEach(l => {
-      if (!l.price || !l.lots || l.status !== '待挂') return;
-      const k = Math.round(l.price / tick);
-      if (String(l.side || '').toUpperCase() === 'BUY') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + l.lots;
-      else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + l.lots;
+  if (state.nightAuction?.running) {
+    const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
+    (state.nightAuction.items || []).forEach(it => {
+      const itShort = (it.symbol || '').includes('.') ? it.symbol.split('.').pop() : it.symbol;
+      if (itShort !== shortSym || !it.enabled || it.finished) return;
+      (it.ladders || []).forEach(l => {
+        if (!l.price || !l.lots || l.status !== '待挂') return;
+        const k = Math.round(l.price / tick);
+        if (String(l.side || '').toUpperCase() === 'BUY') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + l.lots;
+        else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + l.lots;
+      });
     });
-  });
+  }
   const buyHiddenTotal = Object.values(hiddenBuyMap).reduce((s, v) => s + v, 0);
   const sellHiddenTotal = Object.values(hiddenSellMap).reduce((s, v) => s + v, 0);
 

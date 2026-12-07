@@ -187,17 +187,19 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
       }
     }
     final na = ctrl.nightAuction;
-    final shortSym = sym.contains('.') ? sym.split('.').last : sym;
-    for (final item in na.items) {
-      final itemShort = item.symbol.contains('.') ? item.symbol.split('.').last : item.symbol;
-      if (itemShort != shortSym || !item.enabled || item.finished) continue;
-      for (final l in item.effectiveLadders(na.levels, na.step)) {
-        if (l.price == null || l.lots <= 0 || l.status != '待挂') continue;
-        final k = (l.price! / tick).round();
-        if (l.side.toUpperCase() == 'BUY') {
-          hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + l.lots;
-        } else {
-          hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + l.lots;
+    if (na.running) {
+      final shortSym = sym.contains('.') ? sym.split('.').last : sym;
+      for (final item in na.items) {
+        final itemShort = item.symbol.contains('.') ? item.symbol.split('.').last : item.symbol;
+        if (itemShort != shortSym || !item.enabled || item.finished) continue;
+        for (final l in item.effectiveLadders(na.levels, na.step)) {
+          if (l.price == null || l.lots <= 0 || l.status != '待挂') continue;
+          final k = (l.price! / tick).round();
+          if (l.side.toUpperCase() == 'BUY') {
+            hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + l.lots;
+          } else {
+            hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + l.lots;
+          }
         }
       }
     }
