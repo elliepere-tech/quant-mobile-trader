@@ -613,6 +613,9 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
     final pal = _ctrl.palette;
     final positions = _ctrl.snapshot.positions;
     final orders = _ctrl.snapshot.orders;
+    final filledOrders = orders.where((o) => o.filledVolume > 0 || o.status == 'Filled').toList();
+    final workingOrders = orders.where((o) => o.status == 'Working').toList();
+    final otherOrders = orders.where((o) => o.status != 'Working' && o.filledVolume == 0 && o.status != 'Filled').toList();
 
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -630,21 +633,37 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
         ),
         if (positions.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Center(child: Text('暂无持仓', style: TextStyle(color: pal.textSecondary))),
           )
         else
           for (final p in positions) _buildPositionTile(p),
         const SizedBox(height: 12),
-        Text('最近委托 / 成交 (${orders.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
+        Text('成交记录 (${filledOrders.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
         const SizedBox(height: 6),
-        if (orders.isEmpty)
+        if (filledOrders.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Center(child: Text('暂无委托记录', style: TextStyle(color: pal.textSecondary))),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: Text('暂无成交记录', style: TextStyle(color: pal.textSecondary, fontSize: 12))),
           )
         else
-          for (final o in orders.take(30)) _buildOrderTile(o),
+          for (final o in filledOrders.take(30)) _buildOrderTile(o),
+        const SizedBox(height: 12),
+        Text('当前挂单 (${workingOrders.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
+        const SizedBox(height: 6),
+        if (workingOrders.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: Text('暂无挂单', style: TextStyle(color: pal.textSecondary, fontSize: 12))),
+          )
+        else
+          for (final o in workingOrders.take(30)) _buildOrderTile(o),
+        if (otherOrders.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('已撤 / 其它委托 (${otherOrders.length})', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+          const SizedBox(height: 6),
+          for (final o in otherOrders.take(15)) _buildOrderTile(o),
+        ],
       ],
     );
   }
