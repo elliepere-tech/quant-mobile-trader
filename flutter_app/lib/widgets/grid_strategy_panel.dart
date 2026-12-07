@@ -330,7 +330,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     child: Switch(
                       value: g.active,
                       activeColor: const Color(0xFF4ADE80),
-                      onChanged: (_) => widget.controller.toggleAdvancedGrid(g.id),
+                      onChanged: (val) => widget.controller.toggleAdvancedGrid(g.id, active: val),
                     ),
                   ),
                 ),
@@ -426,7 +426,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             Row(
               children: [
                 ElevatedButton(
-                  onPressed: () => widget.controller.toggleAdvancedGrid(g.id),
+                  onPressed: () => widget.controller.toggleAdvancedGrid(g.id, active: !g.active),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: g.active ? const Color(0xFF37474F) : const Color(0xFF15803D),
                     foregroundColor: Colors.white,

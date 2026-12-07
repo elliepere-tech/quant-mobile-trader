@@ -427,6 +427,8 @@ class DynamicGridManager(object):
         self._entry_seq = 1
         self._adv_seq = 1
         self._order_meta: Dict[str, Dict[str, Any]] = {}
+        self._known_oids: List[str] = []
+        self._last_ledger_check_ts: Dict[str, float] = {}
         self._seen_trades: set[str] = set()
         self._baseline_done = False
         self._last_trades_ref: Any = None
@@ -540,17 +542,28 @@ class DynamicGridManager(object):
             try:
                 raw = json.loads(open(self.state_path, encoding="utf-8").read())
                 rows = raw.get("strategies") or []
+                saved_oids = raw.get("known_oids") or []
+                self._known_oids = [str(x) for x in saved_oids if x][-500:]
                 for r in rows:
                     g = DynamicGridStrategy.from_dict(r)
                     if g.id:
-                        # 重启恢复时默认不擅自保留孤立在场挂单标记，等主循环对账重挂
-                        g.open_order_id = None
-                        g.open_order_price = None
+                        # 保留持久化在场挂单标记并恢复 _order_meta，随后由 _reconcile_dead_orders 与 _cleanup_orphan_strategy_orders 对账
                         g.open_cancelling = False
+                        if g.open_order_id:
+                            self._order_meta[g.open_order_id] = {
+                                "gid": g.id,
+                                "kind": "open",
+                                "price": g.open_order_price or g.next_open_price,
+                            }
                         for e in g.entries:
-                            e.tp_order_id = None
-                            e.tp_price = None
                             e.tp_cancelling = False
+                            if e.tp_order_id:
+                                self._order_meta[e.tp_order_id] = {
+                                    "gid": g.id,
+                                    "kind": "tp",
+                                    "entry_id": e.id,
+                                    "price": e.tp_price or e.target_close_price,
+                                }
                             if e.id >= self._entry_seq:
                                 self._entry_seq = e.id + 1
                         self.strategies.append(g)
@@ -598,6 +611,7 @@ class DynamicGridManager(object):
             with self.lock:
                 payload = {
                     "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "known_oids": self._known_oids[-500:],
                     "strategies": [g.to_dict() for g in self.strategies],
                 }
             with open(tmp, "w", encoding="utf-8") as fh:
@@ -624,12 +638,13 @@ class DynamicGridManager(object):
         api: Any = None,
         quotes: Optional[Dict[str, Any]] = None,
         now_dt: Optional[datetime] = None,
+        desired_active: Optional[bool] = None,
     ) -> Optional[DynamicGridStrategy]:
         with self.lock:
             g = self.find(gid)
             if g is None:
                 return None
-            g.active = not g.active
+            g.active = (not g.active) if desired_active is None else bool(desired_active)
             g.reject_streak = 0
             if g.active:
                 if g.next_open_price == 0 and quotes:
@@ -649,6 +664,7 @@ class DynamicGridManager(object):
             else:
                 if api is not None:
                     self._cancel_strategy_orders(api, g)
+                    self._cleanup_orphan_strategy_orders(api, resolve_tq_symbol(g.symbol))
                 g.last_event = "已暂停（已撤本策略挂单）"
             self.save_state()
             return g
@@ -885,6 +901,38 @@ class DynamicGridManager(object):
                     e.tp_cancelling = False
         return cancelled
 
+    def _cleanup_orphan_strategy_orders(self, api: Any, tq_sym: str) -> int:
+        """Cancel any ALIVE order on `tq_sym` created by this strategy manager that is no longer tracked."""
+        if not self._known_oids:
+            return 0
+        tracked = set()
+        for g in self.strategies:
+            if g.open_order_id:
+                tracked.add(g.open_order_id)
+            for e in g.entries:
+                if e.tp_order_id:
+                    tracked.add(e.tp_order_id)
+        known_set = set(self._known_oids)
+        try:
+            orders_map = api.get_order() or {}
+        except Exception:
+            return 0
+        cancelled = 0
+        for oid, o in orders_map.items():
+            if oid in tracked or oid not in known_set:
+                continue
+            if getattr(o, "is_dead", False) or str(getattr(o, "status", "")) != "ALIVE":
+                continue
+            sym_str = f"{getattr(o, 'exchange_id', '')}.{getattr(o, 'instrument_id', '')}".strip(".")
+            if sym_str and sym_str != tq_sym and not tq_sym.endswith("." + sym_str):
+                continue
+            try:
+                api.cancel_order(o)
+                cancelled += 1
+            except Exception:
+                pass
+        return cancelled
+
     def _insert_order(
         self,
         api: Any,
@@ -907,6 +955,10 @@ class DynamicGridManager(object):
                 return None
             oid = str(getattr(ord_obj, "order_id", "") or id(ord_obj))
             self._order_meta[oid] = meta
+            if oid not in self._known_oids:
+                self._known_oids.append(oid)
+                if len(self._known_oids) > 500:
+                    self._known_oids = self._known_oids[-500:]
             return oid
         except Exception:
             return None
@@ -1135,8 +1187,9 @@ class DynamicGridManager(object):
                 trade_sym = self._resolve_trade_symbol(q, tq_sym)
                 is_long = g.direction == "Long"
 
-                # 启动/唤醒三态持仓对账（50->45丢弃多余幽灵条目 / 50->55按实盘均价补齐或留长持）
+                # 启动/唤醒三态持仓对账（先清理孤儿策略单，再核对实盘持仓）
                 if not g.reconciled_on_start:
+                    self._cleanup_orphan_strategy_orders(api, tq_sym)
                     try:
                         pos = api.get_position(tq_sym)
                     except Exception:
@@ -1183,6 +1236,35 @@ class DynamicGridManager(object):
                         g.active_sell_gap, g.active_buy_gap = sg, bg
                         g.effective_step_ticks = self.resolve_step_ticks(g, held)
                         g.reconciled_on_start = True
+                        self._last_ledger_check_ts[g.id] = now_sec
+                elif now_sec - self._last_ledger_check_ts.get(g.id, 0.0) >= 30.0:
+                    # 定期账本自检（每30s）：清理孤儿策略单 + 若账本持仓 > 实盘持仓则自动核销多余条目
+                    self._last_ledger_check_ts[g.id] = now_sec
+                    orphan_c = self._cleanup_orphan_strategy_orders(api, tq_sym)
+                    if orphan_c > 0:
+                        changed = True
+                    try:
+                        pos = api.get_position(tq_sym)
+                    except Exception:
+                        pos = None
+                    if pos is not None:
+                        acct_lots = safe_int(getattr(pos, "pos_long" if is_long else "pos_short", 0))
+                        if g.held_lots > acct_lots and (now_ms - g.last_fill_ms) >= 5000:
+                            excess = g.held_lots - acct_lots
+                            g.entries.sort(
+                                key=lambda e: (e.entry_price - last_p) if is_long else (last_p - e.entry_price)
+                            )
+                            while excess > 0 and g.entries:
+                                ent = g.entries.pop(0)
+                                if ent.tp_order_id:
+                                    self._cancel_oid(api, ent.tp_order_id)
+                                excess -= ent.volume
+                            held = g.held_lots
+                            sg, bg = self.resolve_gear(g, held)
+                            g.active_sell_gap, g.active_buy_gap = sg, bg
+                            g.effective_step_ticks = self.resolve_step_ticks(g, held)
+                            changed = True
+                            g.last_event = f"[账本校验] 实盘{acct_lots}手<账本，已核销多余条目对齐至{held}手"
 
                 # 15分钟 K 线实时聚合与破位停开检测（仅用已收盘 K 线，零未来函数）
                 bucket_15m = int(dt.timestamp() // 900)
@@ -1364,10 +1446,14 @@ class DynamicGridManager(object):
                             g.last_event = f"[真空重排] 持仓{round(occ * 100)}%且{g.no_fill_rearrange_sec}s真空，拉远单至对手价 {target_open:.1f} 接链"
                             changed = True
 
-                # 3. 维护每笔持仓的止盈排队挂单（<=3笔合并 + close_px防瞬时吃单 + 指数退避）
+                # 3. 维护每笔持仓的止盈排队挂单（近端止盈优先 + close_px防瞬时吃单 + 指数退避）
                 backoff_sec = min(30.0, float(2 ** min(5, g.reject_streak))) if g.reject_streak > 0 else 0.0
                 close_dir = "SELL" if is_long else "BUY"
-                for e in g.entries:
+                entries_for_tp = sorted(
+                    g.entries,
+                    key=lambda ent: ent.target_close_price if is_long else -ent.target_close_price,
+                )
+                for e in entries_for_tp:
                     if e.tp_cancelling:
                         continue
                     raw_tp = round_to_tick(e.target_close_price, tick)
@@ -1395,6 +1481,24 @@ class DynamicGridManager(object):
                         continue
                     close_off, avail = self._pick_close_offset(api, tq_sym, close_dir, e.volume)
                     if avail < e.volume:
+                        # 若可用平仓额度被更远端的止盈单占用，先撤掉最远端1笔，把额度让给当前近端止盈单
+                        far_cands = [
+                            fe for fe in reversed(entries_for_tp)
+                            if fe.id != e.id and fe.tp_order_id and not fe.tp_cancelling
+                            and (
+                                fe.target_close_price > e.target_close_price + tick * 0.4
+                                if is_long
+                                else fe.target_close_price < e.target_close_price - tick * 0.4
+                            )
+                        ]
+                        if far_cands:
+                            far = far_cands[0]
+                            if self._cancel_oid(api, far.tp_order_id):
+                                far.tp_order_id = None
+                                far.tp_price = None
+                            else:
+                                far.tp_cancelling = True
+                            changed = True
                         continue
                     oid = self._insert_order(
                         api,

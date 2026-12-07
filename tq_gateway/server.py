@@ -488,7 +488,8 @@ class TqGatewayCore:
         # ---- 动态网格策略控制（App 云端通道完整同步） ----
         elif action == "toggle_adv_grid":
             gid = str(cmd.get("id") or cmd.get("grid_id") or "")
-            self.dynamic_grids.toggle(gid, api=api, quotes=quotes)
+            desired = cmd["active"] if "active" in cmd and cmd["active"] is not None else None
+            self.dynamic_grids.toggle(gid, api=api, quotes=quotes, desired_active=desired)
 
         elif action == "update_adv_grid":
             strat = cmd.get("strategy") if isinstance(cmd.get("strategy"), dict) else cmd
@@ -1018,7 +1019,10 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         core.enqueue_command({"action": "adjust_adv_grid_plan", "id": target_id, "delta": delta})
         return {"ok": True}
     if p == "/toggle":
-        core.enqueue_command({"action": "toggle_adv_grid", "id": target_id})
+        payload = {"action": "toggle_adv_grid", "id": target_id}
+        if "active" in data and data["active"] is not None:
+            payload["active"] = bool(data["active"])
+        core.enqueue_command(payload)
         return {"ok": True}
     if p == "/params":
         if target_id and "id" not in data:

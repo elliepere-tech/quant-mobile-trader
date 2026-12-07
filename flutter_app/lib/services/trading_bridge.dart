@@ -2507,36 +2507,43 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleAdvancedGrid(String id) {
+  void toggleAdvancedGrid(String id, {bool? active}) {
     if (_isHttpHubConnected) {
       final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
-      if (cIdx >= 0) {
+      final targetActive = active ?? (cIdx >= 0 ? !cloudStrategies[cIdx].active : null);
+      if (cIdx >= 0 && targetActive != null) {
         final g = cloudStrategies[cIdx];
         cloudStrategies[cIdx] = g.copyWith(
-          active: !g.active,
-          lastEvent: !g.active ? '同步启动策略...' : '同步暂停策略...',
+          active: targetActive,
+          lastEvent: targetActive ? '同步启动策略...' : '同步暂停策略...',
         );
         notifyListeners();
       }
-      _postHubCmd('/toggle', jsonEncode({'id': id}), strategyId: id);
+      _postHubCmd(
+        '/toggle',
+        jsonEncode({'id': id, if (targetActive != null) 'active': targetActive}),
+        strategyId: id,
+      );
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
       final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
-      if (cIdx >= 0) {
+      final targetActive = active ?? (cIdx >= 0 ? !cloudStrategies[cIdx].active : null);
+      if (cIdx >= 0 && targetActive != null) {
         final g = cloudStrategies[cIdx];
-        cloudStrategies[cIdx] = g.copyWith(active: !g.active);
+        cloudStrategies[cIdx] = g.copyWith(active: targetActive);
         notifyListeners();
       }
-      _sendWs({'action': 'toggle_adv_grid', 'id': id});
+      _sendWs({'action': 'toggle_adv_grid', 'id': id, if (targetActive != null) 'active': targetActive});
       return;
     }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
     if (idx < 0) return;
     final g = advancedGrids[idx];
+    final targetActive = active ?? !g.active;
     advancedGrids[idx] = g.copyWith(
-      active: !g.active,
-      lastEvent: !g.active ? '手动恢复运行' : '手动暂停',
+      active: targetActive,
+      lastEvent: targetActive ? '手动恢复运行' : '手动暂停',
     );
     notifyListeners();
   }
