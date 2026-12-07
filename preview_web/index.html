@@ -1610,55 +1610,14 @@ function renderTradeTab(box, q) {
   const buyCancelTotal = workingOrders.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
   const sellCancelTotal = workingOrders.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
 
-  // 未排队的隐藏单（策略待触发价位 / 竞价待挂，到该价位附近才挂，可能随躲单/移单调整）
+  // 未排队的隐藏单（仅统计真实存在的 Pending/Hidden 订单，不推算策略预期价位）
   const hiddenBuyMap = {};
   const hiddenSellMap = {};
-  const hasWorkingSideAt = (k, side) => (orderMap[k] || []).some(o => o.side === side);
   state.orders.filter(o => o.sym === state.symbol && (o.status === 'Pending' || o.status === 'Hidden')).forEach(o => {
     const k = Math.round(o.px / tick);
     if (o.side === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + (o.vol || 0);
     else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + (o.vol || 0);
   });
-  state.strategies.filter(s => s.active && s.type === 'adv' && s.symbol === state.symbol).forEach(s => {
-    const isLong = s.dir === 'Long';
-    const openSide = isLong ? 'Buy' : 'Sell';
-    const closeSide = isLong ? 'Sell' : 'Buy';
-    const held = (s.entries || []).reduce((a, b) => a + (b.vol || 0), 0);
-    const fl = s.floor ? Number(s.floor) : null;
-    const cl = s.ceil ? Number(s.ceil) : null;
-    if (s.nextOpen > 0 && held + (s.lot || 1) <= (s.plan || 0)) {
-      const inBand = (!fl || s.nextOpen >= fl) && (!cl || s.nextOpen <= cl);
-      if (inBand) {
-        const k = Math.round(s.nextOpen / tick);
-        if (!hasWorkingSideAt(k, openSide)) {
-          if (openSide === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + (s.lot || 1);
-          else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + (s.lot || 1);
-        }
-      }
-    }
-    (s.entries || []).forEach(e => {
-      if (e.targetClose > 0 && e.vol > 0) {
-        const k = Math.round(e.targetClose / tick);
-        if (!hasWorkingSideAt(k, closeSide)) {
-          if (closeSide === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + e.vol;
-          else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + e.vol;
-        }
-      }
-    });
-  });
-  if (state.nightAuction?.running) {
-    const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
-    (state.nightAuction.items || []).forEach(it => {
-      const itShort = (it.symbol || '').includes('.') ? it.symbol.split('.').pop() : it.symbol;
-      if (itShort !== shortSym || !it.enabled || it.finished) return;
-      (it.ladders || []).forEach(l => {
-        if (!l.price || !l.lots || l.status !== '待挂') return;
-        const k = Math.round(l.price / tick);
-        if (String(l.side || '').toUpperCase() === 'BUY') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + l.lots;
-        else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + l.lots;
-      });
-    });
-  }
   const buyHiddenTotal = Object.values(hiddenBuyMap).reduce((s, v) => s + v, 0);
   const sellHiddenTotal = Object.values(hiddenSellMap).reduce((s, v) => s + v, 0);
 

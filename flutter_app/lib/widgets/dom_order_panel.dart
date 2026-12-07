@@ -132,15 +132,9 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
       orderMap.putIfAbsent(k, () => []).add(o);
     }
 
-    // 未排队的隐藏单（条件/预埋/网格待触发/竞价待挂，到该价位附近才挂，且可能躲单调整）
+    // 未排队的隐藏单（仅统计订单列表里真实存在的 Pending/Hidden 订单，不推算策略预期价位）
     final hiddenBuyMap = <int, int>{};
     final hiddenSellMap = <int, int>{};
-    bool hasWorkingSideAt(int k, String side) {
-      final list = orderMap[k];
-      if (list == null) return false;
-      return list.any((o) => o.side == side);
-    }
-
     for (final o in ctrl.snapshot.orders) {
       if (o.symbol == sym && (o.status == 'Pending' || o.status == 'Hidden')) {
         final k = (o.price / tick).round();
@@ -150,56 +144,6 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
           hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + rem;
         } else {
           hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + rem;
-        }
-      }
-    }
-    for (final g in ctrl.currentSymbolAdvancedGrids) {
-      if (!g.active) continue;
-      final isLong = g.direction == 'Long';
-      final openSide = isLong ? 'Buy' : 'Sell';
-      final closeSide = isLong ? 'Sell' : 'Buy';
-      final held = g.entries.fold<int>(0, (s, e) => s + e.volume);
-      if (g.nextOpenPrice > 0 && held + g.lotsPerOrder <= g.planLots) {
-        final inBand = (g.pxFloor == null || g.nextOpenPrice >= g.pxFloor!) &&
-            (g.pxCeil == null || g.nextOpenPrice <= g.pxCeil!);
-        if (inBand) {
-          final k = (g.nextOpenPrice / tick).round();
-          if (!hasWorkingSideAt(k, openSide)) {
-            if (openSide == 'Buy') {
-              hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + g.lotsPerOrder;
-            } else {
-              hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + g.lotsPerOrder;
-            }
-          }
-        }
-      }
-      for (final e in g.entries) {
-        if (e.targetClosePrice > 0 && e.volume > 0) {
-          final k = (e.targetClosePrice / tick).round();
-          if (!hasWorkingSideAt(k, closeSide)) {
-            if (closeSide == 'Buy') {
-              hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + e.volume;
-            } else {
-              hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + e.volume;
-            }
-          }
-        }
-      }
-    }
-    final na = ctrl.nightAuction;
-    if (na.running) {
-      final shortSym = sym.contains('.') ? sym.split('.').last : sym;
-      for (final item in na.items) {
-        final itemShort = item.symbol.contains('.') ? item.symbol.split('.').last : item.symbol;
-        if (itemShort != shortSym || !item.enabled || item.finished) continue;
-        for (final l in item.effectiveLadders(na.levels, na.step)) {
-          if (l.price == null || l.lots <= 0 || l.status != '待挂') continue;
-          final k = (l.price! / tick).round();
-          if (l.side.toUpperCase() == 'BUY') {
-            hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + l.lots;
-          } else {
-            hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + l.lots;
-          }
         }
       }
     }
