@@ -273,73 +273,80 @@ class TqGatewayCore:
             return None
 
     def _run_tq_loop(self) -> None:
-        api: Any = None
-        try:
-            api = self._create_api()
+        while self._running:
+            api: Any = None
+            try:
+                api = self._create_api()
 
-            valid_symbols: List[str] = []
-            quotes: Dict[str, Any] = {}
-            klines: Dict[str, Any] = {}
-            positions: Dict[str, Any] = {}
+                valid_symbols: List[str] = []
+                quotes: Dict[str, Any] = {}
+                klines: Dict[str, Any] = {}
+                positions: Dict[str, Any] = {}
 
-            all_initial = list(self.symbols)
-            for g in self.dynamic_grids.strategies:
-                if resolve_tq_symbol(g.symbol) not in [resolve_tq_symbol(x) for x in all_initial]:
-                    all_initial.append(g.symbol)
+                all_initial = list(self.symbols)
+                for g in self.dynamic_grids.strategies:
+                    if resolve_tq_symbol(g.symbol) not in [resolve_tq_symbol(x) for x in all_initial]:
+                        all_initial.append(g.symbol)
 
-            for raw_sym in all_initial:
-                self._subscribe_symbol(api, raw_sym, quotes, klines, positions, valid_symbols)
+                for raw_sym in all_initial:
+                    self._subscribe_symbol(api, raw_sym, quotes, klines, positions, valid_symbols)
 
-            if not valid_symbols:
-                raise RuntimeError("未能订阅到任何有效合约，请检查合约代码")
+                if not valid_symbols:
+                    raise RuntimeError("未能订阅到任何有效合约，请检查合约代码")
 
-            self.symbols = valid_symbols
-            account = api.get_account()
-            orders_map = api.get_order()
+                self.symbols = valid_symbols
+                account = api.get_account()
+                orders_map = api.get_order()
 
-            self.night_auction.bind_api(api, broker_label=self.broker_label, mode=self.mode)
-
-            with self._lock:
-                self._status = f"已连接天勤 ({self.broker_label})"
-
-            while self._running:
-                api.wait_update(deadline=time.time() + 0.25)
+                self.night_auction.bind_api(api, broker_label=self.broker_label, mode=self.mode)
 
                 with self._lock:
-                    pending = list(self._cmd_queue)
-                    self._cmd_queue.clear()
-
-                for cmd in pending:
-                    self._handle_command(api, quotes, klines, positions, valid_symbols, orders_map, cmd)
-
-                self.night_auction.step()
-                auction_blocking = self.night_auction.is_blocking_grids()
-
-                self.dynamic_grids.evaluate_all(
-                    api,
-                    quotes,
-                    auction_blocking=auction_blocking,
-                )
-
-                for sym, q in quotes.items():
-                    last_p = safe_float(getattr(q, "last_price", 0.0))
-                    if last_p != 0 or "SPC" in sym:
-                        self._evaluate_grids(api, sym, q, last_p)
-
-                snap = self._build_snapshot(quotes, klines, account, positions, orders_map)
-                with self._lock:
-                    self._latest_snapshot = snap
+                    self._status = f"已连接天勤 ({self.broker_label})"
                     self._error = None
-        except Exception as exc:
-            with self._lock:
-                self._error = f"天勤连接失败: {exc}"
-                self._status = "连接失败"
-        finally:
-            if api is not None:
-                try:
-                    api.close()
-                except Exception:
-                    pass
+
+                while self._running:
+                    api.wait_update(deadline=time.time() + 0.25)
+
+                    with self._lock:
+                        pending = list(self._cmd_queue)
+                        self._cmd_queue.clear()
+
+                    for cmd in pending:
+                        self._handle_command(api, quotes, klines, positions, valid_symbols, orders_map, cmd)
+
+                    self.night_auction.step()
+                    auction_blocking = self.night_auction.is_blocking_grids()
+
+                    self.dynamic_grids.evaluate_all(
+                        api,
+                        quotes,
+                        auction_blocking=auction_blocking,
+                    )
+
+                    for sym, q in quotes.items():
+                        last_p = safe_float(getattr(q, "last_price", 0.0))
+                        if last_p != 0 or "SPC" in sym:
+                            self._evaluate_grids(api, sym, q, last_p)
+
+                    snap = self._build_snapshot(quotes, klines, account, positions, orders_map)
+                    with self._lock:
+                        self._latest_snapshot = snap
+                        self._error = None
+            except Exception as exc:
+                with self._lock:
+                    self._error = f"天勤连接失败: {exc}"
+                    self._status = "连接失败，15秒后重连..."
+            finally:
+                if api is not None:
+                    try:
+                        api.close()
+                    except Exception:
+                        pass
+            if self._running:
+                for _ in range(30):
+                    if not self._running:
+                        break
+                    time.sleep(0.5)
 
     def _resolve_trade_symbol(self, quote: Any, fallback_sym: str) -> str:
         underlying = getattr(quote, "underlying_symbol", "")
