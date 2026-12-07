@@ -319,7 +319,12 @@ const state = {
   quotes: {},
   klines: {},
   positions: {},
-  orders: [],
+  orders: [
+    { id: 'DEMO_W_B1', sym: 'DCE.p2705', side: 'Buy', offset: 'Open', vol: 1, px: 8942, filledVol: 0, status: 'Working', source: 'manual', ts: '演示挂单' },
+    { id: 'DEMO_W_S1', sym: 'DCE.p2705', side: 'Sell', offset: 'Open', vol: 1, px: 8954, filledVol: 0, status: 'Working', source: 'manual', ts: '演示挂单' },
+    { id: 'DEMO_H_B1', sym: 'DCE.p2705', side: 'Buy', offset: 'Open', vol: 1, px: 8938, filledVol: 0, status: 'Pending', source: 'grid', ts: '隐藏待挂' },
+    { id: 'DEMO_H_S1', sym: 'DCE.p2705', side: 'Sell', offset: 'Open', vol: 1, px: 8958, filledVol: 0, status: 'Pending', source: 'grid', ts: '隐藏待挂' },
+  ],
   tickSeq: 0,
   // 天勤实时 WebSocket / HTTP Hub
   tqWs: null,
