@@ -1098,6 +1098,7 @@ class TradingController extends ChangeNotifier {
 
   bool cloudDesired = false;
   String? tqGatewayUrl = defaultCloudGatewayUrl;
+  bool _hasUserSavedCloudConfig = false;
   String? savedCloudUser;
   String? savedCloudPass;
   String? tqStatusMessage;
@@ -1381,6 +1382,8 @@ class TradingController extends ChangeNotifier {
         tqGatewayUrl = loadedUrl.isNotEmpty ? loadedUrl : defaultCloudGatewayUrl;
         savedCloudUser = j['user'] as String?;
         savedCloudPass = j['pass'] as String?;
+        _hasUserSavedCloudConfig = loadedUrl.isNotEmpty &&
+            ((savedCloudUser ?? '').trim().isNotEmpty || loadedUrl.contains('token='));
         notifyListeners();
       }
     } catch (_) {}
@@ -1724,7 +1727,9 @@ class TradingController extends ChangeNotifier {
   String get backendLabel => quoteStatusLabel;
 
   bool get hasSavedCloudConfig =>
-      tqGatewayUrl != null && tqGatewayUrl!.trim().isNotEmpty;
+      _hasUserSavedCloudConfig &&
+      tqGatewayUrl != null &&
+      tqGatewayUrl!.trim().isNotEmpty;
 
   Future<void> saveAndConnectCloud({
     required String url,
@@ -1734,6 +1739,8 @@ class TradingController extends ChangeNotifier {
     tqGatewayUrl = url.trim();
     savedCloudUser = username?.trim();
     savedCloudPass = password?.trim();
+    _hasUserSavedCloudConfig = tqGatewayUrl!.isNotEmpty &&
+        ((savedCloudUser ?? '').isNotEmpty || tqGatewayUrl!.contains('token='));
     await _persistCloudConfig();
     cloudDesired = true;
     if (tqGatewayUrl!.startsWith('http://') || tqGatewayUrl!.startsWith('https://')) {
