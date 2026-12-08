@@ -21,11 +21,20 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
   int _volume = 1;
   double? _centerPrice;
   String? _lastSymbol;
+  bool _autoCenter = true;
+  double _dragAccum = 0.0;
 
   void _ensureCenter(QuoteTick quote, double tick) {
-    if (_lastSymbol != quote.symbol || _centerPrice == null) {
+    if (_lastSymbol != quote.symbol) {
       _lastSymbol = quote.symbol;
-      _centerPrice = _roundTick(quote.lastPrice, tick);
+      _autoCenter = true;
+    }
+    if (_autoCenter || _centerPrice == null) {
+      if (quote.lastPrice > 0) {
+        _centerPrice = _roundTick(quote.lastPrice, tick);
+      } else {
+        _centerPrice ??= 0;
+      }
     }
   }
 
@@ -44,8 +53,23 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
     final q = widget.controller.currentQuote;
     final tick = widget.controller.currentInstrument.tickSize;
     setState(() {
+      _autoCenter = true;
       _centerPrice = _roundTick(q.lastPrice, tick);
     });
+  }
+
+  void _onLadderDragUpdate(DragUpdateDetails d, double tick) {
+    _dragAccum += d.delta.dy;
+    const rowH = 24.0;
+    final steps = (_dragAccum / rowH).truncate();
+    if (steps != 0) {
+      _dragAccum -= steps * rowH;
+      final cur = _centerPrice ?? _roundTick(widget.controller.currentQuote.lastPrice, tick);
+      setState(() {
+        _autoCenter = false;
+        _centerPrice = _roundTick(cur + steps * tick, tick);
+      });
+    }
   }
 
   void _submitAtPrice(String side, double price) {
@@ -118,14 +142,8 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
         .where((o) => o.symbol == sym && o.status == 'Working')
         .toList();
 
-    final askMap = <int, int>{};
-    for (final a in quote.asks) {
-      askMap[(a.price / tick).round()] = a.volume;
-    }
-    final bidMap = <int, int>{};
-    for (final b in quote.bids) {
-      bidMap[(b.price / tick).round()] = b.volume;
-    }
+    final ask1Key = quote.asks.isNotEmpty ? (quote.asks.first.price / tick).round() : null;
+    final bid1Key = quote.bids.isNotEmpty ? (quote.bids.first.price / tick).round() : null;
     final orderMap = <int, List<OrderRecord>>{};
     for (final o in workingOrders) {
       final k = (o.price / tick).round();
@@ -421,16 +439,22 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                         ],
                       ),
                     ),
-                    // 价格阶梯行
-                    for (final px in rows)
-                      Builder(
+                    // 价格阶梯行（支持上下滑动平移价位）
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragStart: (_) => _dragAccum = 0.0,
+                      onVerticalDragUpdate: (d) => _onLadderDragUpdate(d, tick),
+                      child: Column(
+                        children: [
+                          for (final px in rows)
+                            Builder(
                         builder: (context) {
                           final key = (px / tick).round();
                           final isLast = key == lastKey;
                           final isAskSide = px > quote.lastPrice + tick * 0.1;
                           final isBidSide = px <= quote.lastPrice + tick * 0.1;
-                          final aVol = askMap[key] ?? 0;
-                          final bVol = bidMap[key] ?? 0;
+                          final aVol = (ask1Key != null && key == ask1Key) ? ask1Vol : 0;
+                          final bVol = (bid1Key != null && key == bid1Key) ? bid1Vol : 0;
                           final ords = orderMap[key] ?? const [];
                           final buyOrdVol = ords.where((o) => o.side == 'Buy').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
                           final sellOrdVol = ords.where((o) => o.side == 'Sell').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
@@ -561,6 +585,9 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                           );
                         },
                       ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),

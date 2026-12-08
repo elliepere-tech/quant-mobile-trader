@@ -443,29 +443,31 @@ class DynamicGridManager(object):
     # ------------------------------------------------------------ 规则计算
     @staticmethod
     def resolve_gear(g: DynamicGridStrategy, held_lots: int) -> Tuple[int, int]:
+        bs = max(1, g.sell_gap)
+        bb = max(1, g.buy_gap)
         if not g.gear_enable:
-            return (g.sell_gap, g.buy_gap)
+            return (bs, bb)
         ratio = (held_lots / g.plan_lots) if g.plan_lots > 0 else 0.0
         if g.direction == "Long":
             if ratio >= 0.80:
-                return (5, 8)
+                return (max(1, bs - 2), bb + 2)
             if ratio >= 0.60:
-                return (5, 7)
+                return (max(1, bs - 2), bb + 1)
             if ratio >= 0.40:
-                return (6, 7)
+                return (max(1, bs - 1), bb + 1)
             if ratio >= 0.20:
-                return (7, 7)
-            return (7, 6)
+                return (bs, bb + 1)
+            return (bs, bb)
         else:
             if ratio >= 0.80:
-                return (8, 5)
+                return (bs + 2, max(1, bb - 2))
             if ratio >= 0.60:
-                return (7, 5)
+                return (bs + 1, max(1, bb - 2))
             if ratio >= 0.40:
-                return (7, 6)
+                return (bs + 1, max(1, bb - 1))
             if ratio >= 0.20:
-                return (7, 7)
-            return (6, 7)
+                return (bs + 1, bb)
+            return (bs, bb)
 
     @staticmethod
     def resolve_step_ticks(g: DynamicGridStrategy, held_lots: int) -> int:

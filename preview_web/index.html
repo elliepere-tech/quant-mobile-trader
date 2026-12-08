@@ -170,6 +170,13 @@
   .slider-row .top { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
   .slider-row .val { color: var(--acc); font-weight: 700; }
   .slider-row input[type=range] { width: 100%; accent-color: var(--pri); }
+  .na-wheel-box { background:#0b101b; border:1px solid var(--line); border-radius:6px; padding:4px 6px; }
+  .na-wheel-wrap { position:relative; height:66px; overflow:hidden; }
+  .na-wheel-band { position:absolute; left:0; right:0; top:22px; height:22px; border-radius:4px; pointer-events:none; }
+  .na-wheel { height:66px; overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; -ms-overflow-style:none; }
+  .na-wheel::-webkit-scrollbar { display:none; }
+  .na-wheel-item { height:22px; line-height:22px; text-align:center; font-size:11px; color:var(--mut); scroll-snap-align:center; cursor:pointer; user-select:none; }
+  .na-wheel-item.active { font-size:12.5px; font-weight:800; }
   .switch-row {
     display: flex; justify-content: space-between; align-items: center;
     padding: 5px 0; font-size: 12px; border-bottom: 1px dashed var(--line); margin-bottom: 6px;
@@ -554,20 +561,22 @@ function buildQuote(inst, last) {
 }
 
 function resolveGear(dir, plan, held, gearOn, sGap, bGap) {
-  if (!gearOn) return [sGap, bGap];
+  const bs = Math.max(1, sGap || 7);
+  const bb = Math.max(1, bGap || 6);
+  if (!gearOn) return [bs, bb];
   const r = plan > 0 ? held / plan : 0;
   if (dir === 'Long') {
-    if (r >= 0.80) return [5, 8];
-    if (r >= 0.60) return [5, 7];
-    if (r >= 0.40) return [6, 7];
-    if (r >= 0.20) return [7, 7];
-    return [7, 6];
+    if (r >= 0.80) return [Math.max(1, bs - 2), bb + 2];
+    if (r >= 0.60) return [Math.max(1, bs - 2), bb + 1];
+    if (r >= 0.40) return [Math.max(1, bs - 1), bb + 1];
+    if (r >= 0.20) return [bs, bb + 1];
+    return [bs, bb];
   } else {
-    if (r >= 0.80) return [8, 5];
-    if (r >= 0.60) return [7, 5];
-    if (r >= 0.40) return [7, 6];
-    if (r >= 0.20) return [7, 7];
-    return [6, 7];
+    if (r >= 0.80) return [bs + 2, Math.max(1, bb - 2)];
+    if (r >= 0.60) return [bs + 1, Math.max(1, bb - 2)];
+    if (r >= 0.40) return [bs + 1, Math.max(1, bb - 1)];
+    if (r >= 0.20) return [bs + 1, bb];
+    return [bs, bb];
   }
 }
 
@@ -956,6 +965,10 @@ function cancelAllDom() {
 
 function placeOrder(sym, side, offset, vol, priceMode = 'Counterparty', limitPx = null, source = 'manual') {
   if (state.tqHubUrl) {
+    const rests = priceMode === 'Limit' && limitPx != null && ((side === 'Buy' && Number(limitPx) < (state.quotes[sym]?.asks[0]?.p || 0)) || (side === 'Sell' && Number(limitPx) > (state.quotes[sym]?.bids[0]?.p || 0)));
+    if (rests) {
+      state.orders.unshift({ id: 'OPT_' + Date.now(), sym, side, offset, vol, px: Number(limitPx), status: 'Working', source: 'cloud', ts: '报单中' });
+    }
     postHubCmd('/trade', {
       symbol: sym, side, offset, volume: vol,
       price_mode: priceMode, limit_price: limitPx != null ? Number(limitPx) : null,
@@ -963,6 +976,10 @@ function placeOrder(sym, side, offset, vol, priceMode = 'Counterparty', limitPx 
     return;
   }
   if (state.tqLive && state.tqWs && state.tqWs.readyState === 1) {
+    const rests = priceMode === 'Limit' && limitPx != null && ((side === 'Buy' && Number(limitPx) < (state.quotes[sym]?.asks[0]?.p || 0)) || (side === 'Sell' && Number(limitPx) > (state.quotes[sym]?.bids[0]?.p || 0)));
+    if (rests) {
+      state.orders.unshift({ id: 'OPT_' + Date.now(), sym, side, offset, vol, px: Number(limitPx), status: 'Working', source: 'cloud', ts: '报单中' });
+    }
     state.tqWs.send(JSON.stringify({
       action: 'place_order', symbol: sym, side, offset, volume: vol,
       price_mode: priceMode, limit_price: limitPx != null ? Number(limitPx) : null,
@@ -1387,6 +1404,37 @@ function toggleNaCfgExpand() {
   render();
 }
 
+function onNaWheelScroll(idx, side, el) {
+  const stepIdx = Math.max(0, Math.min(200, Math.round(el.scrollTop / 22)));
+  const val = stepIdx - 100;
+  const hidden = document.getElementById(side === 'buy' ? `naB_${idx}` : `naS_${idx}`);
+  if (hidden) hidden.value = String(val);
+  onNaSliderInput(idx, side, val);
+  el.querySelectorAll('.na-wheel-item').forEach((node, i) => {
+    node.classList.toggle('active', i === stepIdx);
+    node.style.color = i === stepIdx ? (side === 'buy' ? '#ef5350' : '#26a69a') : '';
+  });
+}
+
+function stepNaWheel(idx, side, delta) {
+  const el = document.getElementById(`naWheel_${side}_${idx}`);
+  if (!el) return;
+  const cur = Math.max(0, Math.min(200, Math.round(el.scrollTop / 22)));
+  const next = Math.max(0, Math.min(200, cur + delta));
+  el.scrollTo({ top: next * 22, behavior: 'smooth' });
+}
+
+function initNaWheels() {
+  (state.nightAuction?.items || []).forEach((it, idx) => {
+    [['buy', it.buy_off], ['sell', it.sell_off]].forEach(([side, raw]) => {
+      const el = document.getElementById(`naWheel_${side}_${idx}`);
+      if (!el) return;
+      const v = Math.max(-100, Math.min(100, Math.round(Number(raw) || 0)));
+      el.scrollTop = (v + 100) * 22;
+    });
+  });
+}
+
 function onNaSliderInput(idx, side, val) {
   const it = state.nightAuction.items[idx];
   if (!it) return;
@@ -1550,6 +1598,10 @@ function render() {
   const nb = document.getElementById('naBadge'); if (nb) nb.style.display = state.nightAuction?.running ? 'block' : 'none';
 
   const box = document.getElementById('content');
+  const activeEl = document.activeElement;
+  if (activeEl && box.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
+    return;
+  }
   if (state.tab === 0) {
     renderTradeTab(box, q);
   } else if (state.tab === 1) {
@@ -1576,9 +1628,43 @@ function domOrder(side, px) {
 function recenterDom() {
   const q = state.quotes[state.symbol];
   const inst = getInst(state.symbol);
+  state.domAutoCenter = true;
   if (q && q.last) state.domCenter = Math.round(q.last / inst.tick) * inst.tick;
   render();
 }
+
+function shiftDomCenter(stepCount) {
+  const inst = getInst(state.symbol);
+  const tick = inst.tick || 1;
+  const q = state.quotes[state.symbol] || { last: 0 };
+  const base = state.domCenter || Math.round((q.last || 0) / tick) * tick;
+  state.domAutoCenter = false;
+  state.domCenter = +(Math.round((base + stepCount * tick) / tick) * tick).toFixed(2);
+  render();
+}
+
+let _domDragY = null;
+function onDomWheel(e) {
+  e.preventDefault();
+  shiftDomCenter(e.deltaY < 0 ? 1 : -1);
+}
+function onDomTouchStart(e) {
+  if (e.touches && e.touches.length) _domDragY = e.touches[0].clientY;
+  else if (e.clientY != null) _domDragY = e.clientY;
+}
+function onDomTouchMove(e) {
+  if (_domDragY === null) return;
+  const y = (e.touches && e.touches.length) ? e.touches[0].clientY : e.clientY;
+  if (y == null) return;
+  const dy = y - _domDragY;
+  if (Math.abs(dy) >= 22) {
+    const steps = Math.trunc(dy / 22);
+    _domDragY += steps * 22;
+    if (e.cancelable) e.preventDefault();
+    shiftDomCenter(steps);
+  }
+}
+function onDomTouchEnd() { _domDragY = null; }
 
 function domCloseAll() {
   Object.values(state.positions).filter(p => p.sym === state.symbol && p.vol > 0).forEach(p => {
@@ -1591,14 +1677,19 @@ function renderTradeTab(box, q) {
   const inst = getInst(state.symbol);
   const tick = inst.tick || 1;
   const themeLabel = (BG_THEMES.find(t => t.id === currentBgTheme) || BG_THEMES[0]).label;
-  if (!state.domCenter || state.domSym !== state.symbol) {
+  if (state.domSym !== state.symbol || !state.domCenter) {
     state.domSym = state.symbol;
-    state.domCenter = Math.round((q.last || 0) / tick) * tick;
+    state.domAutoCenter = true;
+  }
+  if (state.domAutoCenter !== false && q.last > 0) {
+    state.domCenter = Math.round(q.last / tick) * tick;
+  } else if (!state.domCenter) {
+    state.domCenter = 0;
   }
   const center = state.domCenter || q.last || 0;
   const lastKey = Math.round((q.last || 0) / tick);
-  const askMap = {}; (q.asks || []).forEach(a => { askMap[Math.round(a.p / tick)] = a.v; });
-  const bidMap = {}; (q.bids || []).forEach(b => { bidMap[Math.round(b.p / tick)] = b.v; });
+  const ask1Key = q.asks[0] ? Math.round(q.asks[0].p / tick) : null;
+  const bid1Key = q.bids[0] ? Math.round(q.bids[0].p / tick) : null;
 
   const workingOrders = state.orders.filter(o => o.sym === state.symbol && o.status === 'Working');
   const orderMap = {};
@@ -1647,7 +1738,7 @@ function renderTradeTab(box, q) {
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11.5px">
         <span>持仓 <b class="up">${longVol}</b>|<b class="dn">${shortVol}</b></span>
         <span>持盈 <b class="${totalPnl>=0?'up':'dn'}">${totalPnl>=0?'+':''}${totalPnl.toFixed(0)}</b></span>
-        <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:#93c5fd">价格居中</button>
+        <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:${state.domAutoCenter===false?'#fbbf24':'#93c5fd'}">${state.domAutoCenter===false?'回中(已手动滑动)':'价格居中(自动)'}</button>
       </div>
       <div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start">
         <div style="display:flex;flex-direction:column;gap:4px">
@@ -1674,12 +1765,13 @@ function renderTradeTab(box, q) {
           <div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1.5fr;padding:3px 0;text-align:center;font-size:10.5px;border-bottom:1px solid var(--line);background:#101520">
             <span title="点击全撤本合约全部挂单" style="cursor:pointer;margin:0 3px;border-radius:3px;border:1px solid ${workingOrders.length?'rgba(239,83,80,0.6)':'#263044'};background:${workingOrders.length?'rgba(127,29,29,0.35)':'#161d2b'};font-weight:700;font-size:9.5px" onclick="cancelAllDom()"><span class="up">(${buyHiddenTotal})${buyCancelTotal}</span><span style="color:var(--mut)">|</span><span class="dn">${sellCancelTotal}(${sellHiddenTotal})</span></span><b class="up">${bid1Vol}</b><b class="dn">${ask1Vol}</b><b style="color:#fbbf24">${q.last}</b>
           </div>
+          <div id="domLadderRows" style="touch-action:none" onwheel="onDomWheel(event)" ontouchstart="onDomTouchStart(event)" ontouchmove="onDomTouchMove(event)" ontouchend="onDomTouchEnd()" onmousedown="onDomTouchStart(event)" onmousemove="if(event.buttons===1)onDomTouchMove(event)" onmouseup="onDomTouchEnd()" onmouseleave="onDomTouchEnd()">
           ${rows.map(px => {
             const key = Math.round(px / tick);
             const isLast = key === lastKey;
             const isAsk = px > q.last + tick * 0.1;
-            const aVol = askMap[key] || 0;
-            const bVol = bidMap[key] || 0;
+            const aVol = (ask1Key !== null && key === ask1Key) ? ask1Vol : 0;
+            const bVol = (bid1Key !== null && key === bid1Key) ? bid1Vol : 0;
             const ords = orderMap[key] || [];
             const bOrdV = ords.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
             const sOrdV = ords.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
@@ -1699,6 +1791,7 @@ function renderTradeTab(box, q) {
               <span style="font-weight:${isLast?800:600};color:${isLast?'#fbbf24':(isAsk?'#26a69a':'var(--txt)')};${isLast?'background:rgba(66,32,6,0.65);box-shadow:inset 0 0 0 1px #fbbf24':''}">${px}</span>
             </div>`;
           }).join('')}
+          </div>
         </div>
       </div>
     </div>`;
@@ -1873,15 +1966,37 @@ function renderNightAuctionTab(box) {
                 手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:40px;padding:2px 4px;font-size:11px">
               </span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-              <span style="width:40px;color:#ef5350;font-weight:bold">买起挂</span>
-              <input type="range" id="naB_${idx}" min="-100" max="100" step="1" value="${Math.max(-100, Math.min(100, bOff))}" style="flex:1;accent-color:#ef5350" oninput="onNaSliderInput(${idx},'buy',this.value)">
-              <span id="na_buy_lbl_${idx}" style="width:74px;text-align:right;color:#ef5350;font-weight:bold">${bSign}${bOff}${bPx}</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px">
-              <span style="width:40px;color:#26a69a;font-weight:bold">卖起挂</span>
-              <input type="range" id="naS_${idx}" min="-100" max="100" step="1" value="${Math.max(-100, Math.min(100, sOff))}" style="flex:1;accent-color:#26a69a" oninput="onNaSliderInput(${idx},'sell',this.value)">
-              <span id="na_sell_lbl_${idx}" style="width:74px;text-align:right;color:#26a69a;font-weight:bold">${sSign}${sOff}${sPx}</span>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+              <div class="na-wheel-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+                  <span style="color:#ef5350;font-weight:bold;font-size:10.5px">买起挂</span>
+                  <span id="na_buy_lbl_${idx}" style="color:#ef5350;font-weight:bold;font-size:10.5px">${bSign}${bOff}${bPx}</span>
+                </div>
+                <input type="hidden" id="naB_${idx}" value="${Math.max(-100, Math.min(100, bOff))}">
+                <div class="na-wheel-wrap">
+                  <div class="na-wheel-band" style="background:rgba(239,83,80,0.14);border-top:1px solid rgba(239,83,80,0.45);border-bottom:1px solid rgba(239,83,80,0.45)"></div>
+                  <div class="na-wheel" id="naWheel_buy_${idx}" onscroll="onNaWheelScroll(${idx},'buy',this)">
+                    <div style="height:22px"></div>
+                    ${Array.from({length:201},(_,k)=>{const v=k-100;const act=v===Math.max(-100,Math.min(100,bOff));return `<div class="na-wheel-item${act?' active':''}" style="${act?'color:#ef5350':''}" onclick="this.parentElement.scrollTo({top:${k*22},behavior:'smooth'})">${v>=0?'+':''}${v}</div>`;}).join('')}
+                    <div style="height:22px"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="na-wheel-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+                  <span style="color:#26a69a;font-weight:bold;font-size:10.5px">卖起挂</span>
+                  <span id="na_sell_lbl_${idx}" style="color:#26a69a;font-weight:bold;font-size:10.5px">${sSign}${sOff}${sPx}</span>
+                </div>
+                <input type="hidden" id="naS_${idx}" value="${Math.max(-100, Math.min(100, sOff))}">
+                <div class="na-wheel-wrap">
+                  <div class="na-wheel-band" style="background:rgba(38,166,154,0.14);border-top:1px solid rgba(38,166,154,0.45);border-bottom:1px solid rgba(38,166,154,0.45)"></div>
+                  <div class="na-wheel" id="naWheel_sell_${idx}" onscroll="onNaWheelScroll(${idx},'sell',this)">
+                    <div style="height:22px"></div>
+                    ${Array.from({length:201},(_,k)=>{const v=k-100;const act=v===Math.max(-100,Math.min(100,sOff));return `<div class="na-wheel-item${act?' active':''}" style="${act?'color:#26a69a':''}" onclick="this.parentElement.scrollTo({top:${k*22},behavior:'smooth'})">${v>=0?'+':''}${v}</div>`;}).join('')}
+                    <div style="height:22px"></div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>`;
         }).join('')}
@@ -1891,6 +2006,7 @@ function renderNightAuctionTab(box) {
         </div>
         <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存夜盘竞价配置</button>
       </div>`;
+  initNaWheels();
 }
 
 function renderStrategyZone(box) {
@@ -2006,21 +2122,19 @@ function renderStrategyZone(box) {
       <div class="switch-row">
         <div>
           <div>随持仓自动调档 (gear_enable)</div>
-          <div class="small">${s.dir==='Long'?'7/6 → 7/7 → 6/7 → 5/7 → 5/8':'6/7 → 7/7 → 7/6 → 7/5 → 8/5'}</div>
+          <div class="small">${(()=>{const bs=Math.max(1,s.sellGap||7),bb=Math.max(1,s.buyGap||6);return s.dir==='Long'?`${bs}/${bb} → ${bs}/${bb+1} → ${Math.max(1,bs-1)}/${bb+1} → ${Math.max(1,bs-2)}/${bb+1} → ${Math.max(1,bs-2)}/${bb+2}`:`${bs}/${bb} → ${bs+1}/${bb} → ${bs+1}/${Math.max(1,bb-1)} → ${bs+1}/${Math.max(1,bb-2)} → ${bs+2}/${Math.max(1,bb-2)}`;})()}</div>
         </div>
         <input type="checkbox" ${s.gearOn?'checked':''} onchange="updateStrat('${s.id}','gearOn',this.checked)">
       </div>
 
-      ${!s.gearOn ? `
-        <div class="slider-row">
-          <div class="top"><span>多单参数 sell_gap</span><span class="val">${s.sellGap} tick (${s.sellGap * inst.tick}点)</span></div>
-          <input type="range" min="1" max="20" value="${s.sellGap}" oninput="updateStrat('${s.id}','sellGap',+this.value)">
-        </div>
-        <div class="slider-row">
-          <div class="top"><span>空单参数 buy_gap</span><span class="val">${s.buyGap} tick (${s.buyGap * inst.tick}点)</span></div>
-          <input type="range" min="1" max="20" value="${s.buyGap}" oninput="updateStrat('${s.id}','buyGap',+this.value)">
-        </div>
-      ` : ''}
+      <div class="slider-row">
+        <div class="top"><span>${s.gearOn?'起始多单距 sell_gap':'多单参数 sell_gap'}</span><span class="val">${s.sellGap} tick (${s.sellGap * inst.tick}点)</span></div>
+        <input type="range" min="1" max="20" value="${s.sellGap}" oninput="updateStrat('${s.id}','sellGap',+this.value)">
+      </div>
+      <div class="slider-row">
+        <div class="top"><span>${s.gearOn?'起始空单距 buy_gap':'空单参数 buy_gap'}</span><span class="val">${s.buyGap} tick (${s.buyGap * inst.tick}点)</span></div>
+        <input type="range" min="1" max="20" value="${s.buyGap}" oninput="updateStrat('${s.id}','buyGap',+this.value)">
+      </div>
 
       <div class="switch-row">
         <div>
@@ -2064,8 +2178,9 @@ function renderStrategyZone(box) {
       </div>
 
       <div class="row">
-        <input type="number" placeholder="价格下限(可选)" value="${s.floor}" onchange="updateStrat('${s.id}','floor',this.value)">
-        <input type="number" placeholder="价格上限(可选)" value="${s.ceil}" onchange="updateStrat('${s.id}','ceil',this.value)">
+        <input type="number" id="stratFloor_${s.id}" placeholder="价格下限(可选)" value="${s.floor}" onchange="updateStrat('${s.id}','floor',this.value)">
+        <input type="number" id="stratCeil_${s.id}" placeholder="价格上限(可选)" value="${s.ceil}" onchange="updateStrat('${s.id}','ceil',this.value)">
+        <button class="icon-btn" style="padding:6px 10px;white-space:nowrap" onclick="updateStrat('${s.id}','floor',document.getElementById('stratFloor_${s.id}').value);updateStrat('${s.id}','ceil',document.getElementById('stratCeil_${s.id}').value);toast('价格区间已更新')">应用</button>
       </div>
 
       <div class="small" style="margin-top:4px;color:var(--warn)">

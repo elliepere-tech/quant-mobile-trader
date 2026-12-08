@@ -524,10 +524,8 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     # Also test auction & dynamic grid WS/Hub dispatch commands
     SRV.dispatch_hub_command(core, "/auction/start", {})
-    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
     check("8766 /auction/start 触发夜盘竞价备战", na.armed is True)
     SRV.dispatch_hub_command(core, "/auction/stop", {})
-    core._handle_command(api, quotes, klines, positions, core.symbols, api.get_order(), core._cmd_queue.pop(0))
     check("8766 /auction/stop 停止夜盘竞价", na.armed is False)
 
     # Test dual-account switching (sim / kq / live)

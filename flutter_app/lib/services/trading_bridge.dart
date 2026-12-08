@@ -2362,20 +2362,22 @@ class TradingController extends ChangeNotifier {
   /// Long:  0%->7/6, 20%->7/7, 40%->6/7, 60%->5/7, 80%->5/8
   /// Short: 0%->6/7, 20%->7/7, 40%->7/6, 60%->7/5, 80%->8/5
   (int, int) _resolveGear(AdvancedGridStrategy g, int heldLots) {
-    if (!g.gearEnable) return (g.sellGap, g.buyGap);
+    final bs = max(1, g.sellGap);
+    final bb = max(1, g.buyGap);
+    if (!g.gearEnable) return (bs, bb);
     final ratio = g.planLots > 0 ? heldLots / g.planLots : 0.0;
     if (g.direction == 'Long') {
-      if (ratio >= 0.80) return (5, 8);
-      if (ratio >= 0.60) return (5, 7);
-      if (ratio >= 0.40) return (6, 7);
-      if (ratio >= 0.20) return (7, 7);
-      return (7, 6);
+      if (ratio >= 0.80) return (max(1, bs - 2), bb + 2);
+      if (ratio >= 0.60) return (max(1, bs - 2), bb + 1);
+      if (ratio >= 0.40) return (max(1, bs - 1), bb + 1);
+      if (ratio >= 0.20) return (bs, bb + 1);
+      return (bs, bb);
     } else {
-      if (ratio >= 0.80) return (8, 5);
-      if (ratio >= 0.60) return (7, 5);
-      if (ratio >= 0.40) return (7, 6);
-      if (ratio >= 0.20) return (7, 7);
-      return (6, 7);
+      if (ratio >= 0.80) return (bs + 2, max(1, bb - 2));
+      if (ratio >= 0.60) return (bs + 1, max(1, bb - 2));
+      if (ratio >= 0.40) return (bs + 1, max(1, bb - 1));
+      if (ratio >= 0.20) return (bs + 1, bb);
+      return (bs, bb);
     }
   }
 
@@ -2970,6 +2972,31 @@ class TradingController extends ChangeNotifier {
           : (side == 'Buy'
               ? (q.asks.isNotEmpty ? q.asks.first.price : q.lastPrice)
               : (q.bids.isNotEmpty ? q.bids.first.price : q.lastPrice));
+      final ask1 = q.asks.isNotEmpty ? q.asks.first.price : q.lastPrice;
+      final bid1 = q.bids.isNotEmpty ? q.bids.first.price : q.lastPrice;
+      final rests = priceMode == 'Limit' &&
+          ((side == 'Buy' && px < ask1) || (side == 'Sell' && px > bid1));
+      if (rests) {
+        _cloudOrders.insert(
+          0,
+          OrderRecord(
+            id: 'OPT_${DateTime.now().millisecondsSinceEpoch}',
+            symbol: selectedSymbol,
+            side: side,
+            offset: offset,
+            priceMode: 'Limit',
+            price: px,
+            volume: volume,
+            filledVolume: 0,
+            filledPrice: 0,
+            status: 'Working',
+            source: 'cloud',
+            message: '报单中',
+          ),
+        );
+        _mergeCloudIntoSnapshot();
+        notifyListeners();
+      }
       _postHubCmd(
         '/trade',
         jsonEncode({

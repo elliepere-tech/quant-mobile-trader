@@ -1076,11 +1076,11 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         })
         return {"ok": True}
     if p in ("/auction/start", "/api/auction/start"):
-        core.enqueue_command({"action": "auction_start"})
-        return {"ok": True}
+        ok, msg = core.night_auction.start()
+        return {"ok": ok, "message": msg}
     if p in ("/auction/stop", "/api/auction/stop"):
-        core.enqueue_command({"action": "auction_stop"})
-        return {"ok": True}
+        ok, msg = core.night_auction.stop()
+        return {"ok": ok, "message": msg}
     if p in ("/auction/config", "/api/auction/config"):
         ok, msg = core.night_auction.save_config(data)
         return {"ok": ok, "message": msg}

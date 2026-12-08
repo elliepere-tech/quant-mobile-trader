@@ -35,6 +35,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   final TextEditingController _naExitsCtrl = TextEditingController();
   final TextEditingController _naSplitCtrl = TextEditingController();
   final TextEditingController _naNewSymCtrl = TextEditingController();
+  final TextEditingController _floorCtrl = TextEditingController();
+  final TextEditingController _ceilCtrl = TextEditingController();
+  String? _lastBandStratId;
 
   @override
   void dispose() {
@@ -46,6 +49,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     _naExitsCtrl.dispose();
     _naSplitCtrl.dispose();
     _naNewSymCtrl.dispose();
+    _floorCtrl.dispose();
+    _ceilCtrl.dispose();
     super.dispose();
   }
 
@@ -405,9 +410,16 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
   Widget _buildEditorView(AdvancedGridStrategy g) {
     final instruments = widget.controller.snapshot.instruments;
+    final bs = max(1, g.sellGap);
+    final bb = max(1, g.buyGap);
     final gearPreview = g.direction == 'Long'
-        ? '7/6 → 7/7 → 6/7 → 5/7 → 5/8'
-        : '6/7 → 7/7 → 7/6 → 7/5 → 8/5';
+        ? '$bs/$bb → $bs/${bb + 1} → ${max(1, bs - 1)}/${bb + 1} → ${max(1, bs - 2)}/${bb + 1} → ${max(1, bs - 2)}/${bb + 2}'
+        : '$bs/$bb → ${bs + 1}/$bb → ${bs + 1}/${max(1, bb - 1)} → ${bs + 1}/${max(1, bb - 2)} → ${bs + 2}/${max(1, bb - 2)}';
+    if (_lastBandStratId != g.id) {
+      _lastBandStratId = g.id;
+      _floorCtrl.text = g.pxFloor != null ? g.pxFloor!.toStringAsFixed(0) : '';
+      _ceilCtrl.text = g.pxCeil != null ? g.pxCeil!.toStringAsFixed(0) : '';
+    }
 
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -552,32 +564,30 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   g.copyWith(gearEnable: v),
                 ),
               ),
-              if (!g.gearEnable) ...[
-                _sliderRow(
-                  label: '多单参数 sell_gap',
-                  valueText: '${g.sellGap} tick',
-                  value: g.sellGap.toDouble().clamp(1, 20),
-                  min: 1,
-                  max: 20,
-                  divisions: 19,
-                  onChanged: (v) => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(sellGap: v.round()),
-                  ),
+              _sliderRow(
+                label: g.gearEnable ? '起始多单距 sell_gap' : '多单参数 sell_gap',
+                valueText: '${g.sellGap} tick',
+                value: g.sellGap.toDouble().clamp(1, 20),
+                min: 1,
+                max: 20,
+                divisions: 19,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(sellGap: v.round()),
                 ),
-                _sliderRow(
-                  label: '空单参数 buy_gap',
-                  valueText: '${g.buyGap} tick',
-                  value: g.buyGap.toDouble().clamp(1, 20),
-                  min: 1,
-                  max: 20,
-                  divisions: 19,
-                  onChanged: (v) => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(buyGap: v.round()),
-                  ),
+              ),
+              _sliderRow(
+                label: g.gearEnable ? '起始空单距 buy_gap' : '空单参数 buy_gap',
+                valueText: '${g.buyGap} tick',
+                value: g.buyGap.toDouble().clamp(1, 20),
+                min: 1,
+                max: 20,
+                divisions: 19,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(buyGap: v.round()),
                 ),
-              ],
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
@@ -679,6 +689,66 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _floorCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      style: const TextStyle(fontSize: 12),
+                      decoration: const InputDecoration(
+                        labelText: '价格下限(可选)',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: _ceilCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      style: const TextStyle(fontSize: 12),
+                      decoration: const InputDecoration(
+                        labelText: '价格上限(可选)',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  ElevatedButton(
+                    onPressed: () {
+                      final fVal = double.tryParse(_floorCtrl.text.trim());
+                      final cVal = double.tryParse(_ceilCtrl.text.trim());
+                      widget.controller.updateAdvancedGrid(
+                        g.id,
+                        g.copyWith(
+                          pxFloor: fVal,
+                          pxCeil: cVal,
+                          clearFloor: fVal == null,
+                          clearCeil: cVal == null,
+                        ),
+                      );
+                      FocusScope.of(context).unfocus();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(milliseconds: 1200),
+                          content: Text('已应用价格区间: ${fVal?.toStringAsFixed(0) ?? "无"} ~ ${cVal?.toStringAsFixed(0) ?? "无"}'),
+                        ),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                      minimumSize: Size.zero,
+                    ),
+                    child: const Text('应用', style: TextStyle(fontSize: 11.5)),
+                  ),
+                ],
               ),
               const SizedBox(height: 6),
               // Hot plan adjustment
@@ -1644,87 +1714,45 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  // 红色滑块：买入起始挂价偏离（正负均可）
+                                  const SizedBox(height: 6),
+                                  // 纵向滚动数字：买起挂（红） & 卖起挂（绿）并排滚轮
                                   Row(
                                     children: [
-                                      const SizedBox(
-                                        width: 42,
-                                        child: Text('买起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFEF5350))),
-                                      ),
                                       Expanded(
-                                        child: SliderTheme(
-                                          data: SliderTheme.of(context).copyWith(
-                                            trackHeight: 3,
-                                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                                          ),
-                                          child: Slider(
-                                            value: buyVal,
-                                            min: -100,
-                                            max: 100,
-                                            divisions: 200,
-                                            activeColor: const Color(0xFFEF5350),
-                                            inactiveColor: const Color(0xFFEF5350).withOpacity(0.25),
-                                            onChanged: (v) {
-                                              final nextItems = List<NightAuctionItem>.from(draft.items);
-                                              nextItems[i] = it.copyWith(buyOff: v.roundToDouble());
-                                              setState(() {
-                                                _auctionDirty = true;
-                                                _auctionDraft = draft.copyWith(items: nextItems);
-                                              });
-                                            },
-                                          ),
+                                        child: _VerticalOffsetWheel(
+                                          label: '买起挂',
+                                          value: buyVal.round(),
+                                          priceSuffix: buyPxTxt,
+                                          accentColor: const Color(0xFFEF5350),
+                                          borderColor: pal.border,
+                                          bgColor: pal.cardBg,
+                                          onChanged: (v) {
+                                            final nextItems = List<NightAuctionItem>.from(draft.items);
+                                            nextItems[i] = it.copyWith(buyOff: v.toDouble());
+                                            setState(() {
+                                              _auctionDirty = true;
+                                              _auctionDraft = draft.copyWith(items: nextItems);
+                                            });
+                                          },
                                         ),
                                       ),
-                                      SizedBox(
-                                        width: 78,
-                                        child: Text(
-                                          '$buyTxt$buyPxTxt',
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFEF5350)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  // 绿色滑块：做空卖出起始挂价偏离（正负均可）
-                                  Row(
-                                    children: [
-                                      const SizedBox(
-                                        width: 42,
-                                        child: Text('卖起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF26A69A))),
-                                      ),
+                                      const SizedBox(width: 8),
                                       Expanded(
-                                        child: SliderTheme(
-                                          data: SliderTheme.of(context).copyWith(
-                                            trackHeight: 3,
-                                            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                                            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-                                          ),
-                                          child: Slider(
-                                            value: sellVal,
-                                            min: -100,
-                                            max: 100,
-                                            divisions: 200,
-                                            activeColor: const Color(0xFF26A69A),
-                                            inactiveColor: const Color(0xFF26A69A).withOpacity(0.25),
-                                            onChanged: (v) {
-                                              final nextItems = List<NightAuctionItem>.from(draft.items);
-                                              nextItems[i] = it.copyWith(sellOff: v.roundToDouble());
-                                              setState(() {
-                                                _auctionDirty = true;
-                                                _auctionDraft = draft.copyWith(items: nextItems);
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        width: 78,
-                                        child: Text(
-                                          '$sellTxt$sellPxTxt',
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFF26A69A)),
+                                        child: _VerticalOffsetWheel(
+                                          label: '卖起挂',
+                                          value: sellVal.round(),
+                                          priceSuffix: sellPxTxt,
+                                          accentColor: const Color(0xFF26A69A),
+                                          borderColor: pal.border,
+                                          bgColor: pal.cardBg,
+                                          onChanged: (v) {
+                                            final nextItems = List<NightAuctionItem>.from(draft.items);
+                                            nextItems[i] = it.copyWith(sellOff: v.toDouble());
+                                            setState(() {
+                                              _auctionDirty = true;
+                                              _auctionDraft = draft.copyWith(items: nextItems);
+                                            });
+                                          },
                                         ),
                                       ),
                                     ],
@@ -1804,6 +1832,134 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _VerticalOffsetWheel extends StatefulWidget {
+  final String label;
+  final int value;
+  final String priceSuffix;
+  final Color accentColor;
+  final Color borderColor;
+  final Color bgColor;
+  final ValueChanged<int> onChanged;
+
+  const _VerticalOffsetWheel({
+    required this.label,
+    required this.value,
+    required this.priceSuffix,
+    required this.accentColor,
+    required this.borderColor,
+    required this.bgColor,
+    required this.onChanged,
+  });
+
+  @override
+  State<_VerticalOffsetWheel> createState() => _VerticalOffsetWheelState();
+}
+
+class _VerticalOffsetWheelState extends State<_VerticalOffsetWheel> {
+  static const int _minVal = -100;
+  static const int _maxVal = 100;
+  late FixedExtentScrollController _ctrl;
+  bool _programmatic = false;
+
+  int _valToIdx(int v) => (v.clamp(_minVal, _maxVal) - _minVal);
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = FixedExtentScrollController(initialItem: _valToIdx(widget.value));
+  }
+
+  @override
+  void didUpdateWidget(covariant _VerticalOffsetWheel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value && _ctrl.hasClients) {
+      final target = _valToIdx(widget.value);
+      if (_ctrl.selectedItem != target) {
+        _programmatic = true;
+        _ctrl.jumpToItem(target);
+        _programmatic = false;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sign = widget.value >= 0 ? '+' : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: widget.bgColor,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: widget.borderColor),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(widget.label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: widget.accentColor)),
+              Text('$sign${widget.value}${widget.priceSuffix}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: widget.accentColor)),
+            ],
+          ),
+          const SizedBox(height: 3),
+          SizedBox(
+            height: 66,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: widget.accentColor.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.symmetric(
+                      horizontal: BorderSide(color: widget.accentColor.withOpacity(0.45), width: 0.7),
+                    ),
+                  ),
+                ),
+                ListWheelScrollView.useDelegate(
+                  controller: _ctrl,
+                  itemExtent: 22,
+                  perspective: 0.002,
+                  physics: const FixedExtentScrollPhysics(),
+                  onSelectedItemChanged: (idx) {
+                    if (_programmatic) return;
+                    widget.onChanged(_minVal + idx);
+                  },
+                  childDelegate: ListWheelChildBuilderDelegate(
+                    childCount: _maxVal - _minVal + 1,
+                    builder: (context, idx) {
+                      final val = _minVal + idx;
+                      final selected = val == widget.value.clamp(_minVal, _maxVal);
+                      final s = val >= 0 ? '+' : '';
+                      return Center(
+                        child: Text(
+                          '$s$val',
+                          style: TextStyle(
+                            fontSize: selected ? 12 : 10.5,
+                            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                            color: selected ? widget.accentColor : const Color(0xFF9CA3AF).withOpacity(0.65),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
