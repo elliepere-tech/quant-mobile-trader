@@ -1096,6 +1096,9 @@ class TradingController extends ChangeNotifier {
   bool _cloudHasLiveConfig = false;
   bool _cloudHasKqConfig = false;
   bool _switchingAccount = false;
+  final Map<String, DateTime> _advGridLocalLockUntil = {};
+  final Map<String, DateTime> _advGridDeletedUntil = {};
+  final Map<String, Timer> _advGridParamTimers = {};
 
   static const String defaultCloudGatewayUrl = 'http://106.15.124.217:8766';
 
@@ -1704,19 +1707,87 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _lockAdvGridLocal(String id, {Duration duration = const Duration(seconds: 3)}) {
+    _advGridLocalLockUntil[id] = DateTime.now().add(duration);
+  }
+
+  List<AdvancedGridStrategy> _mergeIncomingCloudStrategies(
+    List<AdvancedGridStrategy> incoming,
+  ) {
+    final now = DateTime.now();
+    _advGridDeletedUntil.removeWhere((_, exp) => now.isAfter(exp));
+    _advGridLocalLockUntil.removeWhere(
+      (id, exp) => now.isAfter(exp) && !_advGridParamTimers.containsKey(id),
+    );
+    final localById = <String, AdvancedGridStrategy>{
+      for (final g in cloudStrategies) g.id: g,
+    };
+    final out = <AdvancedGridStrategy>[];
+    for (final g in incoming) {
+      if (_advGridDeletedUntil.containsKey(g.id)) continue;
+      final local = localById[g.id];
+      final locked = _advGridParamTimers.containsKey(g.id) ||
+          _advGridLocalLockUntil.containsKey(g.id);
+      if (local != null && locked) {
+        out.add(g.copyWith(
+          name: local.name,
+          symbol: local.symbol,
+          direction: local.direction,
+          planLots: local.planLots,
+          lotsPerOrder: local.lotsPerOrder,
+          gridStepPoints: local.gridStepPoints,
+          sellGap: local.sellGap,
+          buyGap: local.buyGap,
+          gearEnable: local.gearEnable,
+          stepWidenEnable: local.stepWidenEnable,
+          rollEnable: local.rollEnable,
+          rollPoolPct: local.rollPoolPct,
+          rearrangeEnable: local.rearrangeEnable,
+          rearrangeFullEnable: local.rearrangeFullEnable,
+          noFillRearrangeSec: local.noFillRearrangeSec,
+          autoSessionEnable: local.autoSessionEnable,
+          pxFloor: local.pxFloor,
+          pxCeil: local.pxCeil,
+          clearFloor: local.pxFloor == null,
+          clearCeil: local.pxCeil == null,
+          active: local.active,
+        ));
+      } else {
+        out.add(g);
+      }
+    }
+    return out;
+  }
+
   void updateAdvancedGrid(String id, AdvancedGridStrategy updated) {
     if (_isHttpHubConnected) {
       final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
       if (cIdx >= 0) cloudStrategies[cIdx] = updated;
+      _lockAdvGridLocal(id);
       notifyListeners();
-      _postHubCmd('/params', jsonEncode(updated.toJson()), strategyId: id);
+      _advGridParamTimers[id]?.cancel();
+      _advGridParamTimers[id] = Timer(const Duration(milliseconds: 180), () {
+        _advGridParamTimers.remove(id);
+        final latestIdx = cloudStrategies.indexWhere((g) => g.id == id);
+        final latest = latestIdx >= 0 ? cloudStrategies[latestIdx] : updated;
+        _lockAdvGridLocal(id);
+        _postHubCmd('/params', jsonEncode(latest.toJson()), strategyId: id);
+      });
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
       final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
       if (cIdx >= 0) cloudStrategies[cIdx] = updated;
+      _lockAdvGridLocal(id);
       notifyListeners();
-      _sendWs({'action': 'update_adv_grid', 'strategy': updated.toJson()});
+      _advGridParamTimers[id]?.cancel();
+      _advGridParamTimers[id] = Timer(const Duration(milliseconds: 180), () {
+        _advGridParamTimers.remove(id);
+        final latestIdx = cloudStrategies.indexWhere((g) => g.id == id);
+        final latest = latestIdx >= 0 ? cloudStrategies[latestIdx] : updated;
+        _lockAdvGridLocal(id);
+        _sendWs({'action': 'update_adv_grid', 'strategy': latest.toJson()});
+      });
       return;
     }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
@@ -1910,7 +1981,7 @@ class TradingController extends ChangeNotifier {
       }
 
       final rawAdv = decoded['advanced_grids'];
-      if (rawAdv is List && rawAdv.isNotEmpty) {
+      if (rawAdv is List && (rawAdv.isNotEmpty || decoded.containsKey('advanced_grids'))) {
         final rawInst = decoded['instruments'] as List?;
         final rawQuotes = decoded['quotes'] as List?;
         final rawKlines = decoded['klines'] as Map<String, dynamic>?;
@@ -1962,10 +2033,11 @@ class TradingController extends ChangeNotifier {
                   ))
               .toList();
         }
-        cloudStrategies = rawAdv
+        final parsedAdv = rawAdv
             .whereType<Map>()
             .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
             .toList();
+        cloudStrategies = _mergeIncomingCloudStrategies(parsedAdv);
         _isHttpHubConnected = true;
         tqStatusMessage = null;
         _mergeCloudIntoSnapshot();
@@ -2165,9 +2237,12 @@ class TradingController extends ChangeNotifier {
         path: path,
       );
       final req = await client.postUrl(targetUri);
+      final bytes = utf8.encode(body);
       req.headers.set('Content-Type', 'text/plain; charset=utf-8');
-      req.add(utf8.encode(body));
-      await req.close();
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close();
+      await resp.drain<void>();
       await _pollHttpHubOnce();
     } catch (_) {
     } finally {
@@ -2200,9 +2275,26 @@ class TradingController extends ChangeNotifier {
       req.contentLength = bytes.length;
       req.add(bytes);
       final resp = await req.close();
-      await resp.drain<void>();
-      await _pollHttpHubOnce();
-    } catch (_) {
+      final raw = await resp.transform(utf8.decoder).join();
+      if (resp.statusCode != 200) {
+        tqStatusMessage = '云端指令失败(${resp.statusCode}): $raw';
+        notifyListeners();
+        return;
+      }
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['ok'] == false) {
+          tqStatusMessage = '${decoded['error'] ?? decoded['message'] ?? '云端指令未生效'}';
+          notifyListeners();
+          return;
+        }
+      } catch (_) {}
+      if (_advGridParamTimers.isEmpty) {
+        await _pollHttpHubOnce();
+      }
+    } catch (e) {
+      tqStatusMessage = '云端指令发送异常: $e';
+      notifyListeners();
     } finally {
       client.close();
     }
@@ -2242,7 +2334,7 @@ class TradingController extends ChangeNotifier {
                 EngineSnapshot.fromJson(msg['data'] as Map<String, dynamic>);
             _hasReceivedTqSnapshot = true;
             if (snapshot.advancedGrids.isNotEmpty) {
-              cloudStrategies = snapshot.advancedGrids;
+              cloudStrategies = _mergeIncomingCloudStrategies(snapshot.advancedGrids);
             }
             if (snapshot.nightAuction != null) {
               _applyCloudNightAuction(snapshot.nightAuction!);
@@ -2304,6 +2396,12 @@ class TradingController extends ChangeNotifier {
     _cloudHasLiveConfig = false;
     _cloudHasKqConfig = false;
     _switchingAccount = false;
+    _advGridLocalLockUntil.clear();
+    _advGridDeletedUntil.clear();
+    for (final t in _advGridParamTimers.values) {
+      t.cancel();
+    }
+    _advGridParamTimers.clear();
     await _wsSub?.cancel();
     _wsSub = null;
     await _wsChannel?.sink.close();
@@ -2330,12 +2428,14 @@ class TradingController extends ChangeNotifier {
         try {
           final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
           final req = await client.postUrl(uri);
-          req.headers.set('Content-Type', 'application/json; charset=utf-8');
-          req.add(utf8.encode(jsonEncode({
+          final bytes = utf8.encode(jsonEncode({
             'target': 0,
             'path': '/switch_account',
             'body': jsonEncode({'mode': targetMode}),
-          })));
+          }));
+          req.headers.set('Content-Type', 'application/json; charset=utf-8');
+          req.contentLength = bytes.length;
+          req.add(bytes);
           final resp = await req.close();
           final raw = await resp.transform(utf8.decoder).join();
           final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -2559,6 +2659,7 @@ class TradingController extends ChangeNotifier {
           planLots: nextPlan,
           lastEvent: '同步计划手数 → $nextPlan 手...',
         );
+        _lockAdvGridLocal(id);
         notifyListeners();
       }
       if (id.startsWith('CLOUD_')) {
@@ -2606,6 +2707,7 @@ class TradingController extends ChangeNotifier {
           active: targetActive,
           lastEvent: targetActive ? '同步启动策略...' : '同步暂停策略...',
         );
+        _lockAdvGridLocal(id);
         notifyListeners();
       }
       _postHubCmd(
@@ -2639,6 +2741,9 @@ class TradingController extends ChangeNotifier {
 
   void deleteAdvancedGrid(String id) {
     if (_isHttpHubConnected) {
+      _advGridParamTimers.remove(id)?.cancel();
+      _advGridLocalLockUntil.remove(id);
+      _advGridDeletedUntil[id] = DateTime.now().add(const Duration(seconds: 4));
       cloudStrategies.removeWhere((g) => g.id == id);
       notifyListeners();
       _postHubCmd('/adv_delete', jsonEncode({'id': id}), strategyId: id);

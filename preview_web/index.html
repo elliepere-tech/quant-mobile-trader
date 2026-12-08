@@ -780,17 +780,30 @@ async function pollHttpHub(initial = false) {
   }
 }
 
+const _advLocalLockUntil = {};
+function lockAdvLocal(id, ms = 3000) {
+  if (id) _advLocalLockUntil[id] = Date.now() + ms;
+}
+
 async function postHubCmd(path, payloadObj) {
   if (!state.tqHubUrl) return;
   const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
   try {
-    await fetch(`${state.tqHubUrl}${path}${q}`, {
+    const r = await fetch(`${state.tqHubUrl}${path}${q}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payloadObj || {}),
     });
+    const text = await r.text();
+    let res = null;
+    try { res = JSON.parse(text); } catch (_) {}
+    if (!r.ok || (res && res.ok === false)) {
+      console.warn('postHubCmd failed', path, r.status, text);
+    }
     pollHttpHub(false);
-  } catch (_) {}
+  } catch (e) {
+    console.warn('postHubCmd error', path, e);
+  }
 }
 
 function sendCloudWs(payload) {
@@ -801,7 +814,8 @@ function sendCloudWs(payload) {
 
 function safeRender() {
   const activeEl = document.activeElement;
-  if (state.editingId === '__NIGHT_AUCTION__' && activeEl && activeEl.tagName === 'INPUT') return;
+  const isEditingInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'SELECT' || activeEl.tagName === 'TEXTAREA');
+  if ((state.naCfgExpanded || state.editingId) && isEditingInput) return;
   render();
 }
 
@@ -923,12 +937,43 @@ function applyTqSnapshot(d) {
     }));
   }
   const advList = d.advanced_grids || d.strategies;
-  if (Array.isArray(advList) && advList.length) {
+  if (Array.isArray(advList)) {
+    const nowMs = Date.now();
+    const localById = {};
+    for (const s of state.strategies) {
+      if (s && s.type === 'adv') localById[s.id] = s;
+    }
     const basicList = state.strategies.filter(s => s.type !== 'adv');
-    state.strategies = [...advList.map(mapCloudAdvGrid), ...basicList];
+    const mapped = advList.map(raw => {
+      const m = mapCloudAdvGrid(raw);
+      const loc = localById[m.id];
+      if (loc && (_advLocalLockUntil[m.id] || 0) > nowMs) {
+        return Object.assign({}, m, {
+          symbol: loc.symbol, name: loc.name, dir: loc.dir, plan: loc.plan, lot: loc.lot,
+          stepPoints: loc.stepPoints, sellGap: loc.sellGap, buyGap: loc.buyGap,
+          gearOn: loc.gearOn, widenOn: loc.widenOn, rollOn: loc.rollOn, rollPoolPct: loc.rollPoolPct,
+          rearrangeOn: loc.rearrangeOn, autoSessionOn: loc.autoSessionOn,
+          floor: loc.floor, ceil: loc.ceil, active: loc.active,
+        });
+      }
+      return m;
+    });
+    state.strategies = [...mapped, ...basicList];
   }
   if (d.night_auction && typeof d.night_auction === 'object') {
-    state.nightAuction = Object.assign({}, state.nightAuction, d.night_auction);
+    if (state.naCfgExpanded && state.nightAuction) {
+      state.nightAuction = Object.assign({}, d.night_auction, {
+        place_time: state.nightAuction.place_time,
+        open_time: state.nightAuction.open_time,
+        deadline_sec: state.nightAuction.deadline_sec,
+        step: state.nightAuction.step,
+        levels: state.nightAuction.levels,
+        exits: state.nightAuction.exits,
+        split: state.nightAuction.split,
+      });
+    } else {
+      state.nightAuction = Object.assign({}, state.nightAuction, d.night_auction);
+    }
   }
 }
 
@@ -2244,6 +2289,7 @@ function updateStrat(id, key, val) {
       px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
       active: s.active,
     };
+    lockAdvLocal(s.id);
     if (state.tqHubUrl) { postHubCmd('/params', payload); }
     else if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'update_adv_grid', strategy: payload }); }
   }

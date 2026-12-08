@@ -1024,23 +1024,30 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
                 pass
 
     p = path.strip()
-    if p in ("/planup", "/plandown"):
+    if p == "/planup" or p == "/plandown":
         val = safe_int(data.get("delta", data.get("value", data.get("raw", 1))), 1)
         delta = abs(val) if p == "/planup" else -abs(val)
-        core.dynamic_grids.adjust_plan(target_id, delta)
+        g = core.dynamic_grids.adjust_plan(target_id, delta)
+        if g is None:
+            return {"ok": False, "error": f"未找到策略 {target_id}"}
         return {"ok": True}
     if p == "/toggle":
-        payload = {"action": "toggle_adv_grid", "id": target_id}
-        if "active" in data and data["active"] is not None:
-            payload["active"] = bool(data["active"])
-        core.enqueue_command(payload)
-        return {"ok": True}
+        desired = bool(data["active"]) if ("active" in data and data["active"] is not None) else None
+        g = core.dynamic_grids.toggle(target_id, desired_active=desired)
+        if g is None:
+            return {"ok": False, "error": f"未找到策略 {target_id}"}
+        if not g.active:
+            # 交易主线程负责用 api 撤销该策略的在途挂单
+            core.enqueue_command({"action": "toggle_adv_grid", "id": target_id, "active": False})
+        return {"ok": True, "active": g.active}
     if p == "/params":
         if target_id and "id" not in data:
             data["id"] = target_id
-        core.dynamic_grids.update_params(data)
+        g = core.dynamic_grids.update_params(data)
+        if g is None:
+            return {"ok": False, "error": f"未找到策略 {target_id}"}
         if data.get("symbol"):
-            core.enqueue_command({"action": "update_adv_grid", "strategy": {"id": target_id, "symbol": data["symbol"]}})
+            core.enqueue_command({"action": "subscribe_symbol", "symbol": str(data["symbol"])})
         return {"ok": True}
     if p == "/adv_create":
         core.enqueue_command({"action": "create_adv_grid", "strategy": data})
@@ -1328,6 +1335,7 @@ def start_http_hub(
                 return
 
             if path in (
+                "/auction/start", "/auction/stop", "/auction/config",
                 "/api/auction/start", "/api/auction/stop", "/api/auction/config",
                 "/planup", "/plandown", "/toggle", "/params", "/trade",
                 "/cancel_order", "/close_all", "/reverse", "/adv_create", "/adv_delete",
