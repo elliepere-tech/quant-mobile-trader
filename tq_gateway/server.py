@@ -1250,8 +1250,27 @@ def start_http_hub(
                 return
             path = urlparse(self.path).path
             core = core_holder.get("core")
-            length = safe_int(self.headers.get("Content-Length", 0), 0)
-            raw_body = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else ""
+            te = str(self.headers.get("Transfer-Encoding", "")).lower()
+            if "chunked" in te:
+                chunks: List[bytes] = []
+                while True:
+                    line = self.rfile.readline()
+                    if not line:
+                        break
+                    size_str = line.split(b";", 1)[0].strip()
+                    try:
+                        chunk_len = int(size_str, 16)
+                    except ValueError:
+                        break
+                    if chunk_len <= 0:
+                        self.rfile.readline()
+                        break
+                    chunks.append(self.rfile.read(chunk_len))
+                    self.rfile.readline()
+                raw_body = b"".join(chunks).decode("utf-8", errors="ignore")
+            else:
+                length = safe_int(self.headers.get("Content-Length", 0), 0)
+                raw_body = self.rfile.read(length).decode("utf-8", errors="ignore") if length > 0 else ""
             try:
                 parsed_body: Any = json.loads(raw_body) if raw_body.strip().startswith("{") else raw_body
             except json.JSONDecodeError:

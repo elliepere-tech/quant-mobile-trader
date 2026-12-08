@@ -2191,13 +2191,16 @@ class TradingController extends ChangeNotifier {
     try {
       final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
       final req = await client.postUrl(uri);
-      req.headers.set('Content-Type', 'application/json; charset=utf-8');
-      req.add(utf8.encode(jsonEncode({
+      final bytes = utf8.encode(jsonEncode({
         'target': target,
         'path': path,
         'body': body,
-      })));
-      await req.close();
+      }));
+      req.headers.set('Content-Type', 'application/json; charset=utf-8');
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close();
+      await resp.drain<void>();
       await _pollHttpHubOnce();
     } catch (_) {
     } finally {
