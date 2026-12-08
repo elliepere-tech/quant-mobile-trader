@@ -150,7 +150,7 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
       orderMap.putIfAbsent(k, () => []).add(o);
     }
 
-    // 未排队的隐藏单（仅统计订单列表里真实存在的 Pending/Hidden 订单，不推算策略预期价位）
+    // 未排队的隐藏单（真实 Pending/Hidden 订单 + 运行中动态网格的隐身待开仓位 nextOpenPrice）
     final hiddenBuyMap = <int, int>{};
     final hiddenSellMap = <int, int>{};
     for (final o in ctrl.snapshot.orders) {
@@ -163,6 +163,25 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
         } else {
           hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + rem;
         }
+      }
+    }
+    for (final g in ctrl.currentSymbolAdvancedGrids) {
+      if (!g.active || g.nextOpenPrice <= 0) continue;
+      final held = g.entries.fold<int>(0, (s, e) => s + e.volume);
+      if (held + g.lotsPerOrder > g.planLots) continue;
+      final isLong = g.direction == 'Long';
+      final openSide = isLong ? 'Buy' : 'Sell';
+      final inBand = isLong
+          ? (g.pxCeil == null || g.nextOpenPrice <= g.pxCeil!)
+          : (g.pxFloor == null || g.nextOpenPrice >= g.pxFloor!);
+      if (!inBand) continue;
+      final k = (g.nextOpenPrice / tick).round();
+      final alreadyWorking = (orderMap[k] ?? const []).any((o) => o.side == openSide);
+      if (alreadyWorking) continue;
+      if (openSide == 'Buy') {
+        hiddenBuyMap[k] = (hiddenBuyMap[k] ?? 0) + g.lotsPerOrder;
+      } else {
+        hiddenSellMap[k] = (hiddenSellMap[k] ?? 0) + g.lotsPerOrder;
       }
     }
 

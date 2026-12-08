@@ -1701,13 +1701,28 @@ function renderTradeTab(box, q) {
   const buyCancelTotal = workingOrders.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
   const sellCancelTotal = workingOrders.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
 
-  // 未排队的隐藏单（仅统计真实存在的 Pending/Hidden 订单，不推算策略预期价位）
+  // 未排队的隐藏单（真实 Pending/Hidden 订单 + 运行中动态网格的隐身待开仓位 nextOpen）
   const hiddenBuyMap = {};
   const hiddenSellMap = {};
   state.orders.filter(o => o.sym === state.symbol && (o.status === 'Pending' || o.status === 'Hidden')).forEach(o => {
     const k = Math.round(o.px / tick);
     if (o.side === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + (o.vol || 0);
     else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + (o.vol || 0);
+  });
+  state.strategies.filter(s => s.active && s.type === 'adv' && s.symbol === state.symbol && s.nextOpen > 0).forEach(s => {
+    const held = (s.entries || []).reduce((a, b) => a + (b.vol || 0), 0);
+    const lot = s.lot || 1;
+    if (held + lot > (s.plan || 0)) return;
+    const isLong = s.dir === 'Long';
+    const openSide = isLong ? 'Buy' : 'Sell';
+    const fl = s.floor ? Number(s.floor) : null;
+    const cl = s.ceil ? Number(s.ceil) : null;
+    const inBand = isLong ? (!cl || s.nextOpen <= cl) : (!fl || s.nextOpen >= fl);
+    if (!inBand) return;
+    const k = Math.round(s.nextOpen / tick);
+    if ((orderMap[k] || []).some(o => o.side === openSide)) return;
+    if (openSide === 'Buy') hiddenBuyMap[k] = (hiddenBuyMap[k] || 0) + lot;
+    else hiddenSellMap[k] = (hiddenSellMap[k] || 0) + lot;
   });
   const buyHiddenTotal = Object.values(hiddenBuyMap).reduce((s, v) => s + v, 0);
   const sellHiddenTotal = Object.values(hiddenSellMap).reduce((s, v) => s + v, 0);
