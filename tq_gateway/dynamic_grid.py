@@ -1539,6 +1539,23 @@ class DynamicGridManager(object):
                     changed = True
 
                 open_px = round_to_tick(g.next_open_price, tick)
+                # 若待开仓位滞留在价格上限/下限之外，且当前现价已回到有效区间内，立即将其拉回区间内接链
+                if is_long and g.px_ceil is not None and open_px > g.px_ceil + tick * 0.4 and last_p <= g.px_ceil:
+                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
+                    extra = g.effective_step_ticks - g.grid_step_points
+                    step_pts = round_to_tick(base_pts + extra * tick, tick)
+                    anchor = round_to_tick(min(last_p, g.px_ceil), tick)
+                    g.next_open_price = self.next_empty_open_price(anchor, True, step_pts, tick, g.entries)
+                    open_px = round_to_tick(g.next_open_price, tick)
+                    changed = True
+                elif (not is_long) and g.px_floor is not None and open_px < g.px_floor - tick * 0.4 and last_p >= g.px_floor:
+                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
+                    extra = g.effective_step_ticks - g.grid_step_points
+                    step_pts = round_to_tick(base_pts + extra * tick, tick)
+                    anchor = round_to_tick(max(last_p, g.px_floor), tick)
+                    g.next_open_price = self.next_empty_open_price(anchor, False, step_pts, tick, g.entries)
+                    open_px = round_to_tick(g.next_open_price, tick)
+                    changed = True
                 target_in_band = (g.px_ceil is None or open_px <= g.px_ceil) if is_long else (g.px_floor is None or open_px >= g.px_floor)
                 can_open = (
                     held + g.lots_per_order <= g.plan_lots
