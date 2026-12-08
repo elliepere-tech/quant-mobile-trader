@@ -1081,6 +1081,8 @@ class TradingController extends ChangeNotifier {
   final Map<String, int> _hubSymbolPort = {}; // symbol -> cloud strategy port
   List<AdvancedGridStrategy> cloudStrategies = [];
   NightAuctionState? cloudNightAuction;
+  bool _hasLocalAuctionConfig = false;
+  bool _pushedLocalAuctionOnce = false;
   late NightAuctionState localNightAuction;
   AccountSummary? _cloudAccount;
   List<PositionRecord> _cloudPositions = [];
@@ -1469,6 +1471,7 @@ class TradingController extends ChangeNotifier {
           ctrlState: 'stopped',
           phase: 'idle',
         );
+        _hasLocalAuctionConfig = true;
         notifyListeners();
       }
     } catch (_) {}
@@ -1557,6 +1560,8 @@ class TradingController extends ChangeNotifier {
 
   Future<void> saveNightAuctionConfig(NightAuctionState next) async {
     localNightAuction = next;
+    _hasLocalAuctionConfig = true;
+    _pushedLocalAuctionOnce = true;
     if (isTqConnected) {
       cloudNightAuction = next;
     }
@@ -1571,6 +1576,65 @@ class TradingController extends ChangeNotifier {
       return;
     }
     await refreshNightAuctionQuotes();
+  }
+
+  void _applyCloudNightAuction(NightAuctionState incoming) {
+    if (!_hasLocalAuctionConfig) {
+      cloudNightAuction = incoming;
+      return;
+    }
+    if (!_pushedLocalAuctionOnce) {
+      _pushedLocalAuctionOnce = true;
+      final cfgJson = localNightAuction.toConfigJson();
+      if (_isHttpHubConnected) {
+        _postHubCmd('/auction/config', jsonEncode(cfgJson));
+      } else if (_wsChannel != null && _hasReceivedTqSnapshot) {
+        _sendWs({'action': 'auction_save_config', 'config': cfgJson});
+      }
+    }
+    final localByShort = <String, NightAuctionItem>{};
+    for (final li in localNightAuction.items) {
+      final key = li.symbol.contains('.') ? li.symbol.split('.').last : li.symbol;
+      localByShort[key] = li;
+    }
+    final mergedItems = <NightAuctionItem>[];
+    final seen = <String>{};
+    for (final ci in incoming.items) {
+      final key = ci.symbol.contains('.') ? ci.symbol.split('.').last : ci.symbol;
+      seen.add(key);
+      final li = localByShort[key];
+      if (li == null) {
+        mergedItems.add(ci);
+      } else {
+        final pc = ci.placedPc ?? ci.preClose;
+        mergedItems.add(ci.copyWith(
+          enabled: li.enabled,
+          buyOff: li.buyOff,
+          sellOff: li.sellOff,
+          step: li.step,
+          levels: li.levels,
+          lots: li.lots,
+          buyStart: (!ci.placed && pc != null) ? pc + li.buyOff : ci.buyStart,
+          sellStart: (!ci.placed && pc != null) ? pc + li.sellOff : ci.sellStart,
+        ));
+      }
+    }
+    for (final li in localNightAuction.items) {
+      final key = li.symbol.contains('.') ? li.symbol.split('.').last : li.symbol;
+      if (!seen.contains(key)) {
+        mergedItems.add(li);
+      }
+    }
+    cloudNightAuction = incoming.copyWith(
+      placeTime: localNightAuction.placeTime,
+      openTime: localNightAuction.openTime,
+      deadlineSec: localNightAuction.deadlineSec,
+      step: localNightAuction.step,
+      levels: localNightAuction.levels,
+      exits: localNightAuction.exits,
+      split: localNightAuction.split,
+      items: mergedItems,
+    );
   }
 
   void simulateNightAuctionRound() {
@@ -1842,7 +1906,7 @@ class TradingController extends ChangeNotifier {
 
       final rawAuction = decoded['night_auction'];
       if (rawAuction is Map) {
-        cloudNightAuction = NightAuctionState.fromJson(Map<String, dynamic>.from(rawAuction));
+        _applyCloudNightAuction(NightAuctionState.fromJson(Map<String, dynamic>.from(rawAuction)));
       }
 
       final rawAdv = decoded['advanced_grids'];
@@ -2178,7 +2242,7 @@ class TradingController extends ChangeNotifier {
               cloudStrategies = snapshot.advancedGrids;
             }
             if (snapshot.nightAuction != null) {
-              cloudNightAuction = snapshot.nightAuction;
+              _applyCloudNightAuction(snapshot.nightAuction!);
             }
             _cloudAccountMode = snapshot.accountMode;
             _cloudBrokerLabel = snapshot.brokerLabel;
@@ -2224,6 +2288,7 @@ class TradingController extends ChangeNotifier {
     _isHttpHubConnected = false;
     cloudStrategies = [];
     cloudNightAuction = null;
+    _pushedLocalAuctionOnce = false;
     _cloudAccount = null;
     _cloudPositions = [];
     _cloudOrders = [];
