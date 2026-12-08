@@ -1297,13 +1297,14 @@ function deleteStrategy(id) {
   render();
 }
 function adjustPlan(id, d) {
-  if (state.tqHubUrl) { postHubCmd(d >= 0 ? '/planup' : '/plandown', { value: Math.abs(d), strategy_id: id }); return; }
-  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'adjust_adv_grid_plan', id, delta: d }); return; }
   const s = state.strategies.find(x => x.id === id);
-  if (!s) return;
-  s.plan = Math.max(0, s.plan + d);
-  s.lastEvent = `计划热调 ${d > 0 ? '+' + d : d} → ${s.plan}手`;
-  render();
+  if (s) {
+    s.plan = Math.max(0, s.plan + d);
+    s.lastEvent = `计划热调 ${d > 0 ? '+' + d : d} → ${s.plan}手`;
+    render();
+  }
+  if (state.tqHubUrl) { postHubCmd(d >= 0 ? '/planup' : '/plandown', { id, delta: Math.abs(d) }); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'adjust_adv_grid_plan', id, delta: d }); return; }
 }
 
 function startNightAuction() {

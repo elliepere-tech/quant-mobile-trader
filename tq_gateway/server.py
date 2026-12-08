@@ -1008,7 +1008,7 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         else:
             data = {"raw": s}
 
-    target_id = str(data.get("id") or data.get("grid_id") or "")
+    target_id = str(data.get("id") or data.get("grid_id") or data.get("strategy_id") or "")
     if not target_id and target is not None:
         t_str = str(target)
         if t_str.startswith("STR_") or t_str.startswith("ADV"):
@@ -1025,7 +1025,7 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
 
     p = path.strip()
     if p in ("/planup", "/plandown"):
-        val = safe_int(data.get("delta", data.get("raw", 1)), 1)
+        val = safe_int(data.get("delta", data.get("value", data.get("raw", 1))), 1)
         delta = abs(val) if p == "/planup" else -abs(val)
         core.dynamic_grids.adjust_plan(target_id, delta)
         return {"ok": True}
