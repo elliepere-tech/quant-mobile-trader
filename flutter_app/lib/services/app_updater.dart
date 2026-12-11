@@ -29,15 +29,15 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.45';
-  static const int currentBuild = 47;
+  static const String currentVersion = '0.2.46';
+  static const int currentBuild = 48;
 
   static const String defaultCheckUrl =
       'http://111.229.101.39/quant-mobile/release/version.json';
   static const String githubCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';
   static const String lanCheckUrl =
-      'http://10.131.118.60:8788/release/version.json';
+      'http://10.0.0.54:8790/release/version.json';
 
   static Future<File> _configFile() async {
     final dir = await getApplicationSupportDirectory();

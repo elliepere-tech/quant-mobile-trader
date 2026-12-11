@@ -118,26 +118,6 @@ jobs:
               fh.write(f"version={ver}\n")
           '
 
-      - name: Deploy APK & version.json to 111云
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          if [ -z "$DEPLOY_SSH_KEY" ]; then
-            echo "DEPLOY_SSH_KEY not set, skipping 111云 deploy"
-            exit 0
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_111
-          chmod 600 ~/.ssh/deploy_111
-          SSH_OPTS="-i ~/.ssh/deploy_111 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
-          APK_SHA=$(sha256sum flutter_app/build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}')
-          TMP_APK="/var/www/html/quant-mobile/release/app-release.apk.${GITHUB_RUN_ID}.tmp"
-          TMP_VER="/var/www/html/quant-mobile/release/version.json.${GITHUB_RUN_ID}.tmp"
-          ssh $SSH_OPTS root@111.229.101.39 "mkdir -p /var/www/html/quant-mobile/release"
-          scp $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/app-release.apk root@111.229.101.39:"$TMP_APK"
-          scp $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/version.json root@111.229.101.39:"$TMP_VER"
-          ssh $SSH_OPTS root@111.229.101.39 "echo '$APK_SHA  $TMP_APK' | sha256sum -c - && mv -f '$TMP_APK' /var/www/html/quant-mobile/release/app-release.apk && mv -f '$TMP_VER' /var/www/html/quant-mobile/release/version.json"
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -155,3 +135,23 @@ jobs:
           files: |
             flutter_app/build/app/outputs/flutter-apk/app-release.apk
             flutter_app/build/app/outputs/flutter-apk/version.json
+
+      - name: Deploy APK & version.json to 111云
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "DEPLOY_SSH_KEY not set, skipping 111云 deploy"
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_111
+          chmod 600 ~/.ssh/deploy_111
+          SSH_OPTS="-i ~/.ssh/deploy_111 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          APK_SHA=$(sha256sum flutter_app/build/app/outputs/flutter-apk/app-release.apk | awk '{print $1}')
+          TMP_APK="/var/www/html/quant-mobile/release/app-release.apk.${GITHUB_RUN_ID}.tmp"
+          TMP_VER="/var/www/html/quant-mobile/release/version.json.${GITHUB_RUN_ID}.tmp"
+          ssh $SSH_OPTS root@111.229.101.39 "mkdir -p /var/www/html/quant-mobile/release"
+          scp -C $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/app-release.apk root@111.229.101.39:"$TMP_APK"
+          scp -C $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/version.json root@111.229.101.39:"$TMP_VER"
+          ssh $SSH_OPTS root@111.229.101.39 "echo '$APK_SHA  $TMP_APK' | sha256sum -c - && mv -f '$TMP_APK' /var/www/html/quant-mobile/release/app-release.apk && mv -f '$TMP_VER' /var/www/html/quant-mobile/release/version.json"
