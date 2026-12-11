@@ -855,7 +855,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
     for (final entry in bySym.entries) {
       for (final d in entry.value.entries) {
         final vol = d.value[0].toInt();
-        final avg = d.value[1] / max(1.0, d.value[0]);
+        final avg = d.value[1] / (d.value[0] > 0 ? d.value[0] : 1.0);
         final isBuy = d.key.startsWith('买');
         rows.add(TableRow(
           children: [

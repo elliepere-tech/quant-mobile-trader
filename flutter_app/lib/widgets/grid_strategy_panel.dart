@@ -1548,15 +1548,15 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                         headingRowHeight: 28,
                         dataRowMinHeight: 32,
                         dataRowMaxHeight: 42,
-                        columns: const [
-                          DataColumn(label: Text('合约', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                        columns: [
+                          const DataColumn(label: Text('合约', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
                           DataColumn(label: Text(_auctionSession == 'morning' ? '昨夜收🔒' : '昨收🔒', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('买起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('卖起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('最新', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('在场', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('成交汇总(手@均价)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('备注', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('买起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('卖起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('最新', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('在场', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('成交汇总(手@均价)', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          const DataColumn(label: Text('备注', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
                         ],
                         rows: [
                           for (final it in live.items)
