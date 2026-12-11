@@ -856,7 +856,9 @@ class TqGatewayCore:
 
         static_bal = safe_float(getattr(account, "static_balance", self.init_balance), self.init_balance)
         equity = safe_float(getattr(account, "balance", static_bal), static_bal)
+        state_rev, adv_list = self.dynamic_grids.snapshot_with_rev()
         return {
+            "state_rev": state_rev,
             "account_mode": self.mode,
             "broker_label": self.broker_label,
             "has_live_config": bool(self.broker_id and self.broker_account and self.broker_password),
@@ -878,7 +880,7 @@ class TqGatewayCore:
             "orders": orders_out,
             "trades": trades_out,
             "grids": [g.to_dict() for g in self._grids],
-            "advanced_grids": self.dynamic_grids.list_dicts(),
+            "advanced_grids": adv_list,
             "night_auction": self.night_auction.snapshot(),
         }
 
@@ -886,16 +888,18 @@ class TqGatewayCore:
         """构造 8766 云端 Hub 状态（兼容旧版 peers 结构 + 完整同步 advanced_grids / night_auction）。"""
         snap = self.get_snapshot()
         if snap is None:
+            state_rev, adv_list = self.dynamic_grids.snapshot_with_rev()
             return {
                 "ok": True,
                 "connected": False,
+                "state_rev": state_rev,
                 "status": self.get_status(),
                 "error": self.get_error(),
                 "account_mode": self.mode,
                 "broker_label": self.broker_label,
                 "has_live_config": bool(self.broker_id and self.broker_account and self.broker_password),
                 "has_kq_config": bool(self.username and self.password),
-                "advanced_grids": self.dynamic_grids.list_dicts(),
+                "advanced_grids": adv_list,
                 "night_auction": self.night_auction.snapshot(),
                 "peers": [],
             }
@@ -968,6 +972,7 @@ class TqGatewayCore:
         return {
             "ok": True,
             "connected": True,
+            "state_rev": snap.get("state_rev", self.dynamic_grids.state_rev),
             "status": self.get_status(),
             "error": self.get_error(),
             "account_mode": snap["account_mode"],
@@ -1030,7 +1035,8 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         g = core.dynamic_grids.adjust_plan(target_id, delta)
         if g is None:
             return {"ok": False, "error": f"未找到策略 {target_id}"}
-        return {"ok": True}
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "state_rev": rev, "advanced_grids": adv}
     if p == "/toggle":
         desired = bool(data["active"]) if ("active" in data and data["active"] is not None) else None
         g = core.dynamic_grids.toggle(target_id, desired_active=desired)
@@ -1039,7 +1045,8 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         if not g.active:
             # 交易主线程负责用 api 撤销该策略的在途挂单
             core.enqueue_command({"action": "toggle_adv_grid", "id": target_id, "active": False})
-        return {"ok": True, "active": g.active}
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "active": g.active, "state_rev": rev, "advanced_grids": adv}
     if p == "/params":
         if target_id and "id" not in data:
             data["id"] = target_id
@@ -1048,16 +1055,29 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
             return {"ok": False, "error": f"未找到策略 {target_id}"}
         if data.get("symbol"):
             core.enqueue_command({"action": "subscribe_symbol", "symbol": str(data["symbol"])})
-        return {"ok": True}
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "state_rev": rev, "advanced_grids": adv}
     if p == "/adv_create":
-        core.enqueue_command({"action": "create_adv_grid", "strategy": data})
-        return {"ok": True}
+        g = core.dynamic_grids.create(data)
+        if g.symbol:
+            core.enqueue_command({"action": "subscribe_symbol", "symbol": g.symbol})
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "id": g.id, "state_rev": rev, "advanced_grids": adv}
     if p == "/adv_delete":
-        core.enqueue_command({"action": "delete_adv_grid", "id": target_id})
-        return {"ok": True}
+        if core.dynamic_grids.find(target_id) is not None:
+            core.enqueue_command({"action": "delete_adv_grid", "id": target_id})
+            core.dynamic_grids.delete(target_id)
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "state_rev": rev, "advanced_grids": adv}
     if p == "/sync_adv_strategies":
-        core.enqueue_command({"action": "sync_adv_strategies", "strategies": data.get("strategies") or []})
-        return {"ok": True}
+        items = data.get("strategies") or []
+        if isinstance(items, list):
+            for m in items:
+                if isinstance(m, dict) and m.get("symbol"):
+                    core.enqueue_command({"action": "subscribe_symbol", "symbol": str(m["symbol"])})
+            core.dynamic_grids.sync_from_hot_list(items)
+        rev, adv = core.dynamic_grids.snapshot_with_rev()
+        return {"ok": True, "state_rev": rev, "advanced_grids": adv}
     if p == "/trade":
         core.enqueue_command({
             "action": "place_order",
@@ -1084,13 +1104,13 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         return {"ok": True}
     if p in ("/auction/start", "/api/auction/start"):
         ok, msg = core.night_auction.start(session=data.get("session"))
-        return {"ok": ok, "message": msg}
+        return {"ok": ok, "message": msg, "night_auction": core.night_auction.snapshot()}
     if p in ("/auction/stop", "/api/auction/stop"):
         ok, msg = core.night_auction.stop(session=data.get("session"))
-        return {"ok": ok, "message": msg}
+        return {"ok": ok, "message": msg, "night_auction": core.night_auction.snapshot()}
     if p in ("/auction/config", "/api/auction/config"):
         ok, msg = core.night_auction.save_config(data)
-        return {"ok": ok, "message": msg}
+        return {"ok": ok, "message": msg, "night_auction": core.night_auction.snapshot()}
     return {"ok": False, "error": f"未知指令路径: {p}"}
 
 

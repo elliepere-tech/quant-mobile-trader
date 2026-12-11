@@ -1101,6 +1101,8 @@ class TradingController extends ChangeNotifier {
   final Map<String, Timer> _advGridParamTimers = {};
   int _hubConsecutiveFailures = 0;
   bool _appInBackground = false;
+  int _cloudStateRev = 0;
+  int _hubCmdInFlight = 0;
 
   static const String defaultCloudGatewayUrl = 'http://106.15.124.217:8766';
 
@@ -1776,20 +1778,15 @@ class TradingController extends ChangeNotifier {
     return out;
   }
 
-  void updateAdvancedGrid(String id, AdvancedGridStrategy updated) {
-    if (_isHttpHubConnected) {
+  void updateAdvancedGrid(String id, AdvancedGridStrategy updated, {bool commit = true}) {
+    if (_isHttpHubConnected || cloudDesired) {
       final cIdx = cloudStrategies.indexWhere((g) => g.id == id);
       if (cIdx >= 0) cloudStrategies[cIdx] = updated;
       _lockAdvGridLocal(id);
       notifyListeners();
-      _advGridParamTimers[id]?.cancel();
-      _advGridParamTimers[id] = Timer(const Duration(milliseconds: 180), () {
-        _advGridParamTimers.remove(id);
-        final latestIdx = cloudStrategies.indexWhere((g) => g.id == id);
-        final latest = latestIdx >= 0 ? cloudStrategies[latestIdx] : updated;
-        _lockAdvGridLocal(id);
-        _postHubCmd('/params', jsonEncode(latest.toJson()), strategyId: id);
-      });
+      _advGridParamTimers.remove(id)?.cancel();
+      if (!commit) return;
+      _postHubCmd('/params', jsonEncode(updated.toJson()), strategyId: id);
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
@@ -1797,14 +1794,9 @@ class TradingController extends ChangeNotifier {
       if (cIdx >= 0) cloudStrategies[cIdx] = updated;
       _lockAdvGridLocal(id);
       notifyListeners();
-      _advGridParamTimers[id]?.cancel();
-      _advGridParamTimers[id] = Timer(const Duration(milliseconds: 180), () {
-        _advGridParamTimers.remove(id);
-        final latestIdx = cloudStrategies.indexWhere((g) => g.id == id);
-        final latest = latestIdx >= 0 ? cloudStrategies[latestIdx] : updated;
-        _lockAdvGridLocal(id);
-        _sendWs({'action': 'update_adv_grid', 'strategy': latest.toJson()});
-      });
+      _advGridParamTimers.remove(id)?.cancel();
+      if (!commit) return;
+      _sendWs({'action': 'update_adv_grid', 'strategy': updated.toJson()});
       return;
     }
     final idx = advancedGrids.indexWhere((g) => g.id == id);
@@ -2016,6 +2008,7 @@ class TradingController extends ChangeNotifier {
         _applyCloudNightAuction(NightAuctionState.fromJson(Map<String, dynamic>.from(rawAuction)));
       }
 
+      final incomingRev = (decoded['state_rev'] as num?)?.toInt() ?? 0;
       final rawAdv = decoded['advanced_grids'];
       if (rawAdv is List && (rawAdv.isNotEmpty || decoded.containsKey('advanced_grids'))) {
         final rawInst = decoded['instruments'] as List?;
@@ -2069,11 +2062,14 @@ class TradingController extends ChangeNotifier {
                   ))
               .toList();
         }
-        final parsedAdv = rawAdv
-            .whereType<Map>()
-            .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
-        cloudStrategies = _mergeIncomingCloudStrategies(parsedAdv);
+        if (_hubCmdInFlight == 0 && (incomingRev == 0 || incomingRev >= _cloudStateRev)) {
+          if (incomingRev > _cloudStateRev) _cloudStateRev = incomingRev;
+          final parsedAdv = rawAdv
+              .whereType<Map>()
+              .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          cloudStrategies = _mergeIncomingCloudStrategies(parsedAdv);
+        }
         _hubConsecutiveFailures = 0;
         _isHttpHubConnected = true;
         tqStatusMessage = null;
@@ -2305,6 +2301,7 @@ class TradingController extends ChangeNotifier {
             : strategyId)
         : (_hubSymbolPort[symbol ?? selectedSymbol] ?? 0);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    _hubCmdInFlight++;
     try {
       final uri = _buildHubUri(tqGatewayUrl!, '/hubcmd');
       final req = await client.postUrl(uri);
@@ -2325,10 +2322,29 @@ class TradingController extends ChangeNotifier {
       }
       try {
         final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['ok'] == false) {
-          tqStatusMessage = '${decoded['error'] ?? decoded['message'] ?? '云端指令未生效'}';
+        if (decoded is Map) {
+          if (decoded['ok'] == false) {
+            tqStatusMessage = '${decoded['error'] ?? decoded['message'] ?? '云端指令未生效'}';
+            notifyListeners();
+            return;
+          }
+          final ackRev = (decoded['state_rev'] as num?)?.toInt() ?? 0;
+          final ackAdv = decoded['advanced_grids'];
+          if (ackRev >= _cloudStateRev && ackAdv is List) {
+            if (ackRev > _cloudStateRev) _cloudStateRev = ackRev;
+            cloudStrategies = ackAdv
+                .whereType<Map>()
+                .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
+                .toList();
+            _advGridLocalLockUntil.clear();
+          }
+          final ackNa = decoded['night_auction'];
+          if (ackNa is Map) {
+            _applyCloudNightAuction(NightAuctionState.fromJson(Map<String, dynamic>.from(ackNa)));
+          }
+          _mergeCloudIntoSnapshot();
           notifyListeners();
-          return;
+          if (ackRev > 0) return;
         }
       } catch (_) {}
       if (_advGridParamTimers.isEmpty) {
@@ -2338,6 +2354,7 @@ class TradingController extends ChangeNotifier {
       tqStatusMessage = '云端指令发送异常: $e';
       notifyListeners();
     } finally {
+      _hubCmdInFlight = max(0, _hubCmdInFlight - 1);
       client.close();
     }
   }
@@ -2438,6 +2455,8 @@ class TradingController extends ChangeNotifier {
     _cloudHasLiveConfig = false;
     _cloudHasKqConfig = false;
     _switchingAccount = false;
+    _cloudStateRev = 0;
+    _hubCmdInFlight = 0;
     _advGridLocalLockUntil.clear();
     _advGridDeletedUntil.clear();
     for (final t in _advGridParamTimers.values) {

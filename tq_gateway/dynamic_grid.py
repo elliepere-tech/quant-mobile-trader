@@ -428,6 +428,7 @@ class DynamicGridManager(object):
             os.path.dirname(here), "preview_web", "release", "strategies.json"
         )
         self.lock = threading.RLock()
+        self.state_rev: int = 1
         self.strategies: List[DynamicGridStrategy] = []
         self._entry_seq = 1
         self._adv_seq = 1
@@ -616,8 +617,10 @@ class DynamicGridManager(object):
             os.makedirs(os.path.dirname(os.path.abspath(self.state_path)), exist_ok=True)
             tmp = self.state_path + ".tmp"
             with self.lock:
+                self.state_rev += 1
                 payload = {
                     "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "state_rev": self.state_rev,
                     "known_oids": self._known_oids[-500:],
                     "strategies": [g.to_dict() for g in self.strategies],
                 }
@@ -626,6 +629,10 @@ class DynamicGridManager(object):
             os.replace(tmp, self.state_path)
         except Exception:
             pass
+
+    def snapshot_with_rev(self) -> Tuple[int, List[Dict[str, Any]]]:
+        with self.lock:
+            return self.state_rev, [g.to_dict() for g in self.strategies]
 
     # ------------------------------------------------------------ 命令接口（App/WS/HTTP）
     def list_dicts(self) -> List[Dict[str, Any]]:

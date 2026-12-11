@@ -784,6 +784,8 @@ async function pollHttpHub(initial = false) {
 }
 
 const _advLocalLockUntil = {};
+let _cloudStateRev = 0;
+let _hubCmdInFlight = 0;
 function lockAdvLocal(id, ms = 3000) {
   if (id) _advLocalLockUntil[id] = Date.now() + ms;
 }
@@ -791,6 +793,7 @@ function lockAdvLocal(id, ms = 3000) {
 async function postHubCmd(path, payloadObj) {
   if (!state.tqHubUrl) return;
   const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
+  _hubCmdInFlight++;
   try {
     const r = await fetch(`${state.tqHubUrl}${path}${q}`, {
       method: 'POST',
@@ -802,10 +805,25 @@ async function postHubCmd(path, payloadObj) {
     try { res = JSON.parse(text); } catch (_) {}
     if (!r.ok || (res && res.ok === false)) {
       console.warn('postHubCmd failed', path, r.status, text);
+    } else if (res && typeof res === 'object') {
+      const ackRev = Number(res.state_rev || 0);
+      if (ackRev >= _cloudStateRev && Array.isArray(res.advanced_grids)) {
+        if (ackRev > _cloudStateRev) _cloudStateRev = ackRev;
+        const basicList = state.strategies.filter(s => s.type !== 'adv');
+        state.strategies = [...res.advanced_grids.map(mapCloudAdvGrid), ...basicList];
+        Object.keys(_advLocalLockUntil).forEach(k => delete _advLocalLockUntil[k]);
+      }
+      if (res.night_auction) {
+        applyCloudSnapshot({ night_auction: res.night_auction });
+      }
+      safeRender();
+      if (ackRev > 0) return;
     }
     pollHttpHub(false);
   } catch (e) {
     console.warn('postHubCmd error', path, e);
+  } finally {
+    _hubCmdInFlight = Math.max(0, _hubCmdInFlight - 1);
   }
 }
 
@@ -941,8 +959,10 @@ function applyTqSnapshot(d) {
       ts: o.message || o.status,
     }));
   }
+  const incomingRev = Number(d.state_rev || 0);
   const advList = d.advanced_grids || d.strategies;
-  if (Array.isArray(advList)) {
+  if (Array.isArray(advList) && _hubCmdInFlight === 0 && (incomingRev === 0 || incomingRev >= _cloudStateRev)) {
+    if (incomingRev > _cloudStateRev) _cloudStateRev = incomingRev;
     const nowMs = Date.now();
     const localById = {};
     for (const s of state.strategies) {

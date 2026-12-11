@@ -531,6 +531,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(planLots: v.round()),
+                  commit: false,
+                ),
+                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(planLots: v.round()),
+                  commit: true,
                 ),
               ),
               _sliderRow(
@@ -543,6 +549,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(lotsPerOrder: v.round()),
+                  commit: false,
+                ),
+                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(lotsPerOrder: v.round()),
+                  commit: true,
                 ),
               ),
               _sliderRow(
@@ -555,6 +567,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(gridStepPoints: v.round()),
+                  commit: false,
+                ),
+                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(gridStepPoints: v.round()),
+                  commit: true,
                 ),
               ),
               SwitchListTile(
@@ -578,6 +596,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(sellGap: v.round()),
+                  commit: false,
+                ),
+                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(sellGap: v.round()),
+                  commit: true,
                 ),
               ),
               _sliderRow(
@@ -590,6 +614,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
                   g.copyWith(buyGap: v.round()),
+                  commit: false,
+                ),
+                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(buyGap: v.round()),
+                  commit: true,
                 ),
               ),
               SwitchListTile(
@@ -631,6 +661,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   onChanged: (v) => widget.controller.updateAdvancedGrid(
                     g.id,
                     g.copyWith(rollPoolPct: v.round()),
+                    commit: false,
+                  ),
+                  onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
+                    g.id,
+                    g.copyWith(rollPoolPct: v.round()),
+                    commit: true,
                   ),
                 ),
               SwitchListTile(
@@ -859,6 +895,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     required double max,
     required int divisions,
     required ValueChanged<double> onChanged,
+    ValueChanged<double>? onChangeEnd,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -876,6 +913,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           max: max,
           divisions: divisions,
           onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
         ),
       ],
     );
