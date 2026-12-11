@@ -1511,7 +1511,9 @@ class TradingController extends ChangeNotifier {
     double? price, {
     String session = 'night',
   }) async {
-    final cur = nightAuctionForSession(session);
+    final cur = session == 'morning'
+        ? (nightAuction.morning ?? nightAuction)
+        : (nightAuction.night ?? nightAuction);
     final nextItems = cur.items.map((it) {
       if (it.symbol != symbol) return it;
       final cleanPx = (price != null && price > 0) ? price : null;
@@ -1524,7 +1526,7 @@ class TradingController extends ChangeNotifier {
       );
     }).toList();
     final updated = cur.copyWith(items: nextItems);
-    await updateNightAuctionParams(updated, session: session);
+    await saveNightAuctionConfig(updated, session: session);
   }
 
   Future<void> startNightAuction({String session = 'night'}) async {
