@@ -1992,7 +1992,6 @@ function renderPosTab(box) {
       <td align="center"><span class="tag ${p.dir==='Long'?'tag-long':'tag-short'}">${p.dir==='Long'?'多':'空'}${p.vol}</span></td>
       <td align="right" class="small">${p.avg.toFixed(0)}/${Number(lp).toFixed(0)}</td>
       <td align="right" class="${pnl>=0?'up':'dn'}"><b>${pnl>=0?'+':''}${pnl.toFixed(0)}</b></td>
-      <td align="right"><button class="icon-btn" style="padding:2px 6px;font-size:10px" onclick="placeOrder('${p.sym}','${p.dir==='Long'?'Sell':'Buy'}','Close',${p.vol});render()">平</button></td>
     </tr>`;
   }).join('');
 
@@ -2016,7 +2015,7 @@ function renderPosTab(box) {
     <div class="small" style="margin-bottom:6px">当前持仓 (${posList.length})</div>
     ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : `<div class="card" style="padding:6px 8px;margin-bottom:8px">
       <table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap">
-        <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">多空</th><th align="right">均/现价</th><th align="right">浮盈</th><th align="right">操作</th></tr></thead>
+        <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">多空</th><th align="right">均/现价</th><th align="right">浮盈</th></tr></thead>
         <tbody>${posRows}</tbody>
       </table>
     </div>`}

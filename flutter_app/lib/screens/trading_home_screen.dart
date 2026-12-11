@@ -717,10 +717,9 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         columnWidths: const {
           0: FlexColumnWidth(1.5),
-          1: FlexColumnWidth(1.2),
-          2: FlexColumnWidth(2.0),
-          3: FlexColumnWidth(1.4),
-          4: FlexColumnWidth(1.6),
+          1: FlexColumnWidth(1.1),
+          2: FlexColumnWidth(1.8),
+          3: FlexColumnWidth(1.3),
         },
         border: TableBorder(horizontalInside: BorderSide(color: pal.border, width: 0.5)),
         children: [
@@ -731,7 +730,6 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
               _tblCell('方向/手', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
               _tblCell('均价/现价', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
               _tblCell('浮盈', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
-              _tblCell('操作', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
             ],
           ),
           for (final p in positions) ...[
@@ -740,7 +738,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
               final pnlColor = p.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
               return TableRow(
                 children: [
-                  _tblCell(_shortSym(p.symbol), bold: true),
+                  _tblCell(_shortSym(p.symbol), bold: true, size: 10.5),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                     child: Center(
@@ -760,29 +758,6 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                   ),
                   _tblCell('${p.avgPrice.toStringAsFixed(0)}/${p.lastPrice.toStringAsFixed(0)}', align: TextAlign.right, color: pal.textSecondary, size: 10.5),
                   _tblCell('${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(0)}', align: TextAlign.right, color: pnlColor, bold: true),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        InkWell(
-                          onTap: () => _ctrl.reversePosition(p.symbol, isLong),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                            child: Text('反', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7))),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        InkWell(
-                          onTap: () => _ctrl.closeAll(symbol: p.symbol),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-                            child: Text('平', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFFFB74D))),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ],
               );
             }(),
@@ -914,10 +889,10 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
       child: Table(
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         columnWidths: const {
-          0: FlexColumnWidth(1.3),
-          1: FlexColumnWidth(0.9),
-          2: FlexColumnWidth(0.9),
-          3: FlexColumnWidth(1.3),
+          0: FlexColumnWidth(1.5),
+          1: FlexColumnWidth(0.85),
+          2: FlexColumnWidth(0.85),
+          3: FlexColumnWidth(1.2),
           4: FlexColumnWidth(1.4),
         },
         border: TableBorder(horizontalInside: BorderSide(color: pal.border, width: 0.5)),
@@ -942,7 +917,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
               final timeText = (o.message.isNotEmpty && o.message != 'Filled') ? o.message : stZh;
               return TableRow(
                 children: [
-                  _tblCell(_shortSym(o.symbol), bold: true),
+                  _tblCell(_shortSym(o.symbol), bold: true, size: 10.5),
                   _tblCell('${isBuy ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}',
                       align: TextAlign.center,
                       color: isBuy ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
