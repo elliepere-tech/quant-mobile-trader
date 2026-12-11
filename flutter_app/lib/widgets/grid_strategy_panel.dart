@@ -1393,9 +1393,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       onPressed: () => _handleToggleNightAuction(live, session: _auctionSession),
                       icon: Icon(live.running ? Icons.stop : Icons.play_arrow, size: 16),
                       label: Text(
-                        live.running
-                            ? '停止${_auctionSession == 'morning' ? '早盘' : '夜盘'}竞价'
-                            : '启动${_auctionSession == 'morning' ? '早盘' : '夜盘'}竞价',
+                        live.running ? '停止' : '启动',
+                        maxLines: 1,
+                        softWrap: false,
                         style: const TextStyle(fontSize: 12),
                       ),
                       style: ElevatedButton.styleFrom(
