@@ -197,6 +197,7 @@ class WalletEngine(object):
                     "step": int(row.get("step", row.get("step_points", self.step_points))),
                     "levels": int(row.get("levels", self.levels)),
                     "enabled": bool(row.get("enabled", True)),
+                    "manual_pre_close": self._num(row.get("manual_pre_close")),
                     "quote": None, "pre_close": None, "tick": 1.0,
                     "mult": 1.0, "upper": None, "lower": None, "last": None,
                     "placed": False, "opened": False, "finished": False,
@@ -246,6 +247,12 @@ class WalletEngine(object):
                     it["lots"] = int(r.get("lots", it["lots"]))
                     it["step"] = int(r.get("step", r.get("step_points", self.step_points)))
                     it["levels"] = int(r.get("levels", self.levels))
+                mpc = self._num(r.get("manual_pre_close"))
+                it["manual_pre_close"] = mpc if (mpc is not None and mpc > 0) else None
+                if it["manual_pre_close"] is not None:
+                    it["pre_close"] = it["manual_pre_close"]
+                else:
+                    self._refresh_quote(it)
                 it["enabled"] = bool(r.get("enabled", True))
         return True
 
@@ -261,8 +268,11 @@ class WalletEngine(object):
         return f
 
     def _refresh_quote(self, it: Dict[str, Any]) -> None:
+        mpc = self._num(it.get("manual_pre_close"))
         q = it["quote"]
         if q is None:
+            if mpc is not None and mpc > 0:
+                it["pre_close"] = mpc
             return
         now_hhmm = time.strftime("%H:%M")
         close_px = self._num(getattr(q, "close", None))
@@ -303,6 +313,9 @@ class WalletEngine(object):
                 pc = it["cached_day_close"]
             else:
                 pc = pre_settle_px
+
+        if mpc is not None and mpc > 0:
+            pc = mpc
 
         it["pre_close"] = pc
         it["tick"] = self._num(getattr(q, "price_tick", None)) or 1.0
@@ -961,6 +974,7 @@ class WalletEngine(object):
                     "step": it_step,
                     "levels": it_levels,
                     "pre_close": it["pre_close"],
+                    "manual_pre_close": it.get("manual_pre_close"),
                     "placed_pc": it.get("placed_pc"),
                     "buy_start": buy_start,
                     "sell_start": sell_start,

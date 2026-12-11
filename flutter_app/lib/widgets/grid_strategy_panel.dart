@@ -919,6 +919,54 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     );
   }
 
+  Future<void> _showManualPreCloseDialog(NightAuctionItem it) async {
+    final lbl = _auctionSession == 'morning' ? '昨夜收' : '昨收';
+    final cur = it.manualPreClose ?? it.placedPc ?? it.preClose;
+    final ctrl = TextEditingController(text: cur != null ? cur.toStringAsFixed(0) : '');
+    final pal = widget.controller.palette;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: pal.cardBg,
+        title: Text('手工设置 ${it.symbol} $lbl', style: TextStyle(fontSize: 15, color: pal.textPrimary)),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          autofocus: true,
+          style: TextStyle(color: pal.textPrimary),
+          decoration: InputDecoration(
+            labelText: '$lbl基准价（实盘异常时可手工覆盖）',
+            isDense: true,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          if (it.manualPreClose != null)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'clear'),
+              child: const Text('恢复实盘行情', style: TextStyle(color: Color(0xFF4FC3F7))),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'save'),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'clear') {
+      await widget.controller.setAuctionManualPreClose(it.symbol, null, session: _auctionSession);
+    } else if (action == 'save') {
+      final px = double.tryParse(ctrl.text.trim());
+      if (px != null && px > 0) {
+        await widget.controller.setAuctionManualPreClose(it.symbol, px, session: _auctionSession);
+      }
+    }
+  }
+
   Future<void> _handleToggleNightAuction(NightAuctionState na, {String session = 'night'}) async {
     if (na.running) {
       await widget.controller.stopNightAuction(session: session);
@@ -1587,10 +1635,28 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                     ),
                                   ],
                                 )),
-                                DataCell(Text(
-                                  (it.placedPc ?? it.preClose)?.toStringAsFixed(0) ?? '-',
-                                  style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
-                                )),
+                                DataCell(
+                                  onTap: () => _showManualPreCloseDialog(it),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        (it.placedPc ?? it.preClose)?.toStringAsFixed(0) ?? '-',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: it.manualPreClose != null ? const Color(0xFFFFCA28) : pal.textSecondary,
+                                          fontWeight: it.manualPreClose != null ? FontWeight.bold : FontWeight.normal,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.edit,
+                                        size: 10,
+                                        color: it.manualPreClose != null ? const Color(0xFFFFCA28) : pal.textSecondary.withOpacity(0.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 DataCell(Text(
                                   it.buyStart?.toStringAsFixed(0) ?? '-',
                                   style: const TextStyle(fontSize: 10.5, color: Color(0xFFE53935)),

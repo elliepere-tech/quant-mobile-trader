@@ -642,6 +642,7 @@ class NightAuctionItem {
   final int? step;
   final int? levels;
   final double? preClose;
+  final double? manualPreClose;
   final double? placedPc;
   final double? buyStart;
   final double? sellStart;
@@ -664,6 +665,7 @@ class NightAuctionItem {
     this.step,
     this.levels,
     this.preClose,
+    this.manualPreClose,
     this.placedPc,
     this.buyStart,
     this.sellStart,
@@ -717,6 +719,7 @@ class NightAuctionItem {
       step: (j['step'] as num? ?? j['step_points'] as num?)?.toInt(),
       levels: (j['levels'] as num?)?.toInt(),
       preClose: (j['pre_close'] as num?)?.toDouble(),
+      manualPreClose: (j['manual_pre_close'] as num?)?.toDouble(),
       placedPc: (j['placed_pc'] as num?)?.toDouble(),
       buyStart: (j['buy_start'] as num?)?.toDouble(),
       sellStart: (j['sell_start'] as num?)?.toDouble(),
@@ -742,6 +745,7 @@ class NightAuctionItem {
         'lots': lots,
         if (step != null) 'step': step,
         if (levels != null) 'levels': levels,
+        if (manualPreClose != null && manualPreClose! > 0) 'manual_pre_close': manualPreClose,
         'enabled': enabled,
       };
 
@@ -754,6 +758,8 @@ class NightAuctionItem {
     int? step,
     int? levels,
     double? preClose,
+    double? manualPreClose,
+    bool clearManualPreClose = false,
     double? placedPc,
     double? buyStart,
     double? sellStart,
@@ -776,6 +782,7 @@ class NightAuctionItem {
         step: step ?? this.step,
         levels: levels ?? this.levels,
         preClose: preClose ?? this.preClose,
+        manualPreClose: clearManualPreClose ? null : (manualPreClose ?? this.manualPreClose),
         placedPc: placedPc ?? this.placedPc,
         buyStart: buyStart ?? this.buyStart,
         sellStart: sellStart ?? this.sellStart,

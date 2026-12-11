@@ -1503,26 +1503,28 @@ class TradingController extends ChangeNotifier {
   Future<void> refreshNightAuctionQuotes() async {
     if (_isHttpHubConnected) {
       await _pollHttpHubOnce();
-      return;
     }
-    if (isTqConnected || _localBackend is! LocalDartFallbackBackend) return;
-    final syms = localNightAuction.items.map((e) => e.symbol).toList();
-    final map = await (_localBackend as LocalDartFallbackBackend).fetchSinaSummaryForSymbols(syms);
-    if (map.isEmpty) return;
-    final nextItems = localNightAuction.items.map((it) {
-      final q = map[it.symbol];
-      if (q == null) return it;
-      final pc = q.$1;
-      final last = q.$2;
+  }
+
+  Future<void> setAuctionManualPreClose(
+    String symbol,
+    double? price, {
+    String session = 'night',
+  }) async {
+    final cur = nightAuctionForSession(session);
+    final nextItems = cur.items.map((it) {
+      if (it.symbol != symbol) return it;
+      final cleanPx = (price != null && price > 0) ? price : null;
       return it.copyWith(
-        preClose: pc,
-        buyStart: pc + it.buyOff,
-        sellStart: pc + it.sellOff,
-        last: last,
+        manualPreClose: cleanPx,
+        clearManualPreClose: cleanPx == null,
+        preClose: cleanPx ?? it.preClose,
+        buyStart: cleanPx != null ? cleanPx + it.buyOff : it.buyStart,
+        sellStart: cleanPx != null ? cleanPx + it.sellOff : it.sellStart,
       );
     }).toList();
-    localNightAuction = localNightAuction.copyWith(items: nextItems);
-    notifyListeners();
+    final updated = cur.copyWith(items: nextItems);
+    await updateNightAuctionParams(updated, session: session);
   }
 
   Future<void> startNightAuction({String session = 'night'}) async {
@@ -2582,9 +2584,6 @@ class TradingController extends ChangeNotifier {
       if (_localBackend is LocalDartFallbackBackend) {
         gotLive = await (_localBackend as LocalDartFallbackBackend)
             .syncLiveQuotesFromPublicApi();
-        if (!isTqConnected && _auctionPollTick++ % 8 == 0) {
-          unawaited(refreshNightAuctionQuotes());
-        }
       }
       if (_isHttpHubConnected) {
         _mergeCloudIntoSnapshot();
