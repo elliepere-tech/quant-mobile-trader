@@ -1153,12 +1153,16 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                   spacing: 6,
                   children: [
                     ActionChip(
-                      label: const Text('GitHub 私有源', style: TextStyle(fontSize: 11)),
+                      label: const Text('111云高速源', style: TextStyle(fontSize: 11)),
                       onPressed: () => setDlgState(() => urlCtrl.text = AppUpdater.defaultCheckUrl),
                     ),
                     ActionChip(
                       label: const Text('局域网秒更源', style: TextStyle(fontSize: 11)),
                       onPressed: () => setDlgState(() => urlCtrl.text = AppUpdater.lanCheckUrl),
+                    ),
+                    ActionChip(
+                      label: const Text('GitHub 备用源', style: TextStyle(fontSize: 11)),
+                      onPressed: () => setDlgState(() => urlCtrl.text = AppUpdater.githubCheckUrl),
                     ),
                   ],
                 ),

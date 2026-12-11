@@ -29,10 +29,12 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.41';
-  static const int currentBuild = 43;
+  static const String currentVersion = '0.2.42';
+  static const int currentBuild = 44;
 
   static const String defaultCheckUrl =
+      'http://111.229.101.39/quant-mobile/release/version.json';
+  static const String githubCheckUrl =
       'https://api.github.com/repos/elliepere-tech/quant-mobile-trader/releases/latest';
   static const String lanCheckUrl =
       'http://10.131.118.60:8788/release/version.json';
@@ -47,8 +49,12 @@ class AppUpdater {
       final f = await _configFile();
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        var url = ((j['check_url'] as String?) ?? '').trim();
+        if (url.isEmpty || url == githubCheckUrl) {
+          url = defaultCheckUrl;
+        }
         return SavedUpdateConfig(
-          checkUrl: (j['check_url'] as String?) ?? defaultCheckUrl,
+          checkUrl: url,
           token: (j['token'] as String?) ?? '',
         );
       }

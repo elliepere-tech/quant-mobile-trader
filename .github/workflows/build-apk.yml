@@ -103,17 +103,30 @@ jobs:
           pub = open("pubspec.yaml").read()
           m = re.search(r"version:\s*([0-9.]+)\+([0-9]+)", pub)
           ver, build = (m.group(1), int(m.group(2))) if m else ("0.2.1", 3)
-          repo = "${{ github.repository }}"
-          apk_url = f"https://github.com/{repo}/releases/download/v{ver}/app-release.apk"
+          apk_url = "http://111.229.101.39/quant-mobile/release/app-release.apk"
           open("build/app/outputs/flutter-apk/version.json", "w").write(json.dumps({
               "version": ver,
               "build": build,
               "apk_url": apk_url,
-              "notes": "新增顶部显眼「更新」按钮、自选期货合约增删管理、按合约隔离的策略列表及白银 ag2703"
+              "notes": "QuantMobile v" + ver + " (build " + str(build) + ")：111云高速更新通道"
           }, ensure_ascii=False, indent=2))
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
               fh.write(f"version={ver}\n")
           '
+
+      - name: Deploy APK & version.json to 111云
+        if: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_111
+          chmod 600 ~/.ssh/deploy_111
+          SSH_OPTS="-i ~/.ssh/deploy_111 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          ssh $SSH_OPTS root@111.229.101.39 "mkdir -p /var/www/html/quant-mobile/release"
+          scp $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/app-release.apk root@111.229.101.39:/var/www/html/quant-mobile/release/app-release.apk.tmp
+          scp $SSH_OPTS flutter_app/build/app/outputs/flutter-apk/version.json root@111.229.101.39:/var/www/html/quant-mobile/release/version.json.tmp
+          ssh $SSH_OPTS root@111.229.101.39 "mv -f /var/www/html/quant-mobile/release/app-release.apk.tmp /var/www/html/quant-mobile/release/app-release.apk && mv -f /var/www/html/quant-mobile/release/version.json.tmp /var/www/html/quant-mobile/release/version.json"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
