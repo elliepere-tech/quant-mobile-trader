@@ -1917,31 +1917,43 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         ),
                                       ),
                                       const SizedBox(width: 4),
-                                      Text(it.symbol, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFF1E293B),
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          '${_auctionSession == 'morning' ? '昨夜收' : '昨收'} ${pc?.toStringAsFixed(0) ?? "-"}',
-                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                                      Text(
+                                        it.symbol.contains('.') ? it.symbol.split('.').last : it.symbol,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1E293B),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            '${_auctionSession == 'morning' ? '昨夜收' : '昨收'} ${pc?.toStringAsFixed(0) ?? "-"}',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                                          ),
                                         ),
                                       ),
                                       const Spacer(),
                                       InkWell(
                                         onTap: () => editItemOffsets(i),
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF1F2B44),
                                             borderRadius: BorderRadius.circular(4),
                                           ),
                                           child: Text(
-                                            '步长$itStep · $itLevels档 · ${it.lots}手',
-                                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF93C5FD)),
+                                            '$itStep点·$itLevels档·${it.lots}手',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: const TextStyle(fontSize: 10, color: Color(0xFF93C5FD)),
                                           ),
                                         ),
                                       ),

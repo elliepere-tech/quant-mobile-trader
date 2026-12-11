@@ -2251,8 +2251,8 @@ function renderNightAuctionTab(box) {
           return `<div style="background:#0e1420;border:1px solid #243047;border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
               <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px">
-              <b style="font-size:12px">${it.symbol}</b>
-              <span style="background:#1e293b;color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:600">${sess==='morning'?'昨夜收':'昨收'} ${pc ?? '-'}</span>
+              <b style="font-size:12px;white-space:nowrap">${String(it.symbol||'').includes('.')?String(it.symbol).split('.').pop():it.symbol}</b>
+              <span style="background:#1e293b;color:#fbbf24;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:600;white-space:nowrap">${sess==='morning'?'昨夜收':'昨收'} ${pc ?? '-'}</span>
               <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut)">
                 步长<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:38px;padding:2px 4px;font-size:11px">
                 档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:36px;padding:2px 4px;font-size:11px">
