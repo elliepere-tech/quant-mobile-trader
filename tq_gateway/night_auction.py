@@ -129,22 +129,26 @@ def norm_symbol(s: Any) -> str:
 
 
 class WalletEngine(object):
-    """夜盘竞价核心引擎：一个账户、一组品种，严格按 order_id 隔离账本。"""
+    """竞价核心引擎：一个账户、一组品种，按 cfg_key（wallet / wallet_morning）独立参数与验单。"""
 
-    def __init__(self, api: Any, cfg: Dict[str, Any], cfg_path: str) -> None:
+    def __init__(
+        self,
+        api: Any,
+        cfg: Dict[str, Any],
+        cfg_path: str,
+        cfg_key: str = "wallet",
+        session_mode: str = "night",
+    ) -> None:
         self.api = api
         self.cfg = cfg
         self.cfg_path = cfg_path
-        w = cfg.get("wallet") or {}
-        self.morning_enabled = bool(w.get("morning_enabled", True))
-        self.night_enabled = bool(w.get("night_enabled", True))
-        self.morning_place_at = hms_to_sec(w.get("morning_place_time", DEF_MORNING_PLACE))
-        self.morning_open_at = hms_to_sec(w.get("morning_open_time", DEF_MORNING_OPEN))
-        self.night_place_at = hms_to_sec(w.get("place_time", DEF_PLACE))
-        self.night_open_at = hms_to_sec(w.get("open_time", DEF_OPEN))
-        self.session_tag = self._pick_session_tag(sec_of_day())
-        self.place_at = self.morning_place_at if self.session_tag == "morning" else self.night_place_at
-        self.open_at = self.morning_open_at if self.session_tag == "morning" else self.night_open_at
+        self.cfg_key = cfg_key
+        self.session_mode = session_mode
+        w = self._section_cfg(cfg)
+        def_p = DEF_MORNING_PLACE if session_mode == "morning" else DEF_PLACE
+        def_o = DEF_MORNING_OPEN if session_mode == "morning" else DEF_OPEN
+        self.place_at = hms_to_sec(w.get("place_time", def_p))
+        self.open_at = hms_to_sec(w.get("open_time", def_o))
         self.deadline_sec = float(w.get("deadline_sec", DEF_DEADLINE_SEC))
         self.step_points = int(w.get("step_points", DEF_STEP))
         self.levels = int(w.get("levels", DEF_LEVELS))
@@ -159,11 +163,7 @@ class WalletEngine(object):
         self.round_date = ""
         self.round_key = ""
         self.open_ts: Optional[float] = None
-        self.last_msg = "等待 %s 挂单" % (
-            w.get("morning_place_time", DEF_MORNING_PLACE)
-            if self.session_tag == "morning"
-            else w.get("place_time", DEF_PLACE)
-        )
+        self.last_msg = "等待 %s 挂单" % w.get("place_time", def_p)
         self.pnl_points = 0.0
         self._baseline_done = False
         self._seen_trades: set[str] = set()
@@ -171,9 +171,19 @@ class WalletEngine(object):
         self._stop_req = False
         self._load_items()
 
+    def _section_cfg(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        sec = cfg.get(self.cfg_key)
+        if isinstance(sec, dict):
+            return sec
+        base = dict(cfg.get("wallet") or {})
+        if self.session_mode == "morning":
+            base["place_time"] = base.get("morning_place_time", DEF_MORNING_PLACE)
+            base["open_time"] = base.get("morning_open_time", DEF_MORNING_OPEN)
+        return base
+
     # ------------------------------------------------------------ 品种/订阅
     def _load_items(self) -> None:
-        rows = (self.cfg.get("wallet") or {}).get("symbols") or []
+        rows = (self._section_cfg(self.cfg)).get("symbols") or []
         with self.lock:
             for row in rows:
                 sym = norm_symbol(row.get("symbol"))
@@ -205,24 +215,6 @@ class WalletEngine(object):
                 if sym not in keep and not self.items[sym]["placed"]:
                     del self.items[sym]
 
-    def _pick_session_tag(self, sod: int) -> str:
-        if self.morning_enabled and sod <= self.morning_open_at + 1800:
-            return "morning"
-        if self.night_enabled:
-            return "night"
-        if self.morning_enabled:
-            return "morning"
-        return "night"
-
-    def _apply_session_window(self, tag: str) -> None:
-        self.session_tag = tag
-        if tag == "morning":
-            self.place_at = self.morning_place_at
-            self.open_at = self.morning_open_at
-        else:
-            self.place_at = self.night_place_at
-            self.open_at = self.night_open_at
-
     def reload_cfg(self) -> bool:
         """保存后重读配置；已挂单的品种本轮不动，下场用新参数。"""
         try:
@@ -230,15 +222,11 @@ class WalletEngine(object):
         except Exception as exc:
             log("[配置] 重读失败：%s" % exc)
             return False
-        w = self.cfg.get("wallet") or {}
-        self.morning_enabled = bool(w.get("morning_enabled", True))
-        self.night_enabled = bool(w.get("night_enabled", True))
-        self.morning_place_at = hms_to_sec(w.get("morning_place_time", DEF_MORNING_PLACE))
-        self.morning_open_at = hms_to_sec(w.get("morning_open_time", DEF_MORNING_OPEN))
-        self.night_place_at = hms_to_sec(w.get("place_time", DEF_PLACE))
-        self.night_open_at = hms_to_sec(w.get("open_time", DEF_OPEN))
-        if self.phase in ("idle", "done"):
-            self._apply_session_window(self._pick_session_tag(sec_of_day()))
+        w = self._section_cfg(self.cfg)
+        def_p = DEF_MORNING_PLACE if self.session_mode == "morning" else DEF_PLACE
+        def_o = DEF_MORNING_OPEN if self.session_mode == "morning" else DEF_OPEN
+        self.place_at = hms_to_sec(w.get("place_time", def_p))
+        self.open_at = hms_to_sec(w.get("open_time", def_o))
         self.deadline_sec = float(w.get("deadline_sec", DEF_DEADLINE_SEC))
         self.step_points = int(w.get("step_points", DEF_STEP))
         self.levels = int(w.get("levels", DEF_LEVELS))
@@ -286,7 +274,7 @@ class WalletEngine(object):
         if (now_hhmm >= "21:00" or now_hhmm < "02:35") and last_px is not None and last_px > 0:
             it["cached_night_close"] = last_px
 
-        if self.session_tag == "morning" or ("00:00" <= now_hhmm < "09:00"):
+        if self.session_mode == "morning":
             # 早盘 08:55 优先使用昨晚夜盘收盘价（无夜盘品种回退昨收/昨结）
             if it.get("cached_night_close"):
                 pc = it["cached_night_close"]
@@ -797,24 +785,12 @@ class WalletEngine(object):
         sod = sec_of_day(now_ts)
         today = time.strftime("%Y%m%d", time.localtime(now_ts)) if now_ts is not None else time.strftime("%Y%m%d")
 
-        if self.phase == "idle":
-            next_tag = self._pick_session_tag(sod)
-            if next_tag != self.session_tag:
-                self._apply_session_window(next_tag)
-        elif self.phase == "done":
-            next_tag = self._pick_session_tag(sod)
-            next_key = f"{today}_{next_tag}"
-            if self.round_key and self.round_key != next_key:
-                next_place = self.morning_place_at if next_tag == "morning" else self.night_place_at
-                if sod >= next_place - 3600 or sod < self.place_at - 3600:
-                    self._reset_round()
-                    self._apply_session_window(next_tag)
-            elif sod < self.place_at - 3600 and self.round_date and self.round_date != today:
-                self._reset_round()
+        if self.phase == "done" and sod < self.place_at - 3600 and self.round_date and self.round_date != today:
+            self._reset_round()
 
         if self.phase == "idle":
             if self.place_at <= sod < self.open_at:
-                cur_key = f"{today}_{self.session_tag}"
+                cur_key = f"{today}_{self.session_mode}"
                 if self.round_date != today or self.round_key != cur_key:
                     self.round_date = today
                     self.round_key = cur_key
@@ -1003,11 +979,7 @@ class WalletEngine(object):
                 countdown = max(0.0, self.deadline_sec - (time.time() - self.open_ts))
             return {
                 "phase": self.phase,
-                "session_tag": self.session_tag,
-                "morning_enabled": self.morning_enabled,
-                "night_enabled": self.night_enabled,
-                "morning_place_time": "%02d:%02d:%02d" % (self.morning_place_at // 3600, self.morning_place_at % 3600 // 60, self.morning_place_at % 60),
-                "morning_open_time": "%02d:%02d:%02d" % (self.morning_open_at // 3600, self.morning_open_at % 3600 // 60, self.morning_open_at % 60),
+                "session": self.session_mode,
                 "msg": self.last_msg,
                 "place_time": "%02d:%02d:%02d" % (self.place_at // 3600, self.place_at % 3600 // 60, self.place_at % 60),
                 "open_time": "%02d:%02d:%02d" % (self.open_at // 3600, self.open_at % 3600 // 60, self.open_at % 60),
@@ -1024,7 +996,7 @@ class WalletEngine(object):
 
 
 class NightAuctionManager(object):
-    """嵌入 TqGatewayCore 的夜盘竞价管理器：共享 TqApi、按需备战/停止、不抢占账户。"""
+    """嵌入 TqGatewayCore 的竞价策略管理器：早盘(08:55) + 夜盘(20:55) 双独立引擎与验单。"""
 
     def __init__(self, cfg_path: Optional[str] = None, broker_label: str = "", mode: str = "live") -> None:
         self.cfg_path = cfg_path or os.path.join(HERE, "config.wallet.json")
@@ -1032,11 +1004,47 @@ class NightAuctionManager(object):
         self.mode = mode
         self.lock = threading.RLock()
         self.api: Any = None
+        self.morning_eng: Optional[WalletEngine] = None
+        self.night_eng: Optional[WalletEngine] = None
         self.eng: Optional[WalletEngine] = None
-        self.armed = False
-        self.ctrl_state = "stopped"  # stopped / running / stopping / done / error
+        self.morning_armed = False
+        self.night_armed = False
+        self.morning_ctrl_state = "stopped"
+        self.night_ctrl_state = "stopped"
         self.err = ""
         self._done_at: Optional[float] = None
+
+    @property
+    def armed(self) -> bool:
+        return self.morning_armed or self.night_armed
+
+    @armed.setter
+    def armed(self, v: bool) -> None:
+        self.night_armed = bool(v)
+        if not v:
+            self.morning_armed = False
+
+    @property
+    def ctrl_state(self) -> str:
+        if self.morning_armed or self.night_armed:
+            return "running"
+        if self.morning_ctrl_state == "done" or self.night_ctrl_state == "done":
+            return "done"
+        return self.night_ctrl_state
+
+    @ctrl_state.setter
+    def ctrl_state(self, v: str) -> None:
+        self.night_ctrl_state = v
+
+    @staticmethod
+    def _default_session_for_now(now_ts: Optional[float] = None) -> str:
+        return "morning" if sec_of_day(now_ts) < 9 * 3600 + 1800 else "night"
+
+    def _resolve_session(self, session: Optional[str] = None) -> str:
+        s = str(session or "").strip().lower()
+        if s in ("morning", "night"):
+            return s
+        return "night"
 
     def bind_api(self, api: Any, broker_label: str = "", mode: str = "live") -> None:
         with self.lock:
@@ -1046,66 +1054,105 @@ class NightAuctionManager(object):
             if mode:
                 self.mode = mode
             cfg = load_cfg(self.cfg_path)
-            if self.eng is None:
-                self.eng = WalletEngine(api, cfg, self.cfg_path)
-                self.eng._scan_trades()
+            if self.morning_eng is None:
+                self.morning_eng = WalletEngine(api, cfg, self.cfg_path, cfg_key="wallet_morning", session_mode="morning")
+                self.morning_eng._scan_trades()
             else:
-                self.eng.api = api
-                self.eng.reload_cfg()
+                self.morning_eng.api = api
+                self.morning_eng.reload_cfg()
+            if self.night_eng is None:
+                self.night_eng = WalletEngine(api, cfg, self.cfg_path, cfg_key="wallet", session_mode="night")
+                self.night_eng._scan_trades()
+            else:
+                self.night_eng.api = api
+                self.night_eng.reload_cfg()
+            self.eng = self.night_eng
 
-    def start(self) -> tuple[bool, str]:
+    def start(self, session: Optional[str] = None) -> tuple[bool, str]:
         with self.lock:
             if self.api is None:
                 return False, "网关尚未连接天勤账户"
+            sess = self._resolve_session(session)
             cfg = load_cfg(self.cfg_path)
-            if self.eng is None or self.eng.phase == "done":
-                self.eng = WalletEngine(self.api, cfg, self.cfg_path)
-                self.eng._scan_trades()
+            if sess == "morning":
+                if self.morning_eng is None or self.morning_eng.phase == "done":
+                    self.morning_eng = WalletEngine(self.api, cfg, self.cfg_path, cfg_key="wallet_morning", session_mode="morning")
+                    self.morning_eng._scan_trades()
+                else:
+                    self.morning_eng.reload_cfg()
+                self.morning_armed = True
+                self.morning_ctrl_state = "running"
+                eng = self.morning_eng
+                label = "早盘竞价"
             else:
-                self.eng.reload_cfg()
-            self.armed = True
-            self.ctrl_state = "running"
+                if self.night_eng is None or self.night_eng.phase == "done":
+                    self.night_eng = WalletEngine(self.api, cfg, self.cfg_path, cfg_key="wallet", session_mode="night")
+                    self.night_eng._scan_trades()
+                else:
+                    self.night_eng.reload_cfg()
+                self.night_armed = True
+                self.night_ctrl_state = "running"
+                eng = self.night_eng
+                self.eng = eng
+                label = "夜盘竞价"
             self.err = ""
             self._done_at = None
-            log("=== [竞价策略备战] 共享网关已启动（%d 品种，早盘 %s / 夜盘 %s 挂单，%s秒清仓）==="
-                % (len(self.eng.items),
-                   (cfg.get("wallet") or {}).get("morning_place_time", DEF_MORNING_PLACE),
-                   (cfg.get("wallet") or {}).get("place_time", DEF_PLACE),
-                   (cfg.get("wallet") or {}).get("deadline_sec", DEF_DEADLINE_SEC)))
-            return True, "竞价策略已备战"
+            log("=== [%s备战] 共享网关已启动（%d 品种，%02d:%02d:%02d 挂单，%s秒清仓）==="
+                % (label, len(eng.items), eng.place_at // 3600, eng.place_at % 3600 // 60, eng.place_at % 60, int(eng.deadline_sec)))
+            return True, f"{label}已备战"
 
-    def stop(self) -> tuple[bool, str]:
+    def _stop_one(self, eng: Optional[WalletEngine], label: str) -> None:
+        if eng is None:
+            return
+        try:
+            if eng.phase in ("opened", "done") and any(
+                e["filled"] > e["closed"] for it in eng.items.values() for e in it["entries"]
+            ):
+                eng.force_stop_loss()
+            eng.cancel_all_working()
+        except Exception as exc:
+            log("[%s停止异常] %s" % (label, exc))
+
+    def stop(self, session: Optional[str] = None) -> tuple[bool, str]:
         with self.lock:
-            self.armed = False
-            eng = self.eng
-            if eng is None:
-                self.ctrl_state = "stopped"
-                return True, "夜盘竞价已停止"
-            self.ctrl_state = "stopping"
-            try:
-                if eng.phase in ("opened", "done") and any(
-                    e["filled"] > e["closed"] for it in eng.items.values() for e in it["entries"]
-                ):
-                    eng.force_stop_loss()
-                eng.cancel_all_working()
-            except Exception as exc:
-                log("[夜盘竞价停止异常] %s" % exc)
-            self.ctrl_state = "stopped"
+            s = str(session or "").strip().lower()
+            if s == "morning":
+                self.morning_armed = False
+                self.morning_ctrl_state = "stopping"
+                self._stop_one(self.morning_eng, "早盘竞价")
+                self.morning_ctrl_state = "stopped"
+                log("=== [早盘竞价已停止] 撤单收尾完成 ===")
+                return True, "早盘竞价已撤单停止"
+            if s == "night":
+                self.night_armed = False
+                self.night_ctrl_state = "stopping"
+                self._stop_one(self.night_eng, "夜盘竞价")
+                self.night_ctrl_state = "stopped"
+                log("=== [夜盘竞价已停止] 撤单收尾完成 ===")
+                return True, "夜盘竞价已撤单停止"
+            self.morning_armed = False
+            self.night_armed = False
+            self.morning_ctrl_state = "stopping"
+            self.night_ctrl_state = "stopping"
+            self._stop_one(self.morning_eng, "早盘竞价")
+            self._stop_one(self.night_eng, "夜盘竞价")
+            self.morning_ctrl_state = "stopped"
+            self.night_ctrl_state = "stopped"
             log("=== [竞价策略已停止] 撤单收尾完成 ===")
             return True, "竞价策略已撤单停止"
 
     def save_config(self, payload: Dict[str, Any]) -> tuple[bool, str]:
         with self.lock:
             cfg = load_cfg(self.cfg_path)
-            w = cfg.setdefault("wallet", {})
-            if "morning_enabled" in payload:
-                w["morning_enabled"] = bool(payload["morning_enabled"])
-            if "night_enabled" in payload:
-                w["night_enabled"] = bool(payload["night_enabled"])
-            if "morning_place_time" in payload and payload["morning_place_time"]:
-                w["morning_place_time"] = str(payload["morning_place_time"]).strip()
-            if "morning_open_time" in payload and payload["morning_open_time"]:
-                w["morning_open_time"] = str(payload["morning_open_time"]).strip()
+            sess = str(payload.get("session") or "").strip().lower()
+            is_morning = sess == "morning"
+            cfg_key = "wallet_morning" if is_morning else "wallet"
+            if is_morning and not isinstance(cfg.get("wallet_morning"), dict):
+                base_w = json.loads(json.dumps(cfg.get("wallet") or {}))
+                base_w["place_time"] = DEF_MORNING_PLACE
+                base_w["open_time"] = DEF_MORNING_OPEN
+                cfg["wallet_morning"] = base_w
+            w = cfg.setdefault(cfg_key, {})
             if "place_time" in payload and payload["place_time"]:
                 w["place_time"] = str(payload["place_time"]).strip()
             if "open_time" in payload and payload["open_time"]:
@@ -1142,96 +1189,128 @@ class NightAuctionManager(object):
                     clean.append(item_cfg)
                 w["symbols"] = clean
             save_cfg(self.cfg_path, cfg)
-            if self.eng is not None:
-                self.eng.reload_cfg()
-            log("[夜盘竞价设置] 已保存配置 (%d 品种)" % len(w.get("symbols") or []))
+            if is_morning and self.morning_eng is not None:
+                self.morning_eng.reload_cfg()
+            elif not is_morning and self.night_eng is not None:
+                self.night_eng.reload_cfg()
+            log("[%s设置] 已保存配置 (%d 品种)" % ("早盘竞价" if is_morning else "夜盘竞价", len(w.get("symbols") or [])))
             return True, "配置已保存"
+
+    @staticmethod
+    def _eng_blocking(armed: bool, eng: Optional[WalletEngine], sod: int) -> bool:
+        if not armed or eng is None:
+            return False
+        if eng.phase in ("placed", "opened"):
+            return True
+        if eng.phase == "done":
+            return False
+        return eng.place_at - 5 <= sod <= eng.open_at + int(eng.deadline_sec) + 5
 
     def is_blocking_grids(self, now_ts: Optional[float] = None) -> bool:
         """竞价策略备战且处在早盘(08:55)/夜盘(20:55)挂单~清仓窗口时，网格让位，结束后自动恢复。"""
         with self.lock:
-            if not self.armed or self.eng is None:
-                return False
-            if self.eng.phase in ("placed", "opened"):
-                return True
             sod = sec_of_day(now_ts)
-            if self.eng.phase == "done":
-                return False
-            in_morning = self.eng.morning_enabled and (
-                self.eng.morning_place_at - 5 <= sod <= self.eng.morning_open_at + int(self.eng.deadline_sec) + 5
+            return (
+                self._eng_blocking(self.morning_armed, self.morning_eng, sod)
+                or self._eng_blocking(self.night_armed, self.night_eng, sod)
             )
-            in_night = self.eng.night_enabled and (
-                self.eng.night_place_at - 5 <= sod <= self.eng.night_open_at + int(self.eng.deadline_sec) + 5
-            )
-            return in_morning or in_night
 
     def step(self, now_ts: Optional[float] = None) -> None:
         with self.lock:
-            if not self.armed or self.eng is None:
-                return
-            keep_going = self.eng.step(now_ts=now_ts)
-            if not keep_going:
-                self.armed = False
-                self.ctrl_state = "done"
-                self._done_at = time.time()
-                log("=== [夜盘竞价] 本轮清仓收尾完成，自动退出备战并让位网格 ===")
+            if self.morning_armed and self.morning_eng is not None:
+                if not self.morning_eng.step(now_ts=now_ts):
+                    self.morning_armed = False
+                    self.morning_ctrl_state = "done"
+                    self._done_at = time.time()
+                    log("=== [早盘竞价] 本轮清仓收尾完成，自动退出备战并让位网格 ===")
+            if self.night_armed and self.night_eng is not None:
+                if not self.night_eng.step(now_ts=now_ts):
+                    self.night_armed = False
+                    self.night_ctrl_state = "done"
+                    self._done_at = time.time()
+                    log("=== [夜盘竞价] 本轮清仓收尾完成，自动退出备战并让位网格 ===")
+
+    def _build_offline_snap(self, cfg: Dict[str, Any], cfg_key: str, session_mode: str, armed: bool, ctrl_state: str) -> Dict[str, Any]:
+        sec = cfg.get(cfg_key) if isinstance(cfg.get(cfg_key), dict) else dict(cfg.get("wallet") or {})
+        def_p = DEF_MORNING_PLACE if session_mode == "morning" else DEF_PLACE
+        def_o = DEF_MORNING_OPEN if session_mode == "morning" else DEF_OPEN
+        items = []
+        for r in (sec.get("symbols") or []):
+            items.append({
+                "symbol": norm_symbol(r.get("symbol")),
+                "enabled": bool(r.get("enabled", True)),
+                "buy_off": float(r.get("buy_offset", -40)),
+                "sell_off": float(r.get("sell_offset", 20)),
+                "lots": int(r.get("lots", 5)),
+                "step": int(r.get("step", sec.get("step_points", DEF_STEP))),
+                "levels": int(r.get("levels", sec.get("levels", DEF_LEVELS))),
+                "pre_close": None,
+                "placed_pc": None,
+                "buy_start": None,
+                "sell_start": None,
+                "last": None,
+                "placed": False,
+                "opened": False,
+                "finished": False,
+                "alive_orders": 0,
+                "entries": [],
+                "summary": {
+                    "BUY": {"n": 0, "filled": 0, "closed": 0, "open_avg": None, "close_avg": None},
+                    "SELL": {"n": 0, "filled": 0, "closed": 0, "open_avg": None, "close_avg": None},
+                },
+                "msg": "",
+            })
+        return {
+            "session": session_mode,
+            "running": armed,
+            "ctrl_state": ctrl_state,
+            "err": self.err,
+            "phase": "idle",
+            "msg": "未启动 —— 点「启动竞价」备战（到点自动挂单、开盘撤单、60秒清仓让位网格）",
+            "place_time": sec.get("place_time", def_p) if session_mode != "morning" or isinstance(cfg.get(cfg_key), dict) else def_p,
+            "open_time": sec.get("open_time", def_o) if session_mode != "morning" or isinstance(cfg.get(cfg_key), dict) else def_o,
+            "deadline_sec": sec.get("deadline_sec", DEF_DEADLINE_SEC),
+            "countdown": None,
+            "pnl_points": 0.0,
+            "step": sec.get("step_points", DEF_STEP),
+            "levels": sec.get("levels", DEF_LEVELS),
+            "exits": list(sec.get("exit_offsets") or DEF_EXITS),
+            "split": list(sec.get("exit_split") or DEF_SPLIT),
+            "items": items,
+            "account": self.broker_label or "TqGateway",
+            "mode": self.mode,
+            "now": time.strftime("%H:%M:%S"),
+        }
 
     def snapshot(self) -> Dict[str, Any]:
         with self.lock:
-            if self.eng is not None:
-                snap = self.eng.snapshot()
-                snap["running"] = self.armed
-                snap["ctrl_state"] = self.ctrl_state
-                snap["err"] = self.err
-                snap["account"] = self.broker_label or "TqGateway"
-                snap["mode"] = self.mode
-                return snap
             cfg = load_cfg(self.cfg_path)
-            w = cfg.get("wallet") or {}
-            items = []
-            for r in (w.get("symbols") or []):
-                items.append({
-                    "symbol": norm_symbol(r.get("symbol")),
-                    "enabled": bool(r.get("enabled", True)),
-                    "buy_off": float(r.get("buy_offset", -40)),
-                    "sell_off": float(r.get("sell_offset", 20)),
-                    "lots": int(r.get("lots", 5)),
-                    "pre_close": None,
-                    "placed_pc": None,
-                    "buy_start": None,
-                    "sell_start": None,
-                    "last": None,
-                    "placed": False,
-                    "opened": False,
-                    "finished": False,
-                    "alive_orders": 0,
-                    "entries": [],
-                    "summary": {
-                        "BUY": {"n": 0, "filled": 0, "closed": 0, "open_avg": None, "close_avg": None},
-                        "SELL": {"n": 0, "filled": 0, "closed": 0, "open_avg": None, "close_avg": None},
-                    },
-                    "msg": "",
-                })
-            return {
-                "running": False,
-                "ctrl_state": self.ctrl_state,
-                "err": self.err,
-                "phase": "idle",
-                "msg": "未启动 —— 点「启动竞价」备战（到点自动挂单、开盘撤单、60秒清仓让位网格）",
-                "place_time": w.get("place_time", DEF_PLACE),
-                "open_time": w.get("open_time", DEF_OPEN),
-                "deadline_sec": w.get("deadline_sec", DEF_DEADLINE_SEC),
-                "countdown": None,
-                "pnl_points": 0.0,
-                "step": w.get("step_points", DEF_STEP),
-                "levels": w.get("levels", DEF_LEVELS),
-                "exits": w.get("exit_offsets", DEF_EXITS),
-                "split": w.get("exit_split", DEF_SPLIT),
-                "items": items,
-                "account": self.broker_label or "TqGateway",
-                "mode": self.mode,
-                "now": time.strftime("%H:%M:%S"),
-            }
+            if self.morning_eng is not None:
+                m_snap = self.morning_eng.snapshot()
+                m_snap["running"] = self.morning_armed
+                m_snap["ctrl_state"] = self.morning_ctrl_state
+                m_snap["err"] = self.err
+                m_snap["account"] = self.broker_label or "TqGateway"
+                m_snap["mode"] = self.mode
+            else:
+                m_snap = self._build_offline_snap(cfg, "wallet_morning", "morning", self.morning_armed, self.morning_ctrl_state)
+
+            if self.night_eng is not None:
+                n_snap = self.night_eng.snapshot()
+                n_snap["running"] = self.night_armed
+                n_snap["ctrl_state"] = self.night_ctrl_state
+                n_snap["err"] = self.err
+                n_snap["account"] = self.broker_label or "TqGateway"
+                n_snap["mode"] = self.mode
+            else:
+                n_snap = self._build_offline_snap(cfg, "wallet", "night", self.night_armed, self.night_ctrl_state)
+
+            def_sess = self._default_session_for_now()
+            top = dict(m_snap if (self.morning_armed and not self.night_armed) or def_sess == "morning" else n_snap)
+            top["morning"] = m_snap
+            top["night"] = n_snap
+            top["default_expanded"] = def_sess
+            return top
 
 
 class WalletController(object):

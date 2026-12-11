@@ -241,7 +241,7 @@
     <button class="tab-btn" id="tab0" onclick="setTab(0)">📈<span>行情下单</span></button>
     <button class="tab-btn" id="tab1" onclick="setTab(1)">💼<span>持仓委托</span><span class="badge" id="posBadge" style="display:none">0</span></button>
     <button class="tab-btn active" id="tab2" onclick="setTab(2)">⚙️<span>策略区</span><span class="badge" id="strBadge" style="display:none">0</span></button>
-    <button class="tab-btn" id="tab3" onclick="setTab(3)">⚡<span>夜盘竞价</span><span class="badge" id="naBadge" style="display:none;background:#f59e0b;color:#000">ON</span></button>
+    <button class="tab-btn" id="tab3" onclick="setTab(3)">⚡<span>竞价策略</span><span class="badge" id="naBadge" style="display:none;background:#f59e0b;color:#000">ON</span></button>
   </div>
 
   <!-- 自选合约管理弹窗 -->
@@ -343,6 +343,9 @@ const state = {
   // 策略区：策略列表 & 当前选中的编辑策略 ID（null = 列表页，__NIGHT_AUCTION__ = 夜盘竞价）
   editingId: null,
   lastBacktest: null,
+  naSession: (new Date().getHours() < 9 ? 'morning' : 'night'),
+  naSessionManual: false,
+  morningAuction: null,
   nightAuction: {
     running: false,
     ctrl_state: 'stopped',
@@ -961,8 +964,28 @@ function applyTqSnapshot(d) {
     state.strategies = [...mapped, ...basicList];
   }
   if (d.night_auction && typeof d.night_auction === 'object') {
-    if (state.naCfgExpanded && state.nightAuction) {
-      state.nightAuction = Object.assign({}, d.night_auction, {
+    const incomingM = d.night_auction.morning;
+    const incomingN = d.night_auction.night || d.night_auction;
+    if (!state.naSessionManual && d.night_auction.default_expanded) {
+      state.naSession = d.night_auction.default_expanded;
+    }
+    if (incomingM && typeof incomingM === 'object') {
+      if (state.naCfgExpanded && state.naSession === 'morning' && state.morningAuction) {
+        state.morningAuction = Object.assign({}, incomingM, {
+          place_time: state.morningAuction.place_time,
+          open_time: state.morningAuction.open_time,
+          deadline_sec: state.morningAuction.deadline_sec,
+          step: state.morningAuction.step,
+          levels: state.morningAuction.levels,
+          exits: state.morningAuction.exits,
+          split: state.morningAuction.split,
+        });
+      } else {
+        state.morningAuction = Object.assign({}, state.morningAuction || {}, incomingM);
+      }
+    }
+    if (state.naCfgExpanded && state.naSession === 'night' && state.nightAuction) {
+      state.nightAuction = Object.assign({}, incomingN, {
         place_time: state.nightAuction.place_time,
         open_time: state.nightAuction.open_time,
         deadline_sec: state.nightAuction.deadline_sec,
@@ -972,7 +995,7 @@ function applyTqSnapshot(d) {
         split: state.nightAuction.split,
       });
     } else {
-      state.nightAuction = Object.assign({}, state.nightAuction, d.night_auction);
+      state.nightAuction = Object.assign({}, state.nightAuction, incomingN);
     }
   }
 }
@@ -1352,23 +1375,47 @@ function adjustPlan(id, d) {
   if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'adjust_adv_grid_plan', id, delta: d }); return; }
 }
 
+function getAuctionModel(sess) {
+  const s = sess || state.naSession || 'night';
+  if (s === 'morning') {
+    if (!state.morningAuction) {
+      state.morningAuction = JSON.parse(JSON.stringify(state.nightAuction));
+      state.morningAuction.place_time = '08:55:01';
+      state.morningAuction.open_time = '09:00:00';
+      state.morningAuction.session = 'morning';
+    }
+    return state.morningAuction;
+  }
+  return state.nightAuction;
+}
+
+function selectNaSession(sess) {
+  state.naSessionManual = true;
+  state.naSession = sess;
+  state.naCfgExpanded = false;
+  render();
+}
+
 function startNightAuction() {
-  const na = state.nightAuction;
+  const sess = state.naSession || 'night';
+  const na = getAuctionModel(sess);
+  const label = sess === 'morning' ? '早盘竞价 (08:55)' : '夜盘竞价 (20:55)';
   if (state.tqLive) {
     const syms = na.items.filter(x => x.enabled).map(x => `${x.symbol}(${x.lots}手)`).join('、');
-    if (!confirm(`确认在网关启动「夜盘竞价·开盘捡钱包」？\n挂单: ${na.place_time} / 清仓: ${na.open_time}+${na.deadline_sec}s\n品种: ${syms}`)) return;
+    if (!confirm(`确认在网关启动「${label}·开盘捡钱包」？\n挂单: ${na.place_time} / 清仓: ${na.open_time}+${na.deadline_sec}s\n品种: ${syms}`)) return;
   }
-  if (state.tqHubUrl) { postHubCmd('/auction/start', {}); return; }
-  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_start' }); return; }
+  if (state.tqHubUrl) { postHubCmd('/auction/start', { session: sess }); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_start', session: sess }); return; }
   na.running = true; na.ctrl_state = 'running'; na.phase = 'idle';
   na.msg = `本地已备战 · 等待 ${na.place_time} 挂单`;
   render();
 }
 
 function stopNightAuction() {
-  const na = state.nightAuction;
-  if (state.tqHubUrl) { postHubCmd('/auction/stop', {}); return; }
-  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_stop' }); return; }
+  const sess = state.naSession || 'night';
+  const na = getAuctionModel(sess);
+  if (state.tqHubUrl) { postHubCmd('/auction/stop', { session: sess }); return; }
+  if (state.tqLive && state.tqWs) { sendCloudWs({ action: 'auction_stop', session: sess }); return; }
   na.running = false; na.ctrl_state = 'stopped'; na.phase = 'idle';
   na.msg = '已撤单停止，回到待命';
   render();
@@ -1408,7 +1455,8 @@ function simNightAuction() {
 }
 
 function saveNightAuctionCfg() {
-  const na = state.nightAuction;
+  const sess = state.naSession || 'night';
+  const na = getAuctionModel(sess);
   const pt = document.getElementById('naPlace')?.value.trim();
   const ot = document.getElementById('naOpen')?.value.trim();
   const dl = parseInt(document.getElementById('naDead')?.value || na.deadline_sec, 10);
@@ -1435,6 +1483,7 @@ function saveNightAuctionCfg() {
   });
   state.naCfgExpanded = false;
   const cfgPayload = {
+    session: sess,
     place_time: na.place_time, open_time: na.open_time, deadline_sec: na.deadline_sec,
     step_points: na.items[0]?.step || na.step, levels: na.items[0]?.levels || na.levels, lots_per_level: na.items[0]?.lots || 5,
     exit_offsets: na.exits, exit_split: na.split,
@@ -1462,12 +1511,12 @@ function onNaWheelScroll(idx, side, el) {
   });
 }
 
-function stepNaWheel(idx, side, delta) {
-  const el = document.getElementById(`naWheel_${side}_${idx}`);
-  if (!el) return;
-  const cur = Math.max(0, Math.min(200, Math.round(el.scrollTop / 22)));
-  const next = Math.max(0, Math.min(200, cur + delta));
-  el.scrollTo({ top: next * 22, behavior: 'smooth' });
+function stepNaOffset(idx, side, delta) {
+  const hidden = document.getElementById(side === 'buy' ? `naB_${idx}` : `naS_${idx}`);
+  const cur = hidden ? parseInt(hidden.value, 10) : 0;
+  const val = Math.max(-100, Math.min(100, (Number.isFinite(cur) ? cur : 0) + delta));
+  if (hidden) hidden.value = String(val);
+  onNaSliderInput(idx, side, val);
 }
 
 function initNaWheels() {
@@ -1928,12 +1977,24 @@ function renderPosTab(box) {
 }
 
 function renderNightAuctionTab(box) {
-  const na = state.nightAuction;
-  const phases = [['idle', '待命'], ['placed', '20:55已挂'], ['opened', '21:00开盘'], ['done', '60s已结']];
+  const sess = state.naSession || 'night';
+  const mNa = getAuctionModel('morning');
+  const nNa = getAuctionModel('night');
+  const na = sess === 'morning' ? mNa : nNa;
+  const phases = [['idle', '待命'], ['placed', '已挂单'], ['opened', '开盘'], ['done', '60s已结']];
+  const activeTag = sess === 'morning' ? '早盘 08:55 · 基准昨晚夜盘收盘价' : '夜盘 20:55 · 基准15:00日盘收盘价';
   box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <b style="font-size:13.5px">💰 夜盘竞价 · 开盘捡钱包（独立看板）</b>
+        <b style="font-size:13.5px">💰 竞价策略 · ${activeTag}</b>
         <span class="tag tag-basic">${(na.mode || 'live').toUpperCase()}${na.account ? ' · ' + na.account : ''}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+        <button class="btn" style="text-align:left;padding:8px 10px;border-radius:8px;border:1px solid ${sess==='morning'?'#38bdf8':'var(--line)'};background:${sess==='morning'?'#1e3a5f':'var(--card)'};color:${sess==='morning'?'#7dd3fc':'var(--mut)'}" onclick="selectNaSession('morning')">
+          🌅 早盘 08:55 (${mNa.running ? '运行中' : '待命'}) ${sess==='morning'?'▲':'▼'}
+        </button>
+        <button class="btn" style="text-align:left;padding:8px 10px;border-radius:8px;border:1px solid ${sess==='night'?'#f59e0b':'var(--line)'};background:${sess==='night'?'#3b2a14':'var(--card)'};color:${sess==='night'?'#fcd34d':'var(--mut)'}" onclick="selectNaSession('night')">
+          🌙 夜盘 20:55 (${nNa.running ? '运行中' : '待命'}) ${sess==='night'?'▲':'▼'}
+        </button>
       </div>
       <div class="row" style="margin-bottom:8px">
         <button class="btn ${na.running ? 'btn-sell' : 'btn-warn'}" onclick="${na.running ? 'stopNightAuction()' : 'startNightAuction()'}">${na.running ? '■ 停止竞价' : '▶ 启动竞价'}</button>
@@ -2028,34 +2089,30 @@ function renderNightAuctionTab(box) {
               </span>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
-              <div class="na-wheel-box">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+              <div class="na-wheel-box" style="padding:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
                   <span style="color:#ef5350;font-weight:bold;font-size:10.5px">买起挂</span>
-                  <span id="na_buy_lbl_${idx}" style="color:#ef5350;font-weight:bold;font-size:10.5px">${bSign}${bOff}${bPx}</span>
+                  <span id="na_buy_lbl_${idx}" style="color:#ef5350;font-weight:bold;font-size:11px">${bSign}${bOff}${bPx}</span>
                 </div>
                 <input type="hidden" id="naB_${idx}" value="${Math.max(-100, Math.min(100, bOff))}">
-                <div class="na-wheel-wrap">
-                  <div class="na-wheel-band" style="background:rgba(239,83,80,0.14);border-top:1px solid rgba(239,83,80,0.45);border-bottom:1px solid rgba(239,83,80,0.45)"></div>
-                  <div class="na-wheel" id="naWheel_buy_${idx}" onscroll="onNaWheelScroll(${idx},'buy',this)">
-                    <div style="height:22px"></div>
-                    ${Array.from({length:201},(_,k)=>{const v=k-100;const act=v===Math.max(-100,Math.min(100,bOff));return `<div class="na-wheel-item${act?' active':''}" style="${act?'color:#ef5350':''}" onclick="this.parentElement.scrollTo({top:${k*22},behavior:'smooth'})">${v>=0?'+':''}${v}</div>`;}).join('')}
-                    <div style="height:22px"></div>
-                  </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#ef5350;border-color:rgba(239,83,80,0.4)" onclick="stepNaOffset(${idx},'buy',-5)">-5</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#ef5350;border-color:rgba(239,83,80,0.4)" onclick="stepNaOffset(${idx},'buy',-1)">-1</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#ef5350;border-color:rgba(239,83,80,0.4)" onclick="stepNaOffset(${idx},'buy',1)">+1</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#ef5350;border-color:rgba(239,83,80,0.4)" onclick="stepNaOffset(${idx},'buy',5)">+5</button>
                 </div>
               </div>
-              <div class="na-wheel-box">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+              <div class="na-wheel-box" style="padding:6px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
                   <span style="color:#26a69a;font-weight:bold;font-size:10.5px">卖起挂</span>
-                  <span id="na_sell_lbl_${idx}" style="color:#26a69a;font-weight:bold;font-size:10.5px">${sSign}${sOff}${sPx}</span>
+                  <span id="na_sell_lbl_${idx}" style="color:#26a69a;font-weight:bold;font-size:11px">${sSign}${sOff}${sPx}</span>
                 </div>
                 <input type="hidden" id="naS_${idx}" value="${Math.max(-100, Math.min(100, sOff))}">
-                <div class="na-wheel-wrap">
-                  <div class="na-wheel-band" style="background:rgba(38,166,154,0.14);border-top:1px solid rgba(38,166,154,0.45);border-bottom:1px solid rgba(38,166,154,0.45)"></div>
-                  <div class="na-wheel" id="naWheel_sell_${idx}" onscroll="onNaWheelScroll(${idx},'sell',this)">
-                    <div style="height:22px"></div>
-                    ${Array.from({length:201},(_,k)=>{const v=k-100;const act=v===Math.max(-100,Math.min(100,sOff));return `<div class="na-wheel-item${act?' active':''}" style="${act?'color:#26a69a':''}" onclick="this.parentElement.scrollTo({top:${k*22},behavior:'smooth'})">${v>=0?'+':''}${v}</div>`;}).join('')}
-                    <div style="height:22px"></div>
-                  </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px">
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#26a69a;border-color:rgba(38,166,154,0.4)" onclick="stepNaOffset(${idx},'sell',-5)">-5</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#26a69a;border-color:rgba(38,166,154,0.4)" onclick="stepNaOffset(${idx},'sell',-1)">-1</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#26a69a;border-color:rgba(38,166,154,0.4)" onclick="stepNaOffset(${idx},'sell',1)">+1</button>
+                  <button class="icon-btn" style="padding:5px 0;font-size:11px;color:#26a69a;border-color:rgba(38,166,154,0.4)" onclick="stepNaOffset(${idx},'sell',5)">+5</button>
                 </div>
               </div>
             </div>
@@ -2065,7 +2122,7 @@ function renderNightAuctionTab(box) {
           <input type="text" id="naNewSym" placeholder="新增品种 如 m2705">
           <button class="icon-btn" onclick="addNightAuctionSym()">+ 添加</button>
         </div>
-        <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存夜盘竞价配置</button>
+        <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存竞价策略配置</button>
       </div>`;
   initNaWheels();
 }

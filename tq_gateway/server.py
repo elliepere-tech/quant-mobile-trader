@@ -525,10 +525,10 @@ class TqGatewayCore:
 
         # ---- 夜盘竞价策略控制（开盘捡钱包） ----
         elif action == "auction_start":
-            self.night_auction.start()
+            self.night_auction.start(session=cmd.get("session"))
 
         elif action == "auction_stop":
-            self.night_auction.stop()
+            self.night_auction.stop(session=cmd.get("session"))
 
         elif action == "auction_save_config":
             cfg_payload = cmd.get("config") if isinstance(cmd.get("config"), dict) else cmd
@@ -1083,10 +1083,10 @@ def dispatch_hub_command(core: Optional[TqGatewayCore], path: str, body: Any, ta
         })
         return {"ok": True}
     if p in ("/auction/start", "/api/auction/start"):
-        ok, msg = core.night_auction.start()
+        ok, msg = core.night_auction.start(session=data.get("session"))
         return {"ok": ok, "message": msg}
     if p in ("/auction/stop", "/api/auction/stop"):
-        ok, msg = core.night_auction.stop()
+        ok, msg = core.night_auction.stop(session=data.get("session"))
         return {"ok": ok, "message": msg}
     if p in ("/auction/config", "/api/auction/config"):
         ok, msg = core.night_auction.save_config(data)

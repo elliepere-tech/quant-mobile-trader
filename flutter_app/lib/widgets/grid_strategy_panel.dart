@@ -29,6 +29,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   NightAuctionState? _auctionDraft;
   bool _auctionDirty = false;
   bool _auctionCfgExpanded = false;
+  String _auctionSession = DateTime.now().hour < 9 ? 'morning' : 'night';
+  bool _auctionSessionManual = false;
   final TextEditingController _naPlaceCtrl = TextEditingController();
   final TextEditingController _naOpenCtrl = TextEditingController();
   final TextEditingController _naDeadCtrl = TextEditingController();
@@ -859,12 +861,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     );
   }
 
-  Future<void> _handleToggleNightAuction(NightAuctionState na) async {
+  Future<void> _handleToggleNightAuction(NightAuctionState na, {String session = 'night'}) async {
     if (na.running) {
-      await widget.controller.stopNightAuction();
+      await widget.controller.stopNightAuction(session: session);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已发送竞价策略撤单停止指令')),
+          SnackBar(content: Text('已发送${session == 'morning' ? '早盘' : '夜盘'}竞价撤单停止指令')),
         );
       }
       return;
@@ -874,15 +876,16 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           .where((e) => e.enabled)
           .map((e) => '${e.symbol}(${e.lots}手×${na.levels}档)')
           .join('、');
+      final sessLabel = session == 'morning' ? '早盘竞价 (08:55)' : '夜盘竞价 (20:55)';
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('确认启动竞价策略（早盘08:55 / 夜盘20:55）', style: TextStyle(fontSize: 15)),
+          title: Text('确认启动$sessLabel', style: const TextStyle(fontSize: 15)),
           content: Text(
-            '将在网关侧开启「竞价策略（开盘捡钱包）」：\n'
+            '将在网关侧开启「$sessLabel · 开盘捡钱包」：\n'
             '• 挂单时刻：${na.placeTime} ｜ 开盘清仓：${na.openTime} (+${na.deadlineSec}s)\n'
             '• 启用合约：${enabledList.isEmpty ? "无" : enabledList}\n'
-            '• 21:00 前后将自动阻断常规网格抢跑，清仓结束后自动让位恢复网格。',
+            '• 开盘前后将自动阻断常规网格抢跑，清仓结束后自动让位恢复网格。',
             style: const TextStyle(fontSize: 12.5, height: 1.45),
           ),
           actions: [
@@ -897,10 +900,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       );
       if (confirmed != true) return;
     }
-    await widget.controller.startNightAuction();
+    await widget.controller.startNightAuction(session: session);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(widget.controller.isTqConnected ? '已触发云端竞价策略启动' : '已在本地模拟盘备战竞价策略')),
+        SnackBar(content: Text(widget.controller.isTqConnected ? '已触发云端${session == 'morning' ? '早盘' : '夜盘'}竞价启动' : '已在本地模拟盘备战竞价策略')),
       );
     }
   }
@@ -1017,7 +1020,18 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
   Widget _buildNightAuctionView({bool standalone = false}) {
     final pal = widget.controller.palette;
-    final live = widget.controller.nightAuction;
+    final rootLive = widget.controller.nightAuction;
+    if (!_auctionSessionManual) {
+      _auctionSession = DateTime.now().hour < 9 ? 'morning' : 'night';
+    }
+    final morningLive = rootLive.morning ??
+        rootLive.copyWith(
+          session: 'morning',
+          placeTime: '08:55:01',
+          openTime: '09:00:00',
+        );
+    final nightLive = rootLive.night ?? rootLive.copyWith(session: 'night');
+    final live = _auctionSession == 'morning' ? morningLive : nightLive;
     if (_auctionDraft == null || !_auctionDirty) {
       _syncAuctionControllers(live);
     }
@@ -1131,8 +1145,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         return;
       }
       final next = draft.copyWith(
-        placeTime: _naPlaceCtrl.text.trim().isEmpty ? '20:55:01' : _naPlaceCtrl.text.trim(),
-        openTime: _naOpenCtrl.text.trim().isEmpty ? '21:00:00' : _naOpenCtrl.text.trim(),
+        placeTime: _naPlaceCtrl.text.trim().isEmpty
+            ? (_auctionSession == 'morning' ? '08:55:01' : '20:55:01')
+            : _naPlaceCtrl.text.trim(),
+        openTime: _naOpenCtrl.text.trim().isEmpty
+            ? (_auctionSession == 'morning' ? '09:00:00' : '21:00:00')
+            : _naOpenCtrl.text.trim(),
         deadlineSec: (int.tryParse(_naDeadCtrl.text.trim()) ?? draft.deadlineSec).clamp(5, 600),
         step: (int.tryParse(_naStepCtrl.text.trim()) ?? draft.step).clamp(1, 50),
         levels: (int.tryParse(_naLevelsCtrl.text.trim()) ?? draft.levels).clamp(1, 20),
@@ -1140,14 +1158,18 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
         split: split,
       );
       _auctionDirty = false;
-      await widget.controller.saveNightAuctionConfig(next);
+      await widget.controller.saveNightAuctionConfig(next, session: _auctionSession);
       if (mounted) {
+        final refreshedRoot = widget.controller.nightAuction;
+        final refreshed = _auctionSession == 'morning'
+            ? (refreshedRoot.morning ?? next)
+            : (refreshedRoot.night ?? next);
         setState(() {
           _auctionCfgExpanded = false;
-          _syncAuctionControllers(widget.controller.nightAuction);
+          _syncAuctionControllers(refreshed);
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(widget.controller.isTqConnected ? '竞价策略配置已同步保存至云端网关' : '竞价策略配置已保存本地')),
+          SnackBar(content: Text(widget.controller.isTqConnected ? '${_auctionSession == 'morning' ? '早盘' : '夜盘'}竞价配置已同步保存至云端网关' : '竞价策略配置已保存本地')),
         );
       }
     }
@@ -1214,14 +1236,110 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           child: ListView(
             padding: const EdgeInsets.all(10),
             children: [
+              // 早盘 / 夜盘双套折叠切换栏（9点前默认展开早盘，晚间默认展开夜盘，可手动点击切换）
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() {
+                        _auctionSessionManual = true;
+                        _auctionSession = 'morning';
+                        _auctionDirty = false;
+                        _syncAuctionControllers(morningLive);
+                      }),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _auctionSession == 'morning' ? const Color(0xFF1E3A5F) : pal.cardBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _auctionSession == 'morning' ? const Color(0xFF38BDF8) : pal.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '🌅 早盘 08:55 (${morningLive.running ? "运行" : "待命"})',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: _auctionSession == 'morning' ? const Color(0xFF7DD3FC) : pal.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              _auctionSession == 'morning' ? Icons.expand_less : Icons.expand_more,
+                              size: 16,
+                              color: pal.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() {
+                        _auctionSessionManual = true;
+                        _auctionSession = 'night';
+                        _auctionDirty = false;
+                        _syncAuctionControllers(nightLive);
+                      }),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _auctionSession == 'night' ? const Color(0xFF3B2A14) : pal.cardBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _auctionSession == 'night' ? const Color(0xFFF59E0B) : pal.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '🌙 夜盘 20:55 (${nightLive.running ? "运行" : "待命"})',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: _auctionSession == 'night' ? const Color(0xFFFCD34D) : pal.textSecondary,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              _auctionSession == 'night' ? Icons.expand_less : Icons.expand_more,
+                              size: 16,
+                              color: pal.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               // Action Row
               Row(
                 children: [
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () => _handleToggleNightAuction(live),
+                      onPressed: () => _handleToggleNightAuction(live, session: _auctionSession),
                       icon: Icon(live.running ? Icons.stop : Icons.play_arrow, size: 16),
-                      label: Text(live.running ? '停止竞价' : '启动竞价', style: const TextStyle(fontSize: 12)),
+                      label: Text(
+                        live.running
+                            ? '停止${_auctionSession == 'morning' ? '早盘' : '夜盘'}竞价'
+                            : '启动${_auctionSession == 'morning' ? '早盘' : '夜盘'}竞价',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: live.running ? const Color(0xFFC62828) : const Color(0xFFF59E0B),
                         foregroundColor: live.running ? Colors.white : Colors.black,

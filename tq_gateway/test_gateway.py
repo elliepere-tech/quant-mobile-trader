@@ -349,7 +349,8 @@ def test_night_auction(tmpdir: str) -> None:
     ts_morning_after = datetime(2026, 12, 7, 9, 2, 0).timestamp()
     check("20:56 竞价窗口内让位网格", mgr.is_blocking_grids(ts_in_auction) is True)
     check("21:02 竞价窗口后释放网格", mgr.is_blocking_grids(ts_after_auction) is False)
-    check("08:56 早盘竞价窗口内让位网格", mgr.is_blocking_grids(ts_morning_auction) is True)
+    ok_m, _ = mgr.start(session="morning")
+    check("08:56 早盘竞价窗口内让位网格", ok_m and mgr.is_blocking_grids(ts_morning_auction) is True)
     check("09:02 早盘竞价窗口后释放网格", mgr.is_blocking_grids(ts_morning_after) is False)
     mgr.stop()
 

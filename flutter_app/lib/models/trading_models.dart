@@ -799,6 +799,10 @@ class NightAuctionState {
   final String account;
   final String mode;
   final String now;
+  final String session;
+  final String defaultExpanded;
+  final NightAuctionState? morning;
+  final NightAuctionState? night;
 
   const NightAuctionState({
     this.running = false,
@@ -819,6 +823,10 @@ class NightAuctionState {
     this.account = '',
     this.mode = 'local',
     this.now = '',
+    this.session = 'night',
+    this.defaultExpanded = 'night',
+    this.morning,
+    this.night,
   });
 
   factory NightAuctionState.fromJson(Map<String, dynamic> j) {
@@ -847,10 +855,19 @@ class NightAuctionState {
       account: '${j['account'] ?? ''}',
       mode: '${j['mode'] ?? ''}',
       now: '${j['now'] ?? ''}',
+      session: '${j['session'] ?? 'night'}',
+      defaultExpanded: '${j['default_expanded'] ?? 'night'}',
+      morning: j['morning'] is Map
+          ? NightAuctionState.fromJson(Map<String, dynamic>.from(j['morning'] as Map))
+          : null,
+      night: j['night'] is Map
+          ? NightAuctionState.fromJson(Map<String, dynamic>.from(j['night'] as Map))
+          : null,
     );
   }
 
-  Map<String, dynamic> toConfigJson() => {
+  Map<String, dynamic> toConfigJson({String? sessionOverride}) => {
+        'session': sessionOverride ?? session,
         'place_time': placeTime,
         'open_time': openTime,
         'deadline_sec': deadlineSec,
@@ -881,6 +898,10 @@ class NightAuctionState {
     String? account,
     String? mode,
     String? now,
+    String? session,
+    String? defaultExpanded,
+    NightAuctionState? morning,
+    NightAuctionState? night,
   }) =>
       NightAuctionState(
         running: running ?? this.running,
@@ -901,6 +922,10 @@ class NightAuctionState {
         account: account ?? this.account,
         mode: mode ?? this.mode,
         now: now ?? this.now,
+        session: session ?? this.session,
+        defaultExpanded: defaultExpanded ?? this.defaultExpanded,
+        morning: morning ?? this.morning,
+        night: night ?? this.night,
       );
 }
 

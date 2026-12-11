@@ -1517,21 +1517,21 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> startNightAuction() async {
+  Future<void> startNightAuction({String session = 'night'}) async {
     if (isTqConnected && cloudNightAuction != null) {
       cloudNightAuction = cloudNightAuction!.copyWith(
         running: true,
         ctrlState: 'running',
-        msg: '同步启动夜盘竞价...',
+        msg: '同步启动${session == 'morning' ? '早盘' : '夜盘'}竞价...',
       );
       notifyListeners();
     }
     if (_isHttpHubConnected) {
-      await _postHubCmd('/auction/start', '{}');
+      await _postHubCmd('/auction/start', jsonEncode({'session': session}));
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
-      _sendWs({'action': 'auction_start'});
+      _sendWs({'action': 'auction_start', 'session': session});
       return;
     }
     localNightAuction = localNightAuction.copyWith(
@@ -1544,21 +1544,21 @@ class TradingController extends ChangeNotifier {
     await refreshNightAuctionQuotes();
   }
 
-  Future<void> stopNightAuction() async {
+  Future<void> stopNightAuction({String session = 'night'}) async {
     if (isTqConnected && cloudNightAuction != null) {
       cloudNightAuction = cloudNightAuction!.copyWith(
         running: false,
         ctrlState: 'stopped',
-        msg: '同步停止夜盘竞价...',
+        msg: '同步停止${session == 'morning' ? '早盘' : '夜盘'}竞价...',
       );
       notifyListeners();
     }
     if (_isHttpHubConnected) {
-      await _postHubCmd('/auction/stop', '{}');
+      await _postHubCmd('/auction/stop', jsonEncode({'session': session}));
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
-      _sendWs({'action': 'auction_stop'});
+      _sendWs({'action': 'auction_stop', 'session': session});
       return;
     }
     localNightAuction = localNightAuction.copyWith(
@@ -1570,21 +1570,28 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveNightAuctionConfig(NightAuctionState next) async {
-    localNightAuction = next;
-    _hasLocalAuctionConfig = true;
-    _pushedLocalAuctionOnce = true;
-    if (isTqConnected) {
-      cloudNightAuction = next;
+  Future<void> saveNightAuctionConfig(NightAuctionState next, {String session = 'night'}) async {
+    if (session == 'night') {
+      localNightAuction = next;
+      _hasLocalAuctionConfig = true;
+      _pushedLocalAuctionOnce = true;
+    }
+    if (isTqConnected && cloudNightAuction != null) {
+      cloudNightAuction = session == 'morning'
+          ? cloudNightAuction!.copyWith(morning: next)
+          : next.copyWith(morning: cloudNightAuction!.morning, night: next);
     }
     notifyListeners();
-    await _persistNightAuctionConfig(next);
+    if (session == 'night') {
+      await _persistNightAuctionConfig(next);
+    }
+    final cfgPayload = next.toConfigJson(sessionOverride: session);
     if (_isHttpHubConnected) {
-      await _postHubCmd('/auction/config', jsonEncode(next.toConfigJson()));
+      await _postHubCmd('/auction/config', jsonEncode(cfgPayload));
       return;
     }
     if (_wsChannel != null && _hasReceivedTqSnapshot) {
-      _sendWs({'action': 'auction_save_config', 'config': next.toConfigJson()});
+      _sendWs({'action': 'auction_save_config', 'config': cfgPayload});
       return;
     }
     await refreshNightAuctionQuotes();
