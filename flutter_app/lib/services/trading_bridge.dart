@@ -420,11 +420,13 @@ class LocalDartFallbackBackend implements TradingBackend {
         if (m == null || m.group(2)!.isEmpty) continue;
         final f = m.group(2)!.split(',');
         if (f.length < 15) continue;
-        final pre = _numOr(f[10], 0);
-        var last = _numOr(f[8], pre);
-        if (last <= 0 && pre > 0) last = pre;
-        if (pre <= 0 && last <= 0) continue;
-        final pcFinal = pre > 0 ? pre : last;
+        final closePx = _numOr(f[5], 0);
+        final preSettle = _numOr(f[10], 0);
+        var last = _numOr(f[8], closePx > 0 ? closePx : preSettle);
+        if (last <= 0) last = closePx > 0 ? closePx : preSettle;
+        if (closePx <= 0 && preSettle <= 0 && last <= 0) continue;
+        // 15:00 日盘收盘后 f[5] 为当日真实收盘价（夜盘竞价基准）；夜盘收盘后/早盘前 f[8] 为昨夜盘收盘价
+        final pcFinal = closePx > 0 ? closePx : (last > 0 ? last : preSettle);
         for (final sym in (codeToSyms[m.group(1)!] ?? const <String>[])) {
           result[sym] = (pcFinal, last);
         }
@@ -1499,6 +1501,10 @@ class TradingController extends ChangeNotifier {
   }
 
   Future<void> refreshNightAuctionQuotes() async {
+    if (_isHttpHubConnected) {
+      await _pollHttpHubOnce();
+      return;
+    }
     if (isTqConnected || _localBackend is! LocalDartFallbackBackend) return;
     final syms = localNightAuction.items.map((e) => e.symbol).toList();
     final map = await (_localBackend as LocalDartFallbackBackend).fetchSinaSummaryForSymbols(syms);
