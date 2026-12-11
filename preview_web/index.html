@@ -848,6 +848,8 @@ function mapCloudAdvGrid(g) {
     rollPoolPct: g.roll_pool_pct ?? g.rollPoolPct ?? 100,
     rearrangeOn: g.rearrange_enable ?? g.rearrangeEnable ?? true,
     autoSessionOn: g.auto_session_enable ?? g.autoSessionEnable ?? true,
+    overboughtGuardOn: g.overbought_guard_enable ?? g.overboughtGuardEnable ?? true,
+    overboughtPaused: g.overbought_paused ?? g.overboughtPaused ?? false,
     floor: g.px_floor != null ? String(g.px_floor) : '',
     ceil: g.px_ceil != null ? String(g.px_ceil) : '',
     active: !!g.active,
@@ -956,6 +958,7 @@ function applyTqSnapshot(d) {
           stepPoints: loc.stepPoints, sellGap: loc.sellGap, buyGap: loc.buyGap,
           gearOn: loc.gearOn, widenOn: loc.widenOn, rollOn: loc.rollOn, rollPoolPct: loc.rollPoolPct,
           rearrangeOn: loc.rearrangeOn, autoSessionOn: loc.autoSessionOn,
+          overboughtGuardOn: loc.overboughtGuardOn,
           floor: loc.floor, ceil: loc.ceil, active: loc.active,
         });
       }
@@ -2343,6 +2346,7 @@ function updateStrat(id, key, val) {
       step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
       roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
       auto_session_enable: s.autoSessionOn !== false,
+      overbought_guard_enable: s.overboughtGuardOn !== false,
       px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
       active: s.active,
     };

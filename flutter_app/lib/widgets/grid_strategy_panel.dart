@@ -661,6 +661,26 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   g.copyWith(rearrangeEnable: v),
                 ),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(
+                  '短线超买防追高 (15m RSI6≥78)${g.overboughtPaused ? " · 冻结追高" : ""}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: g.overboughtPaused ? const Color(0xFFF59E0B) : null,
+                  ),
+                ),
+                subtitle: Text(
+                  '15分钟RSI6≥78(做空≤22)时冻结真空重排与低仓追单，回落≤65恢复；不影响止盈与90%满仓移单',
+                  style: TextStyle(fontSize: 10, color: widget.controller.palette.textSecondary),
+                ),
+                value: g.overboughtGuardEnable,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(overboughtGuardEnable: v),
+                ),
+              ),
               // 策略逻辑注释卡片
               Container(
                 margin: const EdgeInsets.only(top: 6, bottom: 8),

@@ -162,6 +162,7 @@ class DynamicGridStrategy:
     stealth_open: bool = True
     flow_dodge_ticks: int = 6
     breakdown_pause_enable: bool = True
+    overbought_guard_enable: bool = True
 
     # Runtime state
     next_open_price: float = 0.0
@@ -189,6 +190,7 @@ class DynamicGridStrategy:
     flow_hold_until: float = 0.0
     reconciled_on_start: bool = False
     breakdown_paused: bool = False
+    overbought_paused: bool = False
 
     @property
     def held_lots(self) -> int:
@@ -220,6 +222,8 @@ class DynamicGridStrategy:
             "flow_dodge_ticks": self.flow_dodge_ticks,
             "breakdown_pause_enable": self.breakdown_pause_enable,
             "breakdown_paused": self.breakdown_paused,
+            "overbought_guard_enable": self.overbought_guard_enable,
+            "overbought_paused": self.overbought_paused,
             "next_open_price": self.next_open_price,
             "active_sell_gap": self.active_sell_gap,
             "active_buy_gap": self.active_buy_gap,
@@ -268,6 +272,7 @@ class DynamicGridStrategy:
             stealth_open=bool(d.get("stealth_open", d.get("stealthOpen", True))),
             flow_dodge_ticks=max(1, safe_int(d.get("flow_dodge_ticks", d.get("flowDodgeTicks")), 6)),
             breakdown_pause_enable=bool(d.get("breakdown_pause_enable", d.get("breakdownPauseEnable", True))),
+            overbought_guard_enable=bool(d.get("overbought_guard_enable", d.get("overboughtGuardEnable", True))),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
             active_buy_gap=safe_int(d.get("active_buy_gap", d.get("activeBuyGap")), 6 if direction == "Long" else 7),
@@ -700,6 +705,7 @@ class DynamicGridManager(object):
                 ("rearrange_enable", "rearrangeEnable"),
                 ("rearrange_full_enable", "rearrangeFullEnable"),
                 ("auto_session_enable", "autoSessionEnable"),
+                ("overbought_guard_enable", "overboughtGuardEnable"),
             ):
                 if py_k in payload or js_k in payload:
                     setattr(g, py_k, bool(payload.get(py_k, payload.get(js_k))))
@@ -1111,6 +1117,22 @@ class DynamicGridManager(object):
                     changed = True
         return changed
 
+    @staticmethod
+    def _calc_rsi(closes: List[float], period: int = 6) -> Optional[float]:
+        if len(closes) < period + 1:
+            return None
+        gains, losses = 0.0, 0.0
+        for i in range(-period, 0):
+            diff = closes[i] - closes[i - 1]
+            if diff >= 0:
+                gains += diff
+            else:
+                losses -= diff
+        if losses == 0:
+            return 100.0 if gains > 0 else 50.0
+        rs = gains / losses
+        return 100.0 - (100.0 / (1.0 + rs))
+
     def evaluate_all(
         self,
         api: Any,
@@ -1340,6 +1362,32 @@ class DynamicGridManager(object):
                 flow_busy = now_sec < g.flow_hold_until
                 pause_open = flow_busy or (g.breakdown_pause_enable and g.breakdown_paused)
 
+                # 15m RSI(6) 短线超买/超卖防追高：回测验证 RSI6>=78(<=65解除) 冻结追高可显著降低套单均价与回撤
+                if g.overbought_guard_enable and len(sym_bars) >= 7:
+                    rsi6 = self._calc_rsi([b[4] for b in sym_bars[:-1]] + [last_p], 6)
+                    if rsi6 is not None:
+                        if is_long:
+                            if not g.overbought_paused and rsi6 >= 78.0:
+                                g.overbought_paused = True
+                                g.last_event = f"[15m超买防追] RSI6={rsi6:.1f}≥78，冻结追高重排(止盈照常)"
+                                changed = True
+                            elif g.overbought_paused and rsi6 <= 65.0:
+                                g.overbought_paused = False
+                                g.last_event = f"[15m超买解除] RSI6={rsi6:.1f}≤65，恢复正常重排"
+                                changed = True
+                        else:
+                            if not g.overbought_paused and rsi6 <= 22.0:
+                                g.overbought_paused = True
+                                g.last_event = f"[15m超卖防追] RSI6={rsi6:.1f}≤22，冻结杀跌重排(止盈照常)"
+                                changed = True
+                            elif g.overbought_paused and rsi6 >= 35.0:
+                                g.overbought_paused = False
+                                g.last_event = f"[15m超卖解除] RSI6={rsi6:.1f}≥35，恢复正常重排"
+                                changed = True
+                elif not g.overbought_guard_enable and g.overbought_paused:
+                    g.overbought_paused = False
+                chase_frozen = pause_open or (g.overbought_guard_enable and g.overbought_paused)
+
                 # 集合竞价 & 开盘首分钟禁止报新单
                 if is_in_call_auction(dt):
                     continue
@@ -1405,7 +1453,7 @@ class DynamicGridManager(object):
                                     changed = True
                         else:
                             g.roll_need_pts = 0.0
-                    elif g.roll_side == "low" and not pause_open:
+                    elif g.roll_side == "low" and not chase_frozen:
                         give_up = abs(last_p - g.next_open_price)
                         pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                         g.roll_need_pts = give_up * g.lots_per_order * pct_factor
@@ -1430,9 +1478,9 @@ class DynamicGridManager(object):
                     g.roll_side = ""
                     g.roll_need_pts = 0.0
 
-                # 2. 全仓位真空重排（流速/15m破位期间冻结；单边区间：做多只拦ceil，做空只拦floor）
+                # 2. 全仓位真空重排（流速/15m破位/15m超买防追期间冻结；单边区间：做多只拦ceil，做空只拦floor）
                 in_band_now = (g.px_ceil is None or last_p <= g.px_ceil) if is_long else (g.px_floor is None or last_p >= g.px_floor)
-                if not pause_open and g.rearrange_enable and g.plan_lots > 0 and in_band_now and held + g.lots_per_order <= g.plan_lots:
+                if not chase_frozen and g.rearrange_enable and g.plan_lots > 0 and in_band_now and held + g.lots_per_order <= g.plan_lots:
                     no_fill_sec = (now_ms - g.last_fill_ms) / 1000.0
                     cool_sec = (now_ms - g.last_rearrange_ms) / 1000.0
                     vac = 8.0 * tick

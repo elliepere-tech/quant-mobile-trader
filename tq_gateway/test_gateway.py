@@ -482,6 +482,34 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 9, 10, 0))
     check("B5 涨跌停外止盈暂不报单防熔断", ag_long.entries[0].tp_order_id is None)
 
+    # Rule I: 15m RSI(6)>=78 短线超买冻结追高重排，<=65 解除
+    y_long.active = True
+    y_long.overbought_guard_enable = True
+    y_long.overbought_paused = False
+    y_long.next_open_price = 8300.0
+    mgr._bars_15m["DCE.y2705"] = [
+        [100 + i, 8350.0 + i * 10, 8360.0 + i * 10, 8348.0 + i * 10, 8358.0 + i * 10]
+        for i in range(7)
+    ]
+    api.quotes["DCE.y2705"].last_price = 8430.0
+    api.quotes["DCE.y2705"].ask_price1 = 8432.0
+    y_long.last_fill_ms = int(datetime(2026, 12, 8, 10, 0, 0).timestamp() * 1000)
+    y_long.last_rearrange_ms = 0
+    rearr_before = y_long.rearrange_count
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 10, 2, 0))
+    check("15m RSI6≥78 触发超买防追并冻结真空重排", y_long.overbought_paused is True and y_long.rearrange_count == rearr_before)
+    # 模拟温和回落至 RSI6<=65 解除超买（10:35 在盘中，避开10:15-10:30休盘）
+    b1035 = int(datetime(2026, 12, 8, 10, 35, 0).timestamp() // 900)
+    mgr._bars_15m["DCE.y2705"] = [
+        [b1035 - 7 + i, 8425.0 - i * 2, 8426.0 - i * 2, 8420.0 - i * 2, 8421.0 - i * 2]
+        for i in range(7)
+    ] + [[b1035, 8411.0, 8412.0, 8408.0, 8409.0]]
+    mgr._flow_windows.pop(y_long.id, None)
+    y_long.flow_hold_until = 0.0
+    api.quotes["DCE.y2705"].last_price = 8409.0
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 10, 35, 0))
+    check("15m RSI6≤65 自动解除超买防追", y_long.overbought_paused is False)
+
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:
     print("\n--- 3. 网关双通道 (8766 Hub + SPC负价差 + tq_config读取) 测试 ---")

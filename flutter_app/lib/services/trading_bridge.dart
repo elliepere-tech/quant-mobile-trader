@@ -1762,6 +1762,7 @@ class TradingController extends ChangeNotifier {
           rearrangeFullEnable: local.rearrangeFullEnable,
           noFillRearrangeSec: local.noFillRearrangeSec,
           autoSessionEnable: local.autoSessionEnable,
+          overboughtGuardEnable: local.overboughtGuardEnable,
           pxFloor: local.pxFloor,
           pxCeil: local.pxCeil,
           clearFloor: local.pxFloor == null,
