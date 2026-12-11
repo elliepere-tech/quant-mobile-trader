@@ -776,6 +776,13 @@ class TqGatewayCore:
                     }
                 )
 
+        now_dt = datetime.now()
+        if now_dt.hour >= 18:
+            session_start_dt = now_dt.replace(hour=18, minute=0, second=0, microsecond=0)
+        else:
+            session_start_dt = (now_dt - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
+        session_start_ns = int(session_start_dt.timestamp() * 1_000_000_000)
+
         orders_out = []
         working_items = []
         other_items = []
@@ -783,8 +790,13 @@ class TqGatewayCore:
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
             if status_raw == "ALIVE" and not getattr(ord_obj, "is_dead", False):
                 working_items.append((oid, ord_obj))
-            elif len(other_items) < 500:
+            else:
+                ins_ns = safe_int(getattr(ord_obj, "insert_date_time", 0))
+                if ins_ns > 0 and ins_ns < session_start_ns:
+                    continue
                 other_items.append((oid, ord_obj))
+        other_items.sort(key=lambda kv: safe_int(getattr(kv[1], "insert_date_time", 0)), reverse=True)
+        other_items = other_items[:200]
         for oid, ord_obj in working_items + other_items:
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
             vol_orig = safe_int(getattr(ord_obj, "volume_orign", 0))
@@ -813,13 +825,6 @@ class TqGatewayCore:
                     "message": getattr(ord_obj, "last_msg", "") or status,
                 }
             )
-
-        now_dt = datetime.now()
-        if now_dt.hour >= 18:
-            session_start_dt = now_dt.replace(hour=18, minute=0, second=0, microsecond=0)
-        else:
-            session_start_dt = (now_dt - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
-        session_start_ns = int(session_start_dt.timestamp() * 1_000_000_000)
 
         trades_out = []
         if trades_map:

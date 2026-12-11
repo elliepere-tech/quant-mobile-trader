@@ -626,9 +626,11 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
     final pal = _ctrl.palette;
     final positions = _ctrl.snapshot.positions;
     final orders = _ctrl.snapshot.orders;
-    final filledOrders = _ctrl.snapshot.trades.isNotEmpty
+    final filledOrders = _ctrl.isTqConnected
         ? _ctrl.snapshot.trades
-        : orders.where((o) => o.filledVolume > 0 || o.status == 'Filled').toList();
+        : (_ctrl.snapshot.trades.isNotEmpty
+            ? _ctrl.snapshot.trades
+            : orders.where((o) => o.filledVolume > 0 || o.status == 'Filled').toList());
     final workingOrders = orders.where((o) => o.status == 'Working').toList();
     final otherOrders = orders.where((o) => o.status != 'Working' && o.filledVolume == 0 && o.status != 'Filled').toList();
 
