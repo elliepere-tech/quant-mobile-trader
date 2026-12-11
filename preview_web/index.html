@@ -1939,44 +1939,73 @@ function renderPosTab(box) {
     fillAgg[o.sym][dk][1] += v * p;
   });
 
-  const fillSummaryHtml = filledList.length ? `<div class="card" style="padding:8px 10px;border-color:rgba(251,191,36,0.45);margin-bottom:6px">
-    <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px">
+  const shortS = s => String(s || '').includes('.') ? String(s).split('.').pop() : String(s || '');
+  const fillRows = [];
+  Object.entries(fillAgg).forEach(([sym, dirs]) => {
+    Object.entries(dirs).forEach(([dk, [lv, amt]]) => {
+      fillRows.push(`<tr>
+        <td><b>${shortS(sym)}</b></td>
+        <td align="center" class="${dk.startsWith('买')?'up':'dn'}"><b>${dk}</b></td>
+        <td align="right">${lv}手</td>
+        <td align="right" style="color:var(--mut)">${(amt/Math.max(1,lv)).toFixed(1)}</td>
+      </tr>`);
+    });
+  });
+
+  const fillSummaryHtml = filledList.length ? `<div class="card" style="padding:8px;border-color:rgba(251,191,36,0.45);margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:5px">
       <b style="color:var(--warn)">成交汇总</b>
       <span class="small">共 ${filledList.length} 笔 · 合计 ${totalFillLots} 手</span>
     </div>
-    ${Object.entries(fillAgg).map(([sym, dirs]) => `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:11px;margin-top:2px">
-      <b>${sym}</b>
-      ${Object.entries(dirs).map(([dk, [lv, amt]]) => `<span class="${dk.startsWith('买')?'up':'dn'}">${dk} ${lv}手@${(amt/Math.max(1,lv)).toFixed(1)}</span>`).join('')}
-    </div>`).join('')}
+    <table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap">
+      <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">方向</th><th align="right">手数</th><th align="right">均价</th></tr></thead>
+      <tbody>${fillRows.join('')}</tbody>
+    </table>
   </div>` : '';
+
+  const posRows = posList.map(p => {
+    const ii = getInst(p.sym);
+    const lp = state.quotes[p.sym]?.last || p.avg;
+    const pnl = (p.dir === 'Long' ? (lp - p.avg) : (p.avg - lp)) * ii.mult * p.vol;
+    return `<tr style="border-top:1px solid var(--line)">
+      <td><b>${shortS(p.sym)}</b></td>
+      <td align="center"><span class="tag ${p.dir==='Long'?'tag-long':'tag-short'}">${p.dir==='Long'?'多':'空'}${p.vol}</span></td>
+      <td align="right" class="small">${p.avg.toFixed(0)}/${Number(lp).toFixed(0)}</td>
+      <td align="right" class="${pnl>=0?'up':'dn'}"><b>${pnl>=0?'+':''}${pnl.toFixed(0)}</b></td>
+      <td align="right"><button class="icon-btn" style="padding:2px 6px;font-size:10px" onclick="placeOrder('${p.sym}','${p.dir==='Long'?'Sell':'Buy'}','Close',${p.vol});render()">平</button></td>
+    </tr>`;
+  }).join('');
+
+  const ordTable = (list, isFill) => `<div class="card" style="padding:6px 8px;margin-bottom:8px">
+    <table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap">
+      <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">买卖</th><th align="right">手</th><th align="right">${isFill?'成交价':'委托价'}</th><th align="right">${isFill?'来源/时间':'状态'}</th></tr></thead>
+      <tbody>${list.map(o => `<tr style="border-top:1px solid var(--line)">
+        <td><b>${shortS(o.sym)}</b></td>
+        <td align="center" class="${o.side==='Buy'?'up':'dn'}"><b>${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b></td>
+        <td align="right">${isFill?(o.filledVol||o.vol):(o.vol-(o.filledVol||0))}</td>
+        <td align="right">${isFill?(o.filledPx||o.px):o.px}</td>
+        <td align="right">${o.status==='Working'
+          ? `<button class="icon-btn" style="padding:1px 6px;font-size:10px;color:#fca5a5" onclick="cancelOrderById('${o.id||''}')">撤单</button>`
+          : `<span class="small" style="color:${isFill?'#4ade80':'var(--mut)'}">${zhSource(o.source)}·${isFill?(o.ts && o.ts !== 'Filled' ? o.ts : '已成'):zhStatus(o.status)}</span>`
+        }</td>
+      </tr>`).join('')}</tbody>
+    </table>
+  </div>`;
 
   box.innerHTML = `
     <div class="small" style="margin-bottom:6px">当前持仓 (${posList.length})</div>
-    ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : posList.map(p => {
-      const ii = getInst(p.sym);
-      const lp = state.quotes[p.sym]?.last || p.avg;
-      const pnl = (p.dir === 'Long' ? (lp - p.avg) : (p.avg - lp)) * ii.mult * p.vol;
-      return `<div class="card" style="display:flex;justify-content:space-between;align-items:center">
-        <div><b class="${p.dir==='Long'?'up':'dn'}">${p.dir==='Long'?'多':'空'}</b> <b>${p.sym}</b> ${p.vol}手<div class="small">均价 ${p.avg.toFixed(1)} · 现价 ${lp}</div></div>
-        <div style="text-align:right"><b class="${pnl>=0?'up':'dn'}">${pnl>=0?'+':''}${pnl.toFixed(0)}</b>
-          <div><button class="icon-btn" onclick="placeOrder('${p.sym}','${p.dir==='Long'?'Sell':'Buy'}','Close',${p.vol});render()">平仓</button></div></div>
-      </div>`;
-    }).join('')}
+    ${posList.length === 0 ? '<div class="card small" style="text-align:center">暂无持仓</div>' : `<div class="card" style="padding:6px 8px;margin-bottom:8px">
+      <table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap">
+        <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">多空</th><th align="right">均/现价</th><th align="right">浮盈</th><th align="right">操作</th></tr></thead>
+        <tbody>${posRows}</tbody>
+      </table>
+    </div>`}
     <div class="small" style="margin:10px 0 6px;color:var(--warn)">成交记录 (${filledList.length})</div>
     ${fillSummaryHtml}
-    ${filledList.length === 0 ? '<div class="card small" style="text-align:center">暂无成交记录</div>' : filledList.slice(0, 50).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px;border-color:#2b3854">
-      <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> <b>${o.sym}</b> ${o.filledVol||o.vol}手 @ <b>${o.filledPx||o.px}</b></span>
-      <span class="small" style="color:#4ade80">${zhSource(o.source)} · ${o.ts && o.ts !== 'Filled' ? o.ts : '已成交'}</span>
-    </div>`).join('')}
+    ${filledList.length === 0 ? '<div class="card small" style="text-align:center">暂无成交记录</div>' : ordTable(filledList.slice(0, 50), true)}
     <div class="small" style="margin:10px 0 6px">当前挂单 (${workingList.length})</div>
-    ${workingList.length === 0 ? '<div class="card small" style="text-align:center">暂无挂单</div>' : workingList.slice(0, 30).map(o => `<div class="card" style="padding:7px 10px;display:flex;justify-content:space-between;align-items:center;font-size:11px">
-      <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> ${o.sym} ${o.vol-(o.filledVol||0)}/${o.vol}手 @ ${o.px}</span>
-      <span><button class="icon-btn" style="padding:2px 7px;font-size:10px;color:#fca5a5" onclick="cancelOrderById('${o.id||''}')">撤单</button></span>
-    </div>`).join('')}
-    ${otherList.length ? `<div class="small" style="margin:10px 0 6px">已撤 / 其它委托 (${otherList.length})</div>` + otherList.slice(0, 10).map(o => `<div class="card" style="padding:6px 10px;display:flex;justify-content:space-between;font-size:10.5px;opacity:0.75">
-      <span><b class="${o.side==='Buy'?'up':'dn'}">${o.side==='Buy'?'买':'卖'}${o.offset==='Open'?'开':'平'}</b> ${o.sym} ${o.vol}手 @ ${o.px}</span>
-      <span class="small">${zhSource(o.source)} · ${zhStatus(o.status)}</span>
-    </div>`).join('') : ''}`;
+    ${workingList.length === 0 ? '<div class="card small" style="text-align:center">暂无挂单</div>' : ordTable(workingList.slice(0, 30), false)}
+    ${otherList.length ? `<div class="small" style="margin:10px 0 6px">已撤 / 其它委托 (${otherList.length})</div>` + ordTable(otherList.slice(0, 15), false) : ''}`;
 }
 
 function renderNightAuctionTab(box) {

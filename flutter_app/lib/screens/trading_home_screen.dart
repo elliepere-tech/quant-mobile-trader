@@ -652,7 +652,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
             child: Center(child: Text('暂无持仓', style: TextStyle(color: pal.textSecondary))),
           )
         else
-          for (final p in positions) _buildPositionTile(p),
+          _buildPositionsTable(positions),
         const SizedBox(height: 12),
         Text('成交记录 (${filledOrders.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
         const SizedBox(height: 6),
@@ -662,8 +662,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
             child: Center(child: Text('暂无成交记录', style: TextStyle(color: pal.textSecondary, fontSize: 12))),
           )
         else ...[
-          _buildFillSummaryCard(filledOrders),
-          for (final o in filledOrders.take(30)) _buildOrderTile(o),
+          _buildFillSummaryTable(filledOrders),
+          _buildOrdersTable(filledOrders.take(30).toList(), isFillTable: true),
         ],
         const SizedBox(height: 12),
         Text('当前挂单 (${workingOrders.length})', style: TextStyle(fontSize: 13, color: pal.textSecondary)),
@@ -674,76 +674,119 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
             child: Center(child: Text('暂无挂单', style: TextStyle(color: pal.textSecondary, fontSize: 12))),
           )
         else
-          for (final o in workingOrders.take(30)) _buildOrderTile(o),
+          _buildOrdersTable(workingOrders.take(30).toList()),
         if (otherOrders.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text('已撤 / 其它委托 (${otherOrders.length})', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
           const SizedBox(height: 6),
-          for (final o in otherOrders.take(15)) _buildOrderTile(o),
+          _buildOrdersTable(otherOrders.take(15).toList()),
         ],
       ],
     );
   }
 
-  Widget _buildPositionTile(PositionRecord p) {
+  static String _shortSym(String sym) => sym.contains('.') ? sym.split('.').last : sym;
+
+  Widget _tblCell(String text, {TextAlign align = TextAlign.left, Color? color, bool bold = false, double size = 11}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      child: Text(
+        text,
+        textAlign: align,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+          color: color ?? _ctrl.palette.textPrimary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPositionsTable(List<PositionRecord> positions) {
     final pal = _ctrl.palette;
-    final isLong = p.direction == 'Long';
-    final pnlColor = p.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: pal.cardBg,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: pal.border),
       ),
-      child: Row(
+      child: Table(
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: const {
+          0: FlexColumnWidth(1.5),
+          1: FlexColumnWidth(1.2),
+          2: FlexColumnWidth(2.0),
+          3: FlexColumnWidth(1.4),
+          4: FlexColumnWidth(1.6),
+        },
+        border: TableBorder(horizontalInside: BorderSide(color: pal.border, width: 0.5)),
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            decoration: BoxDecoration(
-              color: isLong ? const Color(0xFFD32F2F) : const Color(0xFF00897B),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(isLong ? '多' : '空', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${p.symbol}  ${p.volume}手', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: pal.textPrimary)),
-                Text(
-                  '均价 ${p.avgPrice.toStringAsFixed(1)} | 现价 ${p.lastPrice.toStringAsFixed(1)}',
-                  style: TextStyle(fontSize: 11, color: pal.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          TableRow(
+            decoration: BoxDecoration(color: pal.cardBg2, borderRadius: const BorderRadius.vertical(top: Radius.circular(8))),
             children: [
-              Text(
-                '${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(1)}',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: pnlColor),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton(
-                    onPressed: () => _ctrl.reversePosition(p.symbol, isLong),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-                    child: const Text('反手', style: TextStyle(fontSize: 11, color: Color(0xFF4FC3F7))),
-                  ),
-                  TextButton(
-                    onPressed: () => _ctrl.closeAll(symbol: p.symbol),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-                    child: const Text('平仓', style: TextStyle(fontSize: 11, color: Color(0xFFFFB74D))),
-                  ),
-                ],
-              ),
+              _tblCell('合约', color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('方向/手', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('均价/现价', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('浮盈', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('操作', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
             ],
           ),
+          for (final p in positions) ...[
+            () {
+              final isLong = p.direction == 'Long';
+              final pnlColor = p.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
+              return TableRow(
+                children: [
+                  _tblCell(_shortSym(p.symbol), bold: true),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: isLong ? const Color(0xFFD32F2F) : const Color(0xFF00897B),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '${isLong ? '多' : '空'}${p.volume}',
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _tblCell('${p.avgPrice.toStringAsFixed(0)}/${p.lastPrice.toStringAsFixed(0)}', align: TextAlign.right, color: pal.textSecondary, size: 10.5),
+                  _tblCell('${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(0)}', align: TextAlign.right, color: pnlColor, bold: true),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        InkWell(
+                          onTap: () => _ctrl.reversePosition(p.symbol, isLong),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                            child: Text('反', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7))),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () => _ctrl.closeAll(symbol: p.symbol),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                            child: Text('平', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFFFB74D))),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }(),
+          ],
         ],
       ),
     );
@@ -783,7 +826,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
     }
   }
 
-  Widget _buildFillSummaryCard(List<OrderRecord> filledOrders) {
+  Widget _buildFillSummaryTable(List<OrderRecord> filledOrders) {
     final pal = _ctrl.palette;
     final bySym = <String, Map<String, List<double>>>{};
     var totalLots = 0;
@@ -798,99 +841,144 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
       agg[1] += vol * px;
     }
 
+    final rows = <TableRow>[
+      TableRow(
+        decoration: BoxDecoration(color: pal.cardBg2, borderRadius: const BorderRadius.vertical(top: Radius.circular(8))),
+        children: [
+          _tblCell('汇总·合约', color: const Color(0xFFFFCA28), bold: true, size: 10.5),
+          _tblCell('方向', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
+          _tblCell('总手数', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+          _tblCell('均价', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+        ],
+      ),
+    ];
+    for (final entry in bySym.entries) {
+      for (final d in entry.value.entries) {
+        final vol = d.value[0].toInt();
+        final avg = d.value[1] / max(1.0, d.value[0]);
+        final isBuy = d.key.startsWith('买');
+        rows.add(TableRow(
+          children: [
+            _tblCell(_shortSym(entry.key), bold: true),
+            _tblCell(d.key, align: TextAlign.center, color: isBuy ? const Color(0xFFEF5350) : const Color(0xFF26A69A), bold: true),
+            _tblCell('$vol手', align: TextAlign.right),
+            _tblCell(avg.toStringAsFixed(1), align: TextAlign.right, color: pal.textSecondary),
+          ],
+        ));
+      }
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: pal.cardBg,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: const Color(0xFFFFCA28).withOpacity(0.45)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('成交汇总', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
-              Text('共 ${filledOrders.length} 笔 · 合计 $totalLots 手', style: TextStyle(fontSize: 11, color: pal.textSecondary)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          for (final entry in bySym.entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 2,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(entry.key, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: pal.textPrimary)),
-                  for (final d in entry.value.entries)
-                    Text(
-                      '${d.key} ${d.value[0].toInt()}手@${(d.value[1] / d.value[0]).toStringAsFixed(1)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: d.key.startsWith('买') ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-                      ),
-                    ),
-                ],
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('成交汇总', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
+                Text('共 ${filledOrders.length} 笔 · 合计 $totalLots 手', style: TextStyle(fontSize: 10.5, color: pal.textSecondary)),
+              ],
             ),
+          ),
+          Table(
+            defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+            columnWidths: const {
+              0: FlexColumnWidth(1.5),
+              1: FlexColumnWidth(1.0),
+              2: FlexColumnWidth(1.1),
+              3: FlexColumnWidth(1.4),
+            },
+            border: TableBorder(horizontalInside: BorderSide(color: pal.border, width: 0.5)),
+            children: rows,
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildOrderTile(OrderRecord o) {
+  Widget _buildOrdersTable(List<OrderRecord> list, {bool isFillTable = false}) {
     final pal = _ctrl.palette;
-    final isBuy = o.side == 'Buy';
-    final showVol = o.filledVolume > 0 ? o.filledVolume : o.volume;
-    final showPx = o.filledPrice > 0 ? o.filledPrice : o.price;
-    final stZh = _zhStatus(o.status);
-    final srcZh = _zhSource(o.source);
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: pal.cardBg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: pal.border),
       ),
-      child: Row(
+      child: Table(
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        columnWidths: const {
+          0: FlexColumnWidth(1.3),
+          1: FlexColumnWidth(0.9),
+          2: FlexColumnWidth(0.9),
+          3: FlexColumnWidth(1.3),
+          4: FlexColumnWidth(1.4),
+        },
+        border: TableBorder(horizontalInside: BorderSide(color: pal.border, width: 0.5)),
         children: [
-          Text(
-            '${isBuy ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: isBuy ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-            ),
+          TableRow(
+            decoration: BoxDecoration(color: pal.cardBg2, borderRadius: const BorderRadius.vertical(top: Radius.circular(8))),
+            children: [
+              _tblCell('合约', color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('买卖', align: TextAlign.center, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell('手数', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell(isFillTable ? '成交价' : '委托价', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+              _tblCell(isFillTable ? '来源/时间' : '状态', align: TextAlign.right, color: pal.textSecondary, bold: true, size: 10.5),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${o.symbol}  $showVol手 @ ${showPx.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: pal.textPrimary)),
-                Text('$srcZh · ${o.message.isNotEmpty ? o.message : stZh}', style: TextStyle(fontSize: 10, color: pal.textSecondary)),
-              ],
-            ),
-          ),
-          if (o.status == 'Working')
-            TextButton(
-              onPressed: () => _ctrl.cancelOrder(o.id),
-              child: const Text('撤单', style: TextStyle(fontSize: 11)),
-            )
-          else
-            Text(
-              stZh,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: o.status == 'Filled' ? FontWeight.w600 : FontWeight.normal,
-                color: o.status == 'Filled' ? const Color(0xFF4ADE80) : pal.textSecondary,
-              ),
-            ),
+          for (final o in list) ...[
+            () {
+              final isBuy = o.side == 'Buy';
+              final showVol = o.filledVolume > 0 ? o.filledVolume : o.volume;
+              final showPx = o.filledPrice > 0 ? o.filledPrice : o.price;
+              final stZh = _zhStatus(o.status);
+              final srcZh = _zhSource(o.source);
+              final timeText = (o.message.isNotEmpty && o.message != 'Filled') ? o.message : stZh;
+              return TableRow(
+                children: [
+                  _tblCell(_shortSym(o.symbol), bold: true),
+                  _tblCell('${isBuy ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}',
+                      align: TextAlign.center,
+                      color: isBuy ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                      bold: true),
+                  _tblCell('$showVol', align: TextAlign.right),
+                  _tblCell(showPx.toStringAsFixed(1), align: TextAlign.right),
+                  if (o.status == 'Working')
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: InkWell(
+                          onTap: () => _ctrl.cancelOrder(o.id),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF5350).withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFEF5350).withOpacity(0.4)),
+                            ),
+                            child: const Text('撤单', style: TextStyle(fontSize: 10.5, color: Color(0xFFEF5350), fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    _tblCell(
+                      isFillTable ? '$srcZh·$timeText' : '$srcZh·$stZh',
+                      align: TextAlign.right,
+                      color: o.status == 'Filled' ? const Color(0xFF4ADE80) : pal.textSecondary,
+                      size: 10,
+                    ),
+                ],
+              );
+            }(),
+          ],
         ],
       ),
     );
