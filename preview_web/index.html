@@ -1859,20 +1859,123 @@ function renderTradeTab(box, q) {
   const vol = state.orderVol || 1;
   const ask1Vol = q.asks[0]?.v || 0;
   const bid1Vol = q.bids[0]?.v || 0;
+  const domLayout = (state.domLayout === 'C' || state.domLayout === 'D' || state.domLayout === 'orig') ? state.domLayout : 'C';
+  if (!state.domSelectedPx || state.domSelectedSym !== state.symbol) {
+    state.domSelectedPx = q.last || center;
+    state.domSelectedSym = state.symbol;
+  }
+  const selPx = state.domSelectedPx;
 
-  box.innerHTML = `
-    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
-      <button class="icon-btn" style="font-size:11px;padding:3px 9px;background:#1e3a8a;border-color:#2563eb;color:#93c5fd">无限下单 · DOM</button>
-      <button class="icon-btn" onclick="state.showKline=!state.showKline;render()" style="font-size:11px;padding:3px 9px">${state.showKline ? '收起K线' : '显示K线'}</button>
-      <button class="icon-btn" onclick="cycleBgTheme()" style="margin-left:auto;font-size:11px;padding:3px 9px">🎨 ${themeLabel}</button>
-    </div>
-    ${state.showKline ? `<div class="card" style="padding:6px;margin-bottom:6px"><canvas id="kline" width="356" height="165"></canvas></div>` : ''}
-    <div class="card" style="padding:8px">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11.5px">
-        <span>持仓 <b class="up">${longVol}</b>|<b class="dn">${shortVol}</b></span>
-        <span>持盈 <b class="${totalPnl>=0?'up':'dn'}">${totalPnl>=0?'+':''}${totalPnl.toFixed(0)}</b></span>
-        <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:${state.domAutoCenter===false?'#fbbf24':'#93c5fd'}">${state.domAutoCenter===false?'回中(已手动滑动)':'价格居中(自动)'}</button>
+  const badgeHtml = (px) => {
+    const key = Math.round(px / tick);
+    const ords = orderMap[key] || [];
+    const bOrdV = ords.filter(o => o.side === 'Buy').reduce((s, o) => s + (o.vol || 0), 0);
+    const sOrdV = ords.filter(o => o.side === 'Sell').reduce((s, o) => s + (o.vol || 0), 0);
+    const bHidV = hiddenBuyMap[key] || 0;
+    const sHidV = hiddenSellMap[key] || 0;
+    const parts = [];
+    if (bHidV > 0) parts.push(`<span style="background:rgba(239,83,80,0.22);border:1px dashed #ef5350;color:#fca5a5;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">买(${bHidV})</span>`);
+    if (bOrdV > 0) parts.push(`<span style="background:#b91c1c;color:#fff;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">买${bOrdV}</span>`);
+    if (sOrdV > 0) parts.push(`<span style="background:#047857;color:#fff;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">卖${sOrdV}</span>`);
+    if (sHidV > 0) parts.push(`<span style="background:rgba(38,166,154,0.22);border:1px dashed #26a69a;color:#6ee7b7;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">卖(${sHidV})</span>`);
+    return { html: parts.join(' '), ords, bHidV, sHidV, bOrdV, sOrdV };
+  };
+
+  const layoutTabs = [
+    ['C', '方案C·网格点选列表'],
+    ['D', '方案D·上卖下买免滚动'],
+    ['orig', '原版DOM'],
+  ].map(([k, lbl]) =>
+    `<button class="icon-btn" onclick="state.domLayout='${k}';render()" style="font-size:10.5px;padding:4px 8px;${domLayout===k?'background:#2563eb;border-color:#3b82f6;color:#fff;font-weight:700':''}">${lbl}</button>`
+  ).join('');
+
+  const keySet = new Set();
+  for (let d = -3; d <= 3; d++) keySet.add(lastKey + d);
+  Object.keys(orderMap).forEach(k => keySet.add(Number(k)));
+  Object.keys(hiddenBuyMap).forEach(k => keySet.add(Number(k)));
+  Object.keys(hiddenSellMap).forEach(k => keySet.add(Number(k)));
+  const focusRows = Array.from(keySet).sort((a, b) => b - a).map(k => +(k * tick).toFixed(2));
+
+  let domBodyHtml = '';
+  if (domLayout === 'C') {
+    domBodyHtml = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:4px">
+        <span class="small">列表只点选价位(无下单按钮防误触)</span>
+        <div style="display:flex;gap:3px">
+          ${[1,2,5].map(v =>
+            `<button class="icon-btn" style="padding:3px 8px;font-size:11px;${vol===v?'background:var(--pri);color:#fff;font-weight:700':''}" onclick="state.orderVol=${v};render()">${v}手</button>`
+          ).join('')}
+        </div>
       </div>
+      <div style="display:flex;flex-direction:column;gap:5px;max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch">
+        ${focusRows.map(px => {
+          const key = Math.round(px / tick);
+          const isLast = key === lastKey;
+          const isSel = Math.round(selPx / tick) === key;
+          const diffTicks = key - lastKey;
+          const b = badgeHtml(px);
+          const hasAny = b.html.length > 0;
+          return `<div onclick="state.domSelectedPx=${px};render()" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;border:1.5px solid ${isSel?'#60a5fa':(isLast?'#fbbf24':(hasAny?'#334155':'#1e293b'))};background:${isSel?'rgba(37,99,235,0.22)':(isLast?'rgba(66,32,6,0.55)':(hasAny?'#141c2b':'#0f1522'))}">
+            <div style="min-width:72px">
+              <div style="font-size:13.5px;font-weight:800;color:${isLast?'#fbbf24':(diffTicks>0?'#26a69a':'#ef5350')}">${px}</div>
+              <div style="font-size:10px;color:var(--mut)">${isLast?'● 现价':(diffTicks>0?`+${diffTicks}t`:`${diffTicks}t`)}</div>
+            </div>
+            <div style="flex:1;display:flex;gap:5px;flex-wrap:wrap;align-items:center">${b.html || '<span style="color:#475569;font-size:10.5px">点选此价位</span>'}</div>
+            ${b.ords.length ? `<button class="icon-btn" style="padding:5px 9px;font-size:11px;color:#fbbf24;border-color:#92400e" onclick="event.stopPropagation();cancelDomPrice(${px})">撤单</button>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="display:flex;gap:4px;margin-top:8px">
+        ${[['Auto','自动平今'],['Open','仅开仓'],['Close','仅平仓']].map(([k,lbl]) =>
+          `<button class="icon-btn" style="flex:1;padding:5px 4px;font-size:10.5px;${offsetMode===k?'background:var(--pri);color:#fff':''}" onclick="state.domOffsetMode='${k}';render()">${lbl}</button>`
+        ).join('')}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 68px;gap:6px;margin-top:6px">
+        <button class="btn btn-buy" style="padding:12px 6px;font-size:13px;font-weight:800;border-radius:8px" onclick="domOrder('Buy',${selPx})">买 ${vol}手 @ ${selPx}</button>
+        <button class="btn btn-sell" style="padding:12px 6px;font-size:13px;font-weight:800;border-radius:8px" onclick="domOrder('Sell',${selPx})">卖 ${vol}手 @ ${selPx}</button>
+        <button class="icon-btn" style="padding:10px 4px;font-size:11px;color:#fca5a5" onclick="cancelAllDom()">全撤(${workingOrders.length})</button>
+      </div>`;
+  } else if (domLayout === 'D') {
+    const aboveRows = focusRows.filter(px => Math.round(px / tick) > lastKey).slice(-5);
+    const belowRows = focusRows.filter(px => Math.round(px / tick) < lastKey).slice(0, 5);
+    const renderZoneCard = (px, isSellZone) => {
+      const key = Math.round(px / tick);
+      const isSel = Math.round(selPx / tick) === key;
+      const diffTicks = key - lastKey;
+      const b = badgeHtml(px);
+      return `<div onclick="state.domSelectedPx=${px};render()" style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:7px;cursor:pointer;border:1.5px solid ${isSel?'#60a5fa':(isSellZone?'rgba(38,166,154,0.35)':'rgba(239,83,80,0.35)')};background:${isSel?'rgba(37,99,235,0.24)':(isSellZone?'rgba(6,78,59,0.28)':'rgba(127,29,29,0.25)')}">
+        <div style="display:flex;align-items:baseline;gap:6px">
+          <b style="font-size:13px;color:${isSellZone?'#6ee7b7':'#fca5a5'}">${px}</b>
+          <span style="font-size:10px;color:var(--mut)">${diffTicks>0?`+${diffTicks}t`:`${diffTicks}t`}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px">
+          ${b.html || '<span style="color:#64748b;font-size:10px">点击选价</span>'}
+          ${b.ords.length ? `<button class="icon-btn" style="padding:3px 7px;font-size:10.5px;color:#fbbf24" onclick="event.stopPropagation();cancelDomPrice(${px})">撤</button>` : ''}
+        </div>
+      </div>`;
+    };
+    domBodyHtml = `
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <div style="font-size:10px;color:#6ee7b7;font-weight:700;padding-left:2px">▲ 上方卖区（网格止盈 / 卖开）</div>
+        ${aboveRows.map(px => renderZoneCard(px, true)).join('') || '<div class="small" style="text-align:center;padding:6px">上方暂无网格挂单</div>'}
+        <div onclick="state.domSelectedPx=${q.last};render()" style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;margin:2px 0;border-radius:8px;cursor:pointer;background:rgba(66,32,6,0.75);border:1.5px solid #fbbf24">
+          <b style="font-size:14px;color:#fbbf24">● 现价 ${q.last}</b>
+          <div style="display:flex;gap:4px">
+            ${[1,2,5].map(v =>
+              `<button class="icon-btn" style="padding:3px 8px;font-size:11px;${vol===v?'background:var(--pri);color:#fff;font-weight:700':''}" onclick="event.stopPropagation();state.orderVol=${v};render()">${v}手</button>`
+            ).join('')}
+          </div>
+        </div>
+        <div style="font-size:10px;color:#fca5a5;font-weight:700;padding-left:2px">▼ 下方买区（网格接多 / 预备单）</div>
+        ${belowRows.map(px => renderZoneCard(px, false)).join('') || '<div class="small" style="text-align:center;padding:6px">下方暂无网格挂单</div>'}
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 68px;gap:6px;margin-top:8px">
+        <button class="btn btn-buy" style="padding:12px 6px;font-size:13px;font-weight:800;border-radius:8px" onclick="domOrder('Buy',${selPx})">买 ${vol}手 @ ${selPx}</button>
+        <button class="btn btn-sell" style="padding:12px 6px;font-size:13px;font-weight:800;border-radius:8px" onclick="domOrder('Sell',${selPx})">卖 ${vol}手 @ ${selPx}</button>
+        <button class="icon-btn" style="padding:10px 4px;font-size:11px;color:#fca5a5" onclick="cancelAllDom()">全撤(${workingOrders.length})</button>
+      </div>`;
+  } else {
+    domBodyHtml = `
       <div style="display:grid;grid-template-columns:92px 1fr;gap:6px;align-items:start">
         <div style="display:flex;flex-direction:column;gap:4px">
           ${[['Auto','自动(平今)'],['Open','仅开仓'],['Close','仅平仓']].map(([k,lbl]) =>
@@ -1926,7 +2029,24 @@ function renderTradeTab(box, q) {
           }).join('')}
           </div>
         </div>
+      </div>`;
+  }
+
+  box.innerHTML = `
+    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
+      <button class="icon-btn" style="font-size:11px;padding:3px 9px;background:#1e3a8a;border-color:#2563eb;color:#93c5fd">无限下单 · DOM</button>
+      <button class="icon-btn" onclick="state.showKline=!state.showKline;render()" style="font-size:11px;padding:3px 9px">${state.showKline ? '收起K线' : '显示K线'}</button>
+      <button class="icon-btn" onclick="cycleBgTheme()" style="margin-left:auto;font-size:11px;padding:3px 9px">🎨 ${themeLabel}</button>
+    </div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${layoutTabs}</div>
+    ${state.showKline ? `<div class="card" style="padding:6px;margin-bottom:6px"><canvas id="kline" width="356" height="165"></canvas></div>` : ''}
+    <div class="card" style="padding:8px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11.5px">
+        <span>持仓 <b class="up">${longVol}</b>|<b class="dn">${shortVol}</b></span>
+        <span>持盈 <b class="${totalPnl>=0?'up':'dn'}">${totalPnl>=0?'+':''}${totalPnl.toFixed(0)}</b></span>
+        <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:${state.domAutoCenter===false?'#fbbf24':'#93c5fd'}">${state.domAutoCenter===false?'回中(已手动滑动)':'价格居中(自动)'}</button>
       </div>
+      ${domBodyHtml}
     </div>`;
   if (state.showKline) drawKline();
 }
@@ -2458,6 +2578,16 @@ function drawKline() {
 initMarket();
 render();
 setInterval(() => { if (state.running && !state.tqLive) stepMarket(); }, 900);
+(() => {
+  const tok = new URLSearchParams(location.search).get('token');
+  if (tok) {
+    state.tqHubUrl = location.port === '8766' ? location.origin : 'http://106.15.124.217:8766';
+    state.tqHubToken = tok;
+    state.tqLive = true;
+    pollHttpHub(true);
+    setInterval(() => pollHttpHub(false), 1000);
+  }
+})();
 </script>
 </body>
 </html>

@@ -1253,6 +1253,19 @@ def start_http_hub(
             if path == "/health":
                 self._send_json(200, {"ok": True, "connected": core is not None})
                 return
+            if path in ("/", "/index.html", "/app"):
+                base_dir = os.path.dirname(os.path.abspath(__file__))
+                candidates = [
+                    os.path.join(base_dir, "preview_web", "index.html"),
+                    os.path.join(os.path.dirname(base_dir), "preview_web", "index.html"),
+                ]
+                for p in candidates:
+                    if os.path.isfile(p):
+                        with open(p, "r", encoding="utf-8") as fh:
+                            self._send_html(200, fh.read())
+                        return
+                self._send_json(404, {"ok": False, "error": "preview_web/index.html not found"})
+                return
             if path in ("/wallet", "/wallet/"):
                 self._send_html(200, WALLET_DASH_HTML)
                 return
