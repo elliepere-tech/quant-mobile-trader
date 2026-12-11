@@ -345,8 +345,12 @@ def test_night_auction(tmpdir: str) -> None:
     check("默认导入6个夜盘竞价品种 y/p 01/05/09", ok and len(snap["items"]) == 6, str([i["symbol"] for i in snap["items"]]))
     ts_in_auction = datetime(2026, 12, 7, 20, 56, 0).timestamp()
     ts_after_auction = datetime(2026, 12, 7, 21, 2, 0).timestamp()
+    ts_morning_auction = datetime(2026, 12, 7, 8, 56, 0).timestamp()
+    ts_morning_after = datetime(2026, 12, 7, 9, 2, 0).timestamp()
     check("20:56 竞价窗口内让位网格", mgr.is_blocking_grids(ts_in_auction) is True)
     check("21:02 竞价窗口后释放网格", mgr.is_blocking_grids(ts_after_auction) is False)
+    check("08:56 早盘竞价窗口内让位网格", mgr.is_blocking_grids(ts_morning_auction) is True)
+    check("09:02 早盘竞价窗口后释放网格", mgr.is_blocking_grids(ts_morning_after) is False)
     mgr.stop()
 
 
@@ -521,6 +525,8 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)
     check("计划手数热调生效 100->110", dm.find("STR_Y_LONG").plan_lots == 110)
+    dm.sync_from_hot_list([{"id": "STR_Y_LONG", "plan_lots": 100, "active": False, "grid_step_points": 6}])
+    check("热更新不覆盖已有策略 plan_lots", dm.find("STR_Y_LONG").plan_lots == 110 and dm.find("STR_Y_LONG").grid_step_points == 6)
 
     # Also test auction & dynamic grid WS/Hub dispatch commands
     SRV.dispatch_hub_command(core, "/auction/start", {})

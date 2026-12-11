@@ -782,7 +782,12 @@ class DynamicGridManager(object):
                     continue
                 gid = str(m["id"])
                 if self.find(gid) is not None:
-                    self.update_params(m)
+                    # 热更新已有策略时保护实盘计划手数与启停状态，避免被默认值冲回 100
+                    safe_m = {
+                        k: v for k, v in m.items()
+                        if k not in ("plan_lots", "planLots", "active")
+                    }
+                    self.update_params(safe_m)
                 else:
                     self.create(m)
                 updated += 1

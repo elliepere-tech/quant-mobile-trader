@@ -1475,7 +1475,14 @@ async def run_server(
             await asyncio.sleep(0.5)
 
     print(f"[TqGateway] WebSocket 网关启动: ws://{host}:{ws_port} (模式={acc_cfg['mode']})", flush=True)
-    async with websockets.serve(handler, host, ws_port):
+    async with websockets.serve(
+        handler,
+        host,
+        ws_port,
+        ping_interval=30,
+        ping_timeout=30,
+        close_timeout=5,
+    ):
         await broadcaster()
 
 

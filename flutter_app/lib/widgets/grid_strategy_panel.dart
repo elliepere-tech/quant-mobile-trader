@@ -864,7 +864,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       await widget.controller.stopNightAuction();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已发送夜盘竞价撤单停止指令')),
+          const SnackBar(content: Text('已发送竞价策略撤单停止指令')),
         );
       }
       return;
@@ -877,9 +877,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('确认启动夜盘竞价（实盘/网关）', style: TextStyle(fontSize: 15)),
+          title: const Text('确认启动竞价策略（早盘08:55 / 夜盘20:55）', style: TextStyle(fontSize: 15)),
           content: Text(
-            '将在网关侧开启「开盘捡钱包」夜盘竞价任务：\n'
+            '将在网关侧开启「竞价策略（开盘捡钱包）」：\n'
             '• 挂单时刻：${na.placeTime} ｜ 开盘清仓：${na.openTime} (+${na.deadlineSec}s)\n'
             '• 启用合约：${enabledList.isEmpty ? "无" : enabledList}\n'
             '• 21:00 前后将自动阻断常规网格抢跑，清仓结束后自动让位恢复网格。',
@@ -900,7 +900,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     await widget.controller.startNightAuction();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(widget.controller.isTqConnected ? '已触发云端夜盘竞价启动' : '已在本地模拟盘备战夜盘竞价')),
+        SnackBar(content: Text(widget.controller.isTqConnected ? '已触发云端竞价策略启动' : '已在本地模拟盘备战竞价策略')),
       );
     }
   }
@@ -951,7 +951,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '💰 夜盘竞价 · 开盘捡钱包',
+                    '💰 竞价策略 · 早盘08:55 / 夜盘20:55',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
@@ -1147,14 +1147,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           _syncAuctionControllers(widget.controller.nightAuction);
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(widget.controller.isTqConnected ? '夜盘竞价配置已同步保存至云端网关' : '夜盘竞价配置已保存本地')),
+          SnackBar(content: Text(widget.controller.isTqConnected ? '竞价策略配置已同步保存至云端网关' : '竞价策略配置已保存本地')),
         );
       }
     }
 
     const phaseSteps = [
       ('idle', '待命'),
-      ('placed', '20:55已挂'),
+      ('placed', '已挂单'),
       ('opened', '21:00开盘'),
       ('done', '60s已结'),
     ];
@@ -1190,7 +1190,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ],
               Expanded(
                 child: Text(
-                  standalone ? '💰 夜盘竞价 · 开盘捡钱包（独立看板）' : '💰 夜盘竞价 · 开盘捡钱包',
+                  standalone ? '💰 竞价策略 · 早盘08:55 / 夜盘20:55（独立看板）' : '💰 竞价策略 · 早盘08:55 / 夜盘20:55',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
                 ),
@@ -1803,7 +1803,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       child: ElevatedButton.icon(
                         onPressed: saveDraftConfig,
                         icon: const Icon(Icons.save, size: 16),
-                        label: const Text('💾 保存夜盘竞价配置', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                        label: const Text('💾 保存竞价策略配置', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0284C7),
                           foregroundColor: Colors.white,
@@ -1824,7 +1824,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 ),
                 child: Text(
                   '📋 规则说明：\n'
-                  '1. 集合竞价 20:55:01 按昨收锁定价（永不被开盘后价格篡改）向跌停/涨停方向阶梯铺开双向挂单，并自动钳位跌停+5t/涨停-5t保护带。\n'
+                  '1. 集合竞价（早盘 08:55:01 按昨夜盘收盘价 / 夜盘 20:55:01 按15:00收盘价）向跌停/涨停方向阶梯铺开双向挂单，并自动钳位跌停+5t/涨停-5t保护带。\n'
                   '2. 21:00:00 开盘后立即撤未成交开仓单；已成交仓位按 +7/+10/+13 点、2/2/1手拆分挂限价止盈（上期所/能源区分平今平昨）。\n'
                   '3. 开盘满 60 秒后仍未平仓的余单强制平仓清场，并将当日战绩写入交接文件、于 21:01 让位常规动态网格继续接管。',
                   style: TextStyle(fontSize: 10.5, height: 1.45, color: pal.textSecondary),
@@ -1864,41 +1864,45 @@ class _VerticalOffsetWheel extends StatefulWidget {
 class _VerticalOffsetWheelState extends State<_VerticalOffsetWheel> {
   static const int _minVal = -100;
   static const int _maxVal = 100;
-  late FixedExtentScrollController _ctrl;
-  bool _programmatic = false;
 
-  int _valToIdx(int v) => (v.clamp(_minVal, _maxVal) - _minVal);
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = FixedExtentScrollController(initialItem: _valToIdx(widget.value));
-  }
-
-  @override
-  void didUpdateWidget(covariant _VerticalOffsetWheel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value && _ctrl.hasClients) {
-      final target = _valToIdx(widget.value);
-      if (_ctrl.selectedItem != target) {
-        _programmatic = true;
-        _ctrl.jumpToItem(target);
-        _programmatic = false;
-      }
+  void _step(int delta) {
+    final next = (widget.value + delta).clamp(_minVal, _maxVal);
+    if (next != widget.value) {
+      widget.onChanged(next);
     }
   }
 
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
+  Widget _stepBtn(String text, int delta) {
+    return Expanded(
+      child: InkWell(
+        onTap: () => _step(delta),
+        borderRadius: BorderRadius.circular(5),
+        child: Container(
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: widget.accentColor.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: widget.borderColor, width: 0.7),
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: widget.accentColor,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final sign = widget.value >= 0 ? '+' : '';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       decoration: BoxDecoration(
         color: widget.bgColor,
         borderRadius: BorderRadius.circular(6),
@@ -1910,55 +1914,20 @@ class _VerticalOffsetWheelState extends State<_VerticalOffsetWheel> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(widget.label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: widget.accentColor)),
-              Text('$sign${widget.value}${widget.priceSuffix}', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: widget.accentColor)),
+              Text('$sign${widget.value}${widget.priceSuffix}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: widget.accentColor)),
             ],
           ),
-          const SizedBox(height: 3),
-          SizedBox(
-            height: 66,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Container(
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: widget.accentColor.withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.symmetric(
-                      horizontal: BorderSide(color: widget.accentColor.withOpacity(0.45), width: 0.7),
-                    ),
-                  ),
-                ),
-                ListWheelScrollView.useDelegate(
-                  controller: _ctrl,
-                  itemExtent: 22,
-                  perspective: 0.002,
-                  physics: const FixedExtentScrollPhysics(),
-                  onSelectedItemChanged: (idx) {
-                    if (_programmatic) return;
-                    widget.onChanged(_minVal + idx);
-                  },
-                  childDelegate: ListWheelChildBuilderDelegate(
-                    childCount: _maxVal - _minVal + 1,
-                    builder: (context, idx) {
-                      final val = _minVal + idx;
-                      final selected = val == widget.value.clamp(_minVal, _maxVal);
-                      final s = val >= 0 ? '+' : '';
-                      return Center(
-                        child: Text(
-                          '$s$val',
-                          style: TextStyle(
-                            fontSize: selected ? 12 : 10.5,
-                            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                            color: selected ? widget.accentColor : const Color(0xFF9CA3AF).withOpacity(0.65),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              _stepBtn('-5', -5),
+              const SizedBox(width: 4),
+              _stepBtn('-1', -1),
+              const SizedBox(width: 4),
+              _stepBtn('+1', 1),
+              const SizedBox(width: 4),
+              _stepBtn('+5', 5),
+            ],
           ),
         ],
       ),

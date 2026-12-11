@@ -1099,6 +1099,8 @@ class TradingController extends ChangeNotifier {
   final Map<String, DateTime> _advGridLocalLockUntil = {};
   final Map<String, DateTime> _advGridDeletedUntil = {};
   final Map<String, Timer> _advGridParamTimers = {};
+  int _hubConsecutiveFailures = 0;
+  bool _appInBackground = false;
 
   static const String defaultCloudGatewayUrl = 'http://106.15.124.217:8766';
 
@@ -1160,7 +1162,7 @@ class TradingController extends ChangeNotifier {
   int _advEntrySeq = 1;
 
   List<AdvancedGridStrategy> get currentSymbolAdvancedGrids {
-    if (isTqConnected && cloudStrategies.isNotEmpty) {
+    if ((isTqConnected || cloudDesired) && cloudStrategies.isNotEmpty) {
       final matched = cloudStrategies.where((g) => g.symbol == selectedSymbol).toList();
       if (matched.isNotEmpty || cloudStrategies.any((g) => g.id.startsWith('STR_'))) {
         return matched;
@@ -1170,7 +1172,7 @@ class TradingController extends ChangeNotifier {
     return advancedGrids.where((g) => g.symbol == selectedSymbol).toList();
   }
 
-  int get activeStrategyCount => isTqConnected
+  int get activeStrategyCount => (isTqConnected || (cloudDesired && cloudStrategies.isNotEmpty))
       ? (cloudStrategies.where((g) => g.active).length + (nightAuction.running ? 1 : 0))
       : (snapshot.grids.where((g) => g.active).length +
           advancedGrids.where((g) => g.active).length +
@@ -1391,6 +1393,13 @@ class TradingController extends ChangeNotifier {
         _hasUserSavedCloudConfig = loadedUrl.isNotEmpty &&
             ((savedCloudUser ?? '').trim().isNotEmpty || loadedUrl.contains('token='));
         notifyListeners();
+        if (_hasUserSavedCloudConfig && !cloudDesired) {
+          unawaited(saveAndConnectCloud(
+            url: tqGatewayUrl!,
+            username: savedCloudUser,
+            password: savedCloudPass,
+          ));
+        }
       }
     } catch (_) {}
   }
@@ -1935,22 +1944,41 @@ class TradingController extends ChangeNotifier {
     return selectedSymbol;
   }
 
+  void setAppBackground(bool inBg) {
+    _appInBackground = inBg;
+    if (!inBg) {
+      _hubConsecutiveFailures = 0;
+      if (cloudDesired && tqGatewayUrl != null) {
+        if (tqGatewayUrl!.startsWith('http://') || tqGatewayUrl!.startsWith('https://')) {
+          unawaited(_pollHttpHubOnce());
+        } else if (_wsChannel == null) {
+          unawaited(connectTqGateway(
+            tqGatewayUrl!,
+            username: savedCloudUser,
+            password: savedCloudPass,
+          ));
+        }
+      }
+    }
+  }
+
   Future<void> _connectHttpHub(String rawUrl) async {
     await disconnectTqGateway();
     cloudDesired = true;
+    _hubConsecutiveFailures = 0;
     tqGatewayUrl = rawUrl;
     tqStatusMessage = '正在连接 8766 云端合一页...';
     notifyListeners();
 
     await _pollHttpHubOnce();
     _httpHubTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
-      if (!cloudDesired) return;
+      if (!cloudDesired || _appInBackground) return;
       _pollHttpHubOnce();
     });
   }
 
   Future<void> _pollHttpHubOnce() async {
-    if (_pollingHub || tqGatewayUrl == null) return;
+    if (_pollingHub || _appInBackground || tqGatewayUrl == null) return;
     _pollingHub = true;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
@@ -2038,6 +2066,7 @@ class TradingController extends ChangeNotifier {
             .map((e) => AdvancedGridStrategy.fromJson(Map<String, dynamic>.from(e)))
             .toList();
         cloudStrategies = _mergeIncomingCloudStrategies(parsedAdv);
+        _hubConsecutiveFailures = 0;
         _isHttpHubConnected = true;
         tqStatusMessage = null;
         _mergeCloudIntoSnapshot();
@@ -2193,15 +2222,20 @@ class TradingController extends ChangeNotifier {
       _cloudAccount = acct;
       _cloudPositions = posOut;
       _cloudOrders = ordOut;
-      cloudStrategies = stratOut;
+      cloudStrategies = _mergeIncomingCloudStrategies(stratOut);
+      _hubConsecutiveFailures = 0;
       _isHttpHubConnected = true;
       tqStatusMessage = null;
       _mergeCloudIntoSnapshot();
       notifyListeners();
     } catch (e) {
-      tqStatusMessage = '云端连接异常: $e';
-      _isHttpHubConnected = false;
-      notifyListeners();
+      _hubConsecutiveFailures++;
+      // 偶发 1~2 次切网/切后台超时不闪回本地模拟，连续 3 次失败才降级提示
+      if (_hubConsecutiveFailures >= 3) {
+        tqStatusMessage = '云端重连中: $e';
+        _isHttpHubConnected = false;
+        notifyListeners();
+      }
     } finally {
       client.close();
       _pollingHub = false;
@@ -2500,7 +2534,15 @@ class TradingController extends ChangeNotifier {
   }
 
   Future<void> _pollTick() async {
-    if (_syncingLive) return;
+    if (_syncingLive || _appInBackground) return;
+    // 开启交易上云后冻结本地模拟撮合，避免后台跑模拟与云端界面来回闪烁
+    if (cloudDesired || _isHttpHubConnected) {
+      if (_isHttpHubConnected) {
+        _mergeCloudIntoSnapshot();
+        notifyListeners();
+      }
+      return;
+    }
     _syncingLive = true;
     try {
       var gotLive = false;

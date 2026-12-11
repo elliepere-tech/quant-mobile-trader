@@ -18,7 +18,7 @@ class TradingHomeScreen extends StatefulWidget {
   State<TradingHomeScreen> createState() => _TradingHomeScreenState();
 }
 
-class _TradingHomeScreenState extends State<TradingHomeScreen> {
+class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindingObserver {
   late final TradingController _ctrl;
   int _tabIndex = 0;
   bool _showDomOrder = true;
@@ -27,11 +27,24 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ctrl = TradingController();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _ctrl.setAppBackground(false);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _ctrl.setAppBackground(true);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ctrl.dispose();
     super.dispose();
   }
@@ -380,7 +393,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> {
                   label: const Text('ON'),
                   child: const Icon(Icons.bolt),
                 ),
-                label: '夜盘竞价',
+                label: '竞价策略',
               ),
             ],
           ),
