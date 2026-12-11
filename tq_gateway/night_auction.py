@@ -1124,6 +1124,8 @@ class NightAuctionManager(object):
             ):
                 eng.force_stop_loss()
             eng.cancel_all_working()
+            if eng.phase == "placed":
+                eng._reset_round()
         except Exception as exc:
             log("[%s停止异常] %s" % (label, exc))
 
