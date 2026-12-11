@@ -1369,12 +1369,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       await widget.controller.refreshNightAuctionQuotes();
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(duration: Duration(milliseconds: 900), content: Text('已刷新昨收与最新价')),
+                          SnackBar(duration: const Duration(milliseconds: 900), content: Text('已刷新${_auctionSession == 'morning' ? '昨夜收' : '昨收'}与最新价')),
                         );
                       }
                     },
                     icon: const Icon(Icons.refresh, size: 15),
-                    label: const Text('刷昨收', style: TextStyle(fontSize: 11.5)),
+                    label: Text(_auctionSession == 'morning' ? '刷昨夜收' : '刷昨收', style: const TextStyle(fontSize: 11.5)),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFF38BDF8),
                       side: const BorderSide(color: Color(0xFF264170)),
@@ -1492,7 +1492,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                         dataRowMaxHeight: 42,
                         columns: const [
                           DataColumn(label: Text('合约', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('昨收🔒', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text(_auctionSession == 'morning' ? '昨夜收🔒' : '昨收🔒', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('买起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('卖起挂', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('最新', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold))),
@@ -1583,7 +1583,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    '${expItem.symbol} 上下挂单梯子（昨收 ${(expItem.placedPc ?? expItem.preClose)?.toStringAsFixed(0) ?? "-"} · ${live.levels}档×${expItem.lots}手）',
+                                    '${expItem.symbol} 上下挂单梯子（${_auctionSession == 'morning' ? '昨夜收' : '昨收'} ${(expItem.placedPc ?? expItem.preClose)?.toStringAsFixed(0) ?? "-"} · ${live.levels}档×${expItem.lots}手）',
                                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7)),
                                   ),
                                   InkWell(
@@ -1802,7 +1802,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                           borderRadius: BorderRadius.circular(4),
                                         ),
                                         child: Text(
-                                          '昨收 ${pc?.toStringAsFixed(0) ?? "-"}',
+                                          '${_auctionSession == 'morning' ? '昨夜收' : '昨收'} ${pc?.toStringAsFixed(0) ?? "-"}',
                                           style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
                                         ),
                                       ),

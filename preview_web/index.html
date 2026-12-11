@@ -2012,7 +2012,7 @@ function renderNightAuctionTab(box) {
         <b style="font-size:12px">实盘验单表（单击合约如 p2701 展开上下挂单）</b>
         <table style="width:100%;border-collapse:collapse;font-size:10.5px;margin-top:6px;white-space:nowrap">
           <tr style="color:var(--mut);border-bottom:1px solid var(--line)">
-            <th align="left">合约</th><th align="right">昨收🔒</th><th align="right">买起挂</th><th align="right">卖起挂</th><th align="right">最新</th><th align="right">在场</th><th align="right">成交/平</th><th align="left" style="padding-left:6px">备注</th>
+            <th align="left">合约</th><th align="right">${sess==='morning'?'昨夜收🔒':'昨收🔒'}</th><th align="right">买起挂</th><th align="right">卖起挂</th><th align="right">最新</th><th align="right">在场</th><th align="right">成交/平</th><th align="left" style="padding-left:6px">备注</th>
           </tr>
           ${(na.items || []).map(it => {
             const b = (it.summary && it.summary.BUY) || { filled: 0, closed: 0 };
@@ -2036,7 +2036,7 @@ function renderNightAuctionTab(box) {
           const ladders = buildEffectiveLadders(exp, na);
           return `<div style="margin-top:8px;padding:8px;background:#0e1420;border:1px solid #264170;border-radius:6px;font-size:11px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
-              <b style="color:var(--acc)">${exp.symbol} 上下挂单梯子（昨收 ${exp.placed_pc ?? exp.pre_close ?? '-'} · ${na.levels}档×${exp.lots}手）</b>
+              <b style="color:var(--acc)">${exp.symbol} 上下挂单梯子（${sess==='morning'?'昨夜收':'昨收'} ${exp.placed_pc ?? exp.pre_close ?? '-'} · ${na.levels}档×${exp.lots}手）</b>
               <button class="icon-btn" onclick="toggleNaLadder('${exp.symbol}')">✕</button>
             </div>
             ${ladders.map(l => `<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px dashed #1c2436">
@@ -2081,7 +2081,7 @@ function renderNightAuctionTab(box) {
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
               <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px">
               <b style="font-size:12px">${it.symbol}</b>
-              <span style="background:#1e293b;color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:600">昨收 ${pc ?? '-'}</span>
+              <span style="background:#1e293b;color:#fbbf24;padding:1px 6px;border-radius:4px;font-size:10.5px;font-weight:600">${sess==='morning'?'昨夜收':'昨收'} ${pc ?? '-'}</span>
               <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut)">
                 步长<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:38px;padding:2px 4px;font-size:11px">
                 档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:36px;padding:2px 4px;font-size:11px">

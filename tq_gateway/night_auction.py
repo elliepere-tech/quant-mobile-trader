@@ -275,10 +275,10 @@ class WalletEngine(object):
             it["cached_night_close"] = last_px
 
         if self.session_mode == "morning":
-            # 早盘 08:55 优先使用昨晚夜盘收盘价（无夜盘品种回退昨收/昨结）
+            # 早盘 08:55 优先使用昨晚夜盘收盘价（08:55 集合竞价前 last_price 即昨夜盘收盘价；无夜盘品种回退昨收/昨结）
             if it.get("cached_night_close"):
                 pc = it["cached_night_close"]
-            elif "02:30" <= now_hhmm < "09:00" and last_px is not None and last_px > 0:
+            elif "02:30" <= now_hhmm < "08:55" and last_px is not None and last_px > 0:
                 pc = last_px
                 it["cached_night_close"] = last_px
             elif close_px is not None and close_px > 0:
