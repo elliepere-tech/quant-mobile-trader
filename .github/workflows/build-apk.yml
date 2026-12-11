@@ -115,10 +115,13 @@ jobs:
           '
 
       - name: Deploy APK & version.json to 111云
-        if: ${{ secrets.DEPLOY_SSH_KEY != '' }}
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
+          if [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "DEPLOY_SSH_KEY not set, skipping 111云 deploy"
+            exit 0
+          fi
           mkdir -p ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_111
           chmod 600 ~/.ssh/deploy_111
