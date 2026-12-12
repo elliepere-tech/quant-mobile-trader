@@ -6,11 +6,16 @@ import 'package:flutter/material.dart';
 import '../models/trading_models.dart';
 import '../services/trading_bridge.dart';
 
-/// 无限易「无限下单」DOM 价格阶梯点价下单板
+/// 无限易「无限下单」DOM 价格阶梯 + 币安/OKX分栏下单板
 class DomOrderPanel extends StatefulWidget {
   final TradingController controller;
+  final bool splitMode;
 
-  const DomOrderPanel({super.key, required this.controller});
+  const DomOrderPanel({
+    super.key,
+    required this.controller,
+    this.splitMode = true,
+  });
 
   @override
   State<DomOrderPanel> createState() => _DomOrderPanelState();
@@ -20,6 +25,7 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
   String _offsetMode = 'Auto'; // Auto(平今优先) | Open | Close
   int _volume = 1;
   double? _centerPrice;
+  double? _selectedPx;
   String? _lastSymbol;
   bool _autoCenter = true;
   double _dragAccum = 0.0;
@@ -28,6 +34,10 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
     if (_lastSymbol != quote.symbol) {
       _lastSymbol = quote.symbol;
       _autoCenter = true;
+      _selectedPx = quote.lastPrice > 0 ? _roundTick(quote.lastPrice, tick) : null;
+    }
+    if (_selectedPx == null && quote.lastPrice > 0) {
+      _selectedPx = _roundTick(quote.lastPrice, tick);
     }
     if (_autoCenter || _centerPrice == null) {
       if (quote.lastPrice > 0) {
@@ -203,6 +213,26 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
         .fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
     final buyHiddenTotal = hiddenBuyMap.values.fold<int>(0, (s, v) => s + v);
     final sellHiddenTotal = hiddenSellMap.values.fold<int>(0, (s, v) => s + v);
+
+    if (widget.splitMode) {
+      return _buildSplitOrderLayout(
+        ctrl: ctrl,
+        pal: pal,
+        quote: quote,
+        tick: tick,
+        sym: sym,
+        positions: positions,
+        workingOrders: workingOrders,
+        orderMap: orderMap,
+        hiddenBuyMap: hiddenBuyMap,
+        hiddenSellMap: hiddenSellMap,
+        ask1Key: ask1Key,
+        bid1Key: bid1Key,
+        ask1Vol: ask1Vol,
+        bid1Vol: bid1Vol,
+        lastKey: lastKey,
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -611,6 +641,422 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSplitOrderLayout({
+    required TradingController ctrl,
+    required dynamic pal,
+    required QuoteTick quote,
+    required double tick,
+    required String sym,
+    required List<PositionRecord> positions,
+    required List<OrderRecord> workingOrders,
+    required Map<int, List<OrderRecord>> orderMap,
+    required Map<int, int> hiddenBuyMap,
+    required Map<int, int> hiddenSellMap,
+    required int? ask1Key,
+    required int? bid1Key,
+    required int ask1Vol,
+    required int bid1Vol,
+    required int lastKey,
+  }) {
+    final selPx = _selectedPx ?? _roundTick(quote.lastPrice, tick);
+    final keySet = <int>{};
+    for (var d = -10; d <= 10; d++) {
+      keySet.add(lastKey + d);
+    }
+    keySet.addAll(orderMap.keys);
+    keySet.addAll(hiddenBuyMap.keys);
+    keySet.addAll(hiddenSellMap.keys);
+    final allKeys = keySet.toList()..sort((a, b) => b.compareTo(a));
+    final sellKeys = allKeys.where((k) => k > lastKey).toList();
+    final buyKeys = allKeys.where((k) => k < lastKey).toList();
+
+    Widget buildDepthRow(int key, bool isSell) {
+      final px = _roundTick(key * tick, tick);
+      final isSel = (_roundTick(selPx, tick) / tick).round() == key;
+      final ords = orderMap[key] ?? const <OrderRecord>[];
+      final bOrdV = ords.where((o) => o.side == 'Buy').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
+      final sOrdV = ords.where((o) => o.side == 'Sell').fold<int>(0, (s, o) => s + max(0, o.volume - o.filledVolume));
+      final bHidV = hiddenBuyMap[key] ?? 0;
+      final sHidV = hiddenSellMap[key] ?? 0;
+      final bookQty = isSell
+          ? ((ask1Key != null && key == ask1Key) ? ask1Vol : (sOrdV + sHidV))
+          : ((bid1Key != null && key == bid1Key) ? bid1Vol : (bOrdV + bHidV));
+      final pct = bookQty > 0 ? (bookQty * 0.12).clamp(0.18, 0.92) : 0.0;
+
+      return InkWell(
+        onTap: () => setState(() => _selectedPx = px),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: isSel ? const Color(0xFF60A5FA) : Colors.transparent),
+          ),
+          child: Stack(
+            children: [
+              if (pct > 0)
+                Positioned.fill(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FractionallySizedBox(
+                      widthFactor: pct,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: (isSell ? const Color(0xFF26A69A) : const Color(0xFFEF5350)).withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                child: Row(
+                  children: [
+                    Text(
+                      _fmtPx(px, tick),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: isSell ? const Color(0xFF6EE7B7) : const Color(0xFFFCA5A5),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const Spacer(),
+                    if (bHidV > 0)
+                      Container(
+                        margin: const EdgeInsets.only(left: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF5350).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: const Color(0xFFEF5350)),
+                        ),
+                        child: Text('买($bHidV)', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFFCA5A5))),
+                      ),
+                    if (bOrdV > 0)
+                      InkWell(
+                        onTap: () => _cancelAtPrice(ords.where((o) => o.side == 'Buy').toList()),
+                        child: Container(
+                          margin: const EdgeInsets.only(left: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFB91C1C),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text('买$bOrdV ×', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
+                        ),
+                      ),
+                    if (sOrdV > 0)
+                      InkWell(
+                        onTap: () => _cancelAtPrice(ords.where((o) => o.side == 'Sell').toList()),
+                        child: Container(
+                          margin: const EdgeInsets.only(left: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF047857),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text('卖$sOrdV ×', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
+                        ),
+                      ),
+                    if (sHidV > 0)
+                      Container(
+                        margin: const EdgeInsets.only(left: 3),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF26A69A).withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: const Color(0xFF26A69A)),
+                        ),
+                        child: Text('卖($sHidV)', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF6EE7B7))),
+                      ),
+                    if (bHidV == 0 && bOrdV == 0 && sOrdV == 0 && sHidV == 0)
+                      Text(
+                        bookQty > 0 ? '$bookQty' : '-',
+                        style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: pal.cardBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: pal.border),
+      ),
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 左侧：固定下单控制区（不随右侧盘口滚动）
+              Expanded(
+                flex: 11,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: pal.cardBg2,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: pal.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          for (final m in [('Open', '开仓'), ('Close', '平仓'), ('Auto', '自动')])
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                                child: InkWell(
+                                  onTap: () => setState(() => _offsetMode = m.$1),
+                                  borderRadius: BorderRadius.circular(5),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 5),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: _offsetMode == m.$1 ? const Color(0xFF2962FF) : pal.cardBg,
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(color: _offsetMode == m.$1 ? const Color(0xFF2962FF) : pal.border),
+                                    ),
+                                    child: Text(
+                                      m.$2,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: _offsetMode == m.$1 ? Colors.white : pal.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          _stepBtn(Icons.remove, () => setState(() => _selectedPx = _roundTick(selPx - tick, tick)), pal),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF1E293B),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                _fmtPx(selPx, tick),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFFFCA28),
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          _stepBtn(Icons.add, () => setState(() => _selectedPx = _roundTick(selPx + tick, tick)), pal),
+                        ],
+                      ),
+                      const SizedBox(height: 7),
+                      Row(
+                        children: [
+                          for (final v in [1, 2, 5, 10])
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                                child: InkWell(
+                                  onTap: () => setState(() => _volume = v),
+                                  borderRadius: BorderRadius.circular(5),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 5),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: _volume == v ? const Color(0xFF2962FF) : pal.cardBg,
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(color: _volume == v ? const Color(0xFF2962FF) : pal.border),
+                                    ),
+                                    child: Text(
+                                      '${v}手',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: _volume == v ? Colors.white : pal.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ElevatedButton(
+                        onPressed: () => _submitAtPrice('Buy', selPx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFD32F2F),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                        ),
+                        child: Text('买入做多 $_volume手', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      ),
+                      const SizedBox(height: 6),
+                      ElevatedButton(
+                        onPressed: () => _submitAtPrice('Sell', selPx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF00897B),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                        ),
+                        child: Text('卖出做空 $_volume手', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                ctrl.closeAll(symbol: sym);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(duration: Duration(milliseconds: 1100), content: Text('已发送平净仓指令')),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(color: pal.border),
+                              ),
+                              child: Text('平净仓', style: TextStyle(fontSize: 10.5, color: pal.textPrimary)),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _cancelAtPrice(workingOrders),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(color: workingOrders.isNotEmpty ? const Color(0xFFEF5350) : pal.border),
+                              ),
+                              child: Text('全撤(${workingOrders.length})', style: const TextStyle(fontSize: 10.5, color: Color(0xFFFCA5A5))),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // 右侧：可上下滚动深度盘口 + 网格(1)徽标
+              Expanded(
+                flex: 10,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: pal.cardBg2,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: pal.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('价格(可上下滑)', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
+                            Text('网格(1)/盘口', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      SizedBox(
+                        height: 256,
+                        child: ListView(
+                          padding: const EdgeInsets.only(top: 4),
+                          children: [
+                            for (final k in sellKeys) buildDepthRow(k, true),
+                            InkWell(
+                              onTap: () => setState(() => _selectedPx = _roundTick(quote.lastPrice, tick)),
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(vertical: 3),
+                                padding: const EdgeInsets.symmetric(vertical: 5),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF3B2108),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(color: const Color(0xFFFBBF24)),
+                                ),
+                                child: Text(
+                                  '● 现价 ${_fmtPx(quote.lastPrice, tick)}',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFFFBBF24)),
+                                ),
+                              ),
+                            ),
+                            for (final k in buyKeys) buildDepthRow(k, false),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: pal.cardBg2,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: pal.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: positions.isEmpty
+                      ? Text('当前合约暂无持仓', style: TextStyle(fontSize: 11, color: pal.textSecondary))
+                      : Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final p in positions)
+                              Text(
+                                '${p.direction == 'Long' ? '多' : '空'}${p.volume}手 @ ${p.avgPrice.toStringAsFixed(0)} (${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toStringAsFixed(0)})',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: p.direction == 'Long' ? const Color(0xFFFCA5A5) : const Color(0xFF6EE7B7),
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+                Text('点右侧盘口仅填价不发单', style: TextStyle(fontSize: 10, color: pal.textSecondary)),
+              ],
+            ),
           ),
         ],
       ),

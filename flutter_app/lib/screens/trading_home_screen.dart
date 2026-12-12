@@ -22,6 +22,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
   late final TradingController _ctrl;
   int _tabIndex = 0;
   bool _showDomOrder = true;
+  bool _useSplitOrder = true;
   bool _showKlineInTrade = false;
 
   @override
@@ -423,30 +424,61 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 12),
       children: [
-        // 顶部模式条：无限下单(DOM) / 极速四键 / K线显隐 / 背景切换
+        // 顶部模式条：分栏下单 / 原版DOM / K线显隐 / 背景切换
         Row(
           children: [
             InkWell(
-              onTap: () => setState(() => _showDomOrder = !_showDomOrder),
+              onTap: () => setState(() {
+                _showDomOrder = true;
+                _useSplitOrder = true;
+              }),
               borderRadius: BorderRadius.circular(6),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: _showDomOrder ? const Color(0xFF2962FF).withOpacity(0.18) : pal.cardBg,
+                  color: (_showDomOrder && _useSplitOrder) ? const Color(0xFF2962FF).withOpacity(0.18) : pal.cardBg,
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: _showDomOrder ? const Color(0xFF2962FF) : pal.border),
+                  border: Border.all(color: (_showDomOrder && _useSplitOrder) ? const Color(0xFF2962FF) : pal.border),
                 ),
                 child: Text(
-                  _showDomOrder ? '无限下单 · DOM' : '切换无限下单',
+                  '分栏下单',
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: _showDomOrder ? const Color(0xFF93C5FD) : pal.textPrimary,
+                    color: (_showDomOrder && _useSplitOrder) ? const Color(0xFF93C5FD) : pal.textPrimary,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
+            InkWell(
+              onTap: () => setState(() {
+                _showDomOrder = true;
+                _useSplitOrder = false;
+              }),
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (_showDomOrder && !_useSplitOrder) ? const Color(0xFF2962FF).withOpacity(0.18) : pal.cardBg,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: (_showDomOrder && !_useSplitOrder) ? const Color(0xFF2962FF) : pal.border),
+                ),
+                child: Text(
+                  '原版DOM',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: (_showDomOrder && !_useSplitOrder) ? const Color(0xFF93C5FD) : pal.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
             InkWell(
               onTap: () => setState(() => _showKlineInTrade = !_showKlineInTrade),
               borderRadius: BorderRadius.circular(6),
@@ -501,7 +533,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
         ],
         const SizedBox(height: 6),
         if (_showDomOrder)
-          DomOrderPanel(controller: _ctrl)
+          DomOrderPanel(controller: _ctrl, splitMode: _useSplitOrder)
         else ...[
           // 无限易风格：当前合约持仓快捷条
           Container(
