@@ -77,42 +77,48 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
           child: Scaffold(
             backgroundColor: pal.scaffoldBg,
             appBar: AppBar(
-            titleSpacing: 10,
-            title: Row(
-              children: [
-                const Flexible(
-                  child: Text(
+            titleSpacing: 8,
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
                     'QuantMobile',
+                    maxLines: 1,
+                    softWrap: false,
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1F2B3D),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    _ctrl.backendLabel,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: _ctrl.isTqConnected
-                          ? const Color(0xFF4ADE80)
-                          : const Color(0xFF4FC3F7),
+                  const SizedBox(width: 5),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F2B3D),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      _ctrl.backendLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: _ctrl.isTqConnected
+                            ? const Color(0xFF4ADE80)
+                            : const Color(0xFF4FC3F7),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             actions: [
               TextButton.icon(
                 onPressed: _showUpdateDialog,
-                icon: const Icon(Icons.system_update, size: 14, color: Color(0xFFFFCA28)),
-                label: const Text('更新', style: TextStyle(fontSize: 11, color: Color(0xFFFFCA28))),
+                icon: const Icon(Icons.system_update, size: 13, color: Color(0xFFFFCA28)),
+                label: const Text('更新', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 11, color: Color(0xFFFFCA28))),
                 style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
                   minimumSize: Size.zero,
                 ),
               ),
@@ -152,6 +158,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                         const SizedBox(width: 4),
                         Text(
                           _ctrl.isTqConnected ? '已上云' : '交易上云',
+                          maxLines: 1,
+                          softWrap: false,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -169,7 +177,8 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                 icon: Icon(_ctrl.isRunning ? Icons.pause : Icons.play_arrow, size: 18),
                 tooltip: _ctrl.isRunning ? '暂停行情刷新' : '恢复行情刷新',
                 onPressed: _ctrl.toggleFeed,
-                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
               ),
             ],
           ),

@@ -68,19 +68,20 @@
   }
   .appbar {
     background: var(--card);
-    padding: 10px 12px;
+    padding: 8px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid var(--line);
-    gap: 6px;
+    gap: 4px;
   }
-  .appbar h1 { font-size: 14px; display: flex; align-items: center; gap: 6px; }
-  .pill { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #1f2b3d; color: var(--acc); }
+  .appbar h1 { font-size: 13px; display: flex; align-items: center; gap: 5px; white-space: nowrap; min-width: 0; }
+  .pill { font-size: 10px; padding: 2px 5px; border-radius: 4px; background: #1f2b3d; color: var(--acc); white-space: nowrap; flex-shrink: 0; }
   .pill.live { background: #123823; color: #4ade80; }
   .icon-btn {
     background: var(--card2); border: 1px solid var(--line); color: var(--fg);
-    border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
+    border-radius: 6px; padding: 4px 6px; font-size: 11px; cursor: pointer;
+    white-space: nowrap; flex-shrink: 0;
   }
   .icon-btn.live { border-color: #2e7d32; color: #4ade80; }
   .acct-bar {
@@ -2240,15 +2241,18 @@ function renderNightAuctionTab(box) {
           const bPx = pc != null ? ` @ ${Math.round(pc + bOff)}` : '';
           const sPx = pc != null ? ` @ ${Math.round(pc + sOff)}` : '';
           return `<div style="background:#0e1420;border:1px solid #243047;border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
-              <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px">
-              <b style="font-size:12px;white-space:nowrap">${String(it.symbol||'').includes('.')?String(it.symbol).split('.').pop():it.symbol}</b>
-              <span style="background:#1e293b;color:#fbbf24;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:600;white-space:nowrap">${sess==='morning'?'昨夜收':'昨收'} ${pc ?? '-'}</span>
-              <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut)">
-                步长<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:38px;padding:2px 4px;font-size:11px">
-                档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:36px;padding:2px 4px;font-size:11px">
-                手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:40px;padding:2px 4px;font-size:11px">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+              <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px;flex-shrink:0">
+              <b style="font-size:12.5px;white-space:nowrap">${String(it.symbol||'').includes('.')?String(it.symbol).split('.').pop():it.symbol}</b>
+              <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut);white-space:nowrap">
+                步<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:36px;padding:2px 4px;font-size:11px">
+                档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:34px;padding:2px 4px;font-size:11px">
+                手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:38px;padding:2px 4px;font-size:11px">
               </span>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-start;background:#161e2e;border:1px solid #243047;border-radius:6px;padding:4px 8px;margin-bottom:6px">
+              <span style="font-size:10px;color:var(--mut);line-height:1.1">${sess==='morning'?'昨夜收':'昨收'}</span>
+              <b style="font-size:15px;color:#fbbf24;line-height:1.2;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
               <div class="na-wheel-box" style="padding:6px">

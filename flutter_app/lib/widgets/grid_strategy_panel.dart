@@ -1921,30 +1921,13 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         it.symbol.contains('.') ? it.symbol.split('.').last : it.symbol,
                                         maxLines: 1,
                                         softWrap: false,
-                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Flexible(
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF1E293B),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            '${_auctionSession == 'morning' ? '昨夜收' : '昨收'} ${pc?.toStringAsFixed(0) ?? "-"}',
-                                            maxLines: 1,
-                                            softWrap: false,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
-                                          ),
-                                        ),
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
                                       ),
                                       const Spacer(),
                                       InkWell(
                                         onTap: () => editItemOffsets(i),
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF1F2B44),
                                             borderRadius: BorderRadius.circular(4),
@@ -1953,7 +1936,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                             '$itStep点·$itLevels档·${it.lots}手',
                                             maxLines: 1,
                                             softWrap: false,
-                                            style: const TextStyle(fontSize: 10, color: Color(0xFF93C5FD)),
+                                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF93C5FD)),
                                           ),
                                         ),
                                       ),
@@ -1969,6 +1952,34 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         child: const Icon(Icons.close, size: 15, color: Color(0xFFEF5350)),
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF161E2E),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: const Color(0xFF243047)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _auctionSession == 'morning' ? '昨夜收' : '昨收',
+                                          style: TextStyle(fontSize: 10, color: pal.textSecondary),
+                                        ),
+                                        Text(
+                                          pc?.toStringAsFixed(0) ?? '-',
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFFFBBF24),
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                   const SizedBox(height: 6),
                                   // 纵向滚动数字：买起挂（红） & 卖起挂（绿）并排滚轮
