@@ -510,6 +510,170 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 10, 35, 0))
     check("15m RSI6≤65 自动解除超买防追", y_long.overbought_paused is False)
 
+    # Rule J~N: 白银 ag2703 新规则（25手/8t/14-10对称档位+ATR自适应+重排上限+5d/25d均线与25%泡沫帽+6%熔断+跳空与尾盘禁开）
+    ag_mgr = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "ag_rules.json"))
+    ag_api = FakeApi()
+    ag_l = ag_mgr.find("STR_AG_LONG")
+    ag_s = ag_mgr.find("STR_AG_SHORT")
+    ag15_l = ag_mgr.find("STR_AG15_LONG")
+    ag15_s = ag_mgr.find("STR_AG15_SHORT")
+    assert ag_l is not None and ag_s is not None and ag15_l is not None and ag15_s is not None
+    check(
+        "ag2703 双预设已同步(20手10t/17-12 与 15手12t/20-14，底部震荡允许双向开仓)",
+        ag_l.plan_lots == 20
+        and ag_s.plan_lots == 20
+        and ag_l.grid_step_points == 10
+        and ag_l.sell_gap == 17
+        and ag_l.buy_gap == 12
+        and ag15_l.plan_lots == 15
+        and ag15_s.plan_lots == 15
+        and ag15_l.grid_step_points == 12
+        and ag15_l.sell_gap == 20
+        and ag15_l.buy_gap == 14
+        and ag_s.symmetric_short_gear is True
+        and ag_l.trend_open_filter is True
+        and ag_l.trend_band_bps == 400.0
+        and ag_s.trend_band_bps == 100.0
+        and ag_l.port_stop_bps == 600.0,
+    )
+    sg_l0, bg_l0 = ag_mgr._resolve_gear_dyn(ag_l, 0, ref_px=10000.0, tick=1.0, tq_sym="SHFE.ag2703")
+    sg_s0, bg_s0 = ag_mgr._resolve_gear_dyn(ag_s, 0, ref_px=10000.0, tick=1.0, tq_sym="SHFE.ag2703")
+    check("做空对称档位在低仓位满足买平间距 == 做多卖平间距", sg_l0 == bg_s0 and bg_l0 == sg_s0 and bg_s0 > sg_s0, f"L={sg_l0}/{bg_l0} S={sg_s0}/{bg_s0}")
+
+    # Seed 15m bars -> check ATR15m step/gap scaling & 5d/25d EMA filter & 25% bubble cap
+    base_b = int(datetime(2026, 12, 1, 9, 0, 0).timestamp() // 900)
+    # 1000 rising bars at low vol (ATR~10), then 40 falling bars at high vol (ATR~80) -> ema_fast < ema_slow
+    seed_bars = []
+    px_s = 10000.0
+    for idx in range(1000):
+        px_s += 1.0
+        seed_bars.append([base_b + idx, px_s - 2.0, px_s + 5.0, px_s - 5.0, px_s])
+    for idx in range(1000, 1260):
+        px_s -= 14.0
+        seed_bars.append([base_b + idx, px_s + 10.0, px_s + 45.0, px_s - 45.0, px_s])
+    ag_mgr.seed_15m_bars("SHFE.ag2703", seed_bars)
+    step_hi_atr, _ = ag_mgr._widened_step_pts(ag_l, 0, px_s, 1.0, "SHFE.ag2703")
+    sg_hi, _ = ag_mgr._resolve_gear_dyn(ag_l, 0, ref_px=px_s, tick=1.0, tq_sym="SHFE.ag2703")
+    check("ATR15m 放大时白银步长与止盈间距自动放大", step_hi_atr >= 20.0 and sg_hi >= 40, f"step={step_hi_atr} sg={sg_hi}")
+
+    dt_ag = datetime(2026, 12, 14, 14, 0, 0)
+    ag_api.quotes["SHFE.ag2703"].last_price = px_s
+    ag_api.quotes["SHFE.ag2703"].bid_price1 = px_s - 1.0
+    ag_api.quotes["SHFE.ag2703"].ask_price1 = px_s + 1.0
+    ag_api.quotes["SHFE.ag2703"].upper_limit = 20000.0
+    ag_api.quotes["SHFE.ag2703"].lower_limit = 5000.0
+    ag_l.stealth_open = False
+    ag_l.trend_open_filter = True
+    ag_mgr.toggle("STR_AG_LONG", api=ag_api, quotes=ag_api.quotes, desired_active=True)
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=dt_ag)
+    check("5d/25d 均线空头期冻结做多开新仓(trend_paused=True)", ag_l.trend_paused is True and ag_l.open_order_id is None)
+
+    # Seed strong uptrend + 25% above slow EMA -> trend_paused False, bubble_paused True
+    px_up = 10000.0
+    bubble_bars = []
+    for idx in range(1100):
+        px_up += 0.2
+        bubble_bars.append([base_b + idx, px_up - 2.0, px_up + 5.0, px_up - 5.0, px_up])
+    for idx in range(1100, 1200):
+        px_up += 30.0
+        bubble_bars.append([base_b + idx, px_up - 5.0, px_up + 10.0, px_up - 10.0, px_up])
+    ag_mgr.seed_15m_bars("SHFE.ag2703", bubble_bars)
+    px_bub = 14500.0  # > slow EMA (~10500) * 1.25
+    ag_api.quotes["SHFE.ag2703"].last_price = px_bub
+    ag_api.quotes["SHFE.ag2703"].bid_price1 = px_bub - 1.0
+    ag_api.quotes["SHFE.ag2703"].ask_price1 = px_bub + 1.0
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=dt_ag)
+    check("偏离慢线>25% 触发估值泡沫帽暂停做多追高", ag_l.trend_paused is False and ag_l.bubble_paused is True and ag_l.open_order_id is None)
+
+    # Normal uptrend within bubble cap -> test rearrange_max_occ=0.20 & recenter_with_step
+    px_ok = 11200.0
+    ag_api.quotes["SHFE.ag2703"].last_price = px_ok
+    ag_api.quotes["SHFE.ag2703"].bid_price1 = px_ok - 1.0
+    ag_api.quotes["SHFE.ag2703"].ask_price1 = px_ok + 1.0
+    ag_l.next_open_price = 10900.0
+    ag_l.last_fill_ms = int((dt_ag.timestamp() - 120) * 1000)
+    ag_l.last_rearrange_ms = 0
+    ag_l.entries = [
+        DG.DynamicGridEntry(id=800 + k, entry_price=11250.0, target_close_price=11350.0, volume=1)
+        for k in range(6)  # 6/25 = 24% > 20%
+    ]
+    ag_api.get_position("SHFE.ag2703").pos_long = 6
+    ag_api.get_position("SHFE.ag2703").pos_long_today = 6
+    ag_api.get_position("SHFE.ag2703").open_price_long = 11250.0
+    rearr_blocked = ag_l.rearrange_count
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=dt_ag)
+    check("持仓24% > rearrange_max_occ(20%) 时禁止真空重排", ag_l.rearrange_count == rearr_blocked and ag_l.next_open_price == 10900.0)
+
+    # Clear entries -> 0% occ -> recenter_with_step pulls next_open_price to last_p - step_pts (not ask1!)
+    ag_l.entries = []
+    ag_api.get_position("SHFE.ag2703").pos_long = 0
+    ag_api.get_position("SHFE.ag2703").pos_long_today = 0
+    ag_l.next_open_price = 10900.0
+    ag_l.last_fill_ms = int((dt_ag.timestamp() - 120) * 1000)
+    ag_l.last_rearrange_ms = 0
+    exp_step, _ = ag_mgr._widened_step_pts(ag_l, 0, px_ok, 1.0, "SHFE.ag2703")
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=datetime(2026, 12, 14, 14, 1, 0))
+    check(
+        "空仓真空重排按网格步长外拉(不直吃对手价)",
+        ag_l.rearrange_count == rearr_blocked + 1 and abs(ag_l.next_open_price - (px_ok - exp_step)) < 1e-6,
+        f"next={ag_l.next_open_price} exp={px_ok - exp_step}",
+    )
+
+    # Rule L2: 6% portfolio floating-loss circuit breaker + stop_close + stop_wait_trend
+    ag_l.entries = [
+        DG.DynamicGridEntry(id=900 + k, entry_price=11200.0, target_close_price=11300.0, volume=1)
+        for k in range(10)
+    ]
+    ag_api.get_position("SHFE.ag2703").pos_long = 10
+    ag_api.get_position("SHFE.ag2703").pos_long_today = 10
+    ag_api.get_position("SHFE.ag2703").open_price_long = 11200.0
+    # Drop to 9000 -> loss = 2200 * 10 * 15 = 330,000 > 6% of (25*9000*15=3,375,000 -> 202,500)
+    px_crash = 9000.0
+    ag_api.quotes["SHFE.ag2703"].last_price = px_crash
+    ag_api.quotes["SHFE.ag2703"].bid_price1 = px_crash - 1.0
+    ag_api.quotes["SHFE.ag2703"].ask_price1 = px_crash + 1.0
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=datetime(2026, 12, 14, 14, 5, 0))
+    check(
+        "组合浮亏超6%触发熔断全平挂单并计次",
+        ag_l.emergency_flattening is True and ag_l.port_stop_count == 1 and ag_l.stop_order_id is not None and ag_l.open_order_id is None,
+    )
+    stop_ord = ag_api.orders[ag_l.stop_order_id]
+    ag_api.fill(stop_ord, 10, px_crash - 1.0)
+    ag_mgr.evaluate_all(ag_api, ag_api.quotes, now_dt=datetime(2026, 12, 14, 14, 6, 0))
+    check("熔断全平成交后清仓并保持冷却等待企稳", len(ag_l.entries) == 0 and ag_l.emergency_flattening is False and ag_l.open_order_id is None)
+
+    # Rule N: gap_freeze_bps & pre_close_no_open_min (02:25 & 14:55 only close, no open)
+    ag_gap_mgr = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "ag_gap.json"))
+    ag_gap_api = FakeApi()
+    ag_g = ag_gap_mgr.find("STR_AG_LONG")
+    assert ag_g is not None
+    ag_g.stealth_open = False
+    ag_gap_mgr.toggle("STR_AG_LONG", api=ag_gap_api, quotes=ag_gap_api.quotes, desired_active=True)
+    ag_gap_api.quotes["SHFE.ag2703"].last_price = 10000.0
+    ag_gap_api.quotes["SHFE.ag2703"].bid_price1 = 9999.0
+    ag_gap_api.quotes["SHFE.ag2703"].ask_price1 = 10001.0
+    ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 14, 14, 40, 0))
+    check("正常时段挂出开仓单", ag_g.open_order_id is not None)
+    # 14:57 (< 14:59) -> pre_close_no_open_min=3 blocks open order while keeping TP alive
+    ag_g.entries = [DG.DynamicGridEntry(id=999, entry_price=10000.0, target_close_price=10030.0, volume=1)]
+    ag_gap_api.get_position("SHFE.ag2703").pos_long = 1
+    ag_gap_api.get_position("SHFE.ag2703").pos_long_today = 1
+    ag_gap_api.get_position("SHFE.ag2703").open_price_long = 10000.0
+    ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 14, 14, 57, 0))
+    check("收盘前3分钟(14:57)只平不开(撤开仓单保留止盈单)", ag_g.open_order_id is None and ag_g.entries[0].tp_order_id is not None)
+    # Also verify 02:27 night close no-open window
+    ag_g.entries = []
+    ag_gap_api.get_position("SHFE.ag2703").pos_long = 0
+    ag_gap_api.get_position("SHFE.ag2703").pos_long_today = 0
+    ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 15, 2, 27, 0))
+    check("贵金属夜盘尾盘(02:27)同样触发只平不开", ag_g.open_order_id is None)
+    # Overnight +1.2% gap at 09:05 -> >80bp -> gap_hold_until freezes new opens for 20m
+    ag_gap_api.quotes["SHFE.ag2703"].last_price = 10120.0
+    ag_gap_api.quotes["SHFE.ag2703"].bid_price1 = 10119.0
+    ag_gap_api.quotes["SHFE.ag2703"].ask_price1 = 10121.0
+    ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 15, 9, 5, 0))
+    check("开盘大跳空(120bp >= 80bp)冻结开新仓20分钟", ag_g.gap_hold_until > datetime(2026, 12, 15, 9, 5, 0).timestamp() and ag_g.open_order_id is None)
+
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:
     print("\n--- 3. 网关双通道 (8766 Hub + SPC负价差 + tq_config读取) 测试 ---")
@@ -545,11 +709,11 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
     check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
-    check("Snapshot 包含 advanced_grids(6) 与 night_auction(6)", len(snap["advanced_grids"]) == 6 and len(snap["night_auction"]["items"]) == 6)
+    check("Snapshot 包含 advanced_grids(8) 与 night_auction(6)", len(snap["advanced_grids"]) == 8 and len(snap["night_auction"]["items"]) == 6)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 6 and len(hub["advanced_grids"]) == 6 and len(hub["night_auction"]["items"]) == 6)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 8 and len(hub["advanced_grids"]) == 8 and len(hub["night_auction"]["items"]) == 6)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)

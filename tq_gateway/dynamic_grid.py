@@ -4,14 +4,14 @@
 已定型规则：
   1. 开仓优先跳 3 格找空位 + 单价硬上限 <= 2 笔
   2. 止盈同价合并排队上限 <= 3 笔（超出才外推 1 tick）
-  3. 随持仓自动调档（做多 7/6→7/7→6/7→5/7→5/8，做空镜像 6/7→8/5）
+  3. 随持仓自动调档（做多 7/6→7/7→6/7→5/7→5/8，做空支持对称镜像）
   4. 被套步长放大（50/60/70/80/90% 开仓步长 +1~+5 tick，止盈间距不变）
   5. 90% 滚动移单（低仓 <10%/≥15%，满仓 ≥90%/≤85%，盈利池达标搬最浅套单）
-  6. 全仓位真空重排（未满仓且 60s 无成交 + 上下 8tick 真空，拉远端开仓单至对手价接链，不动套单）
-  7. 默认计划持仓 100 手、p2705/y2705/SPC 默认 2t 步长(4点)、ag2703 默认 3 点
-  8. 收盘前 1 分钟自动撤单待机并重置真空计时（10:14 / 11:29 / 14:59 / 22:59 / 贵金属 02:29）
+  6. 真空重排（持仓占比 <= rearrange_max_occ 且 60~90s 无成交 + 上下 8tick 真空，拉远端开仓单接链）
+  7. 默认计划持仓：p2705/y2705 100手 2t(4点)；白银 ag2703 25手（平衡版）+ ATR15m/万分比自适应步长止盈 + 5d/25d均线体制过滤 + 25%估值帽 + 6%浮亏熔断
+  8. 收盘前 1 分钟自动撤单待机并重置真空计时（10:14 / 11:29 / 14:59 / 22:59 / 贵金属 02:29），收盘前10分钟只平不开
   9. 补齐 DCE.y2705 做多/做空策略，移除 rb2705
- 10. 实盘安全栓：涨跌停板校验（B5防连拒熔断）、SHFE/INE 平今平昨区分、可平量校验、异步撤单互斥
+ 10. 实盘安全栓：涨跌停板校验（B5防连拒熔断）、SHFE/INE 平今平昨区分、可平量校验、跳空冻结、异步撤单互斥
 """
 
 from __future__ import annotations
@@ -163,6 +163,29 @@ class DynamicGridStrategy:
     flow_dodge_ticks: int = 6
     breakdown_pause_enable: bool = True
     overbought_guard_enable: bool = True
+    # 白银及高波动品种增强风控/自适应参数（默认关闭以保持 p2705/y2705 原规则完全不变）
+    symmetric_short_gear: bool = False
+    wide_gear_scale: float = 1.0
+    step_bps: float = 0.0
+    tp_gap_bps: float = 0.0
+    refill_gap_bps: float = 0.0
+    atr_step_mult: float = 0.0
+    atr_tp_mult: float = 0.0
+    atr_rf_mult: float = 0.0
+    atr_flow_mult: float = 0.0
+    rearrange_max_occ: float = 1.0
+    recenter_with_step: bool = False
+    ema_fast_15m: int = 0
+    ema_slow_15m: int = 0
+    trend_band_bps: float = 0.0
+    trend_open_filter: bool = False
+    bubble_cap_pct: float = 0.0
+    port_stop_bps: float = 0.0
+    stop_cooldown_min: int = 120
+    stop_wait_trend: bool = False
+    gap_freeze_bps: float = 0.0
+    gap_freeze_min: int = 20
+    pre_close_no_open_min: int = 0
 
     # Runtime state
     next_open_price: float = 0.0
@@ -185,12 +208,19 @@ class DynamicGridStrategy:
     open_order_id: Optional[str] = None
     open_order_price: Optional[float] = None
     open_cancelling: bool = False
+    stop_order_id: Optional[str] = None
+    emergency_flattening: bool = False
     reject_streak: int = 0
     last_retry_ts: float = 0.0
     flow_hold_until: float = 0.0
+    gap_hold_until: float = 0.0
+    stop_hold_until: float = 0.0
+    port_stop_count: int = 0
     reconciled_on_start: bool = False
     breakdown_paused: bool = False
     overbought_paused: bool = False
+    trend_paused: bool = False
+    bubble_paused: bool = False
 
     @property
     def held_lots(self) -> int:
@@ -224,6 +254,31 @@ class DynamicGridStrategy:
             "breakdown_paused": self.breakdown_paused,
             "overbought_guard_enable": self.overbought_guard_enable,
             "overbought_paused": self.overbought_paused,
+            "symmetric_short_gear": self.symmetric_short_gear,
+            "wide_gear_scale": self.wide_gear_scale,
+            "step_bps": self.step_bps,
+            "tp_gap_bps": self.tp_gap_bps,
+            "refill_gap_bps": self.refill_gap_bps,
+            "atr_step_mult": self.atr_step_mult,
+            "atr_tp_mult": self.atr_tp_mult,
+            "atr_rf_mult": self.atr_rf_mult,
+            "atr_flow_mult": self.atr_flow_mult,
+            "rearrange_max_occ": self.rearrange_max_occ,
+            "recenter_with_step": self.recenter_with_step,
+            "ema_fast_15m": self.ema_fast_15m,
+            "ema_slow_15m": self.ema_slow_15m,
+            "trend_band_bps": self.trend_band_bps,
+            "trend_open_filter": self.trend_open_filter,
+            "bubble_cap_pct": self.bubble_cap_pct,
+            "port_stop_bps": self.port_stop_bps,
+            "stop_cooldown_min": self.stop_cooldown_min,
+            "stop_wait_trend": self.stop_wait_trend,
+            "gap_freeze_bps": self.gap_freeze_bps,
+            "gap_freeze_min": self.gap_freeze_min,
+            "pre_close_no_open_min": self.pre_close_no_open_min,
+            "trend_paused": self.trend_paused,
+            "bubble_paused": self.bubble_paused,
+            "port_stop_count": self.port_stop_count,
             "next_open_price": self.next_open_price,
             "active_sell_gap": self.active_sell_gap,
             "active_buy_gap": self.active_buy_gap,
@@ -273,6 +328,29 @@ class DynamicGridStrategy:
             flow_dodge_ticks=max(1, safe_int(d.get("flow_dodge_ticks", d.get("flowDodgeTicks")), 6)),
             breakdown_pause_enable=bool(d.get("breakdown_pause_enable", d.get("breakdownPauseEnable", True))),
             overbought_guard_enable=bool(d.get("overbought_guard_enable", d.get("overboughtGuardEnable", True))),
+            symmetric_short_gear=bool(d.get("symmetric_short_gear", d.get("symmetricShortGear", False))),
+            wide_gear_scale=max(0.5, safe_float(d.get("wide_gear_scale", d.get("wideGearScale")), 1.0)),
+            step_bps=max(0.0, safe_float(d.get("step_bps", d.get("stepBps")), 0.0)),
+            tp_gap_bps=max(0.0, safe_float(d.get("tp_gap_bps", d.get("tpGapBps")), 0.0)),
+            refill_gap_bps=max(0.0, safe_float(d.get("refill_gap_bps", d.get("refillGapBps")), 0.0)),
+            atr_step_mult=max(0.0, safe_float(d.get("atr_step_mult", d.get("atrStepMult")), 0.0)),
+            atr_tp_mult=max(0.0, safe_float(d.get("atr_tp_mult", d.get("atrTpMult")), 0.0)),
+            atr_rf_mult=max(0.0, safe_float(d.get("atr_rf_mult", d.get("atrRfMult")), 0.0)),
+            atr_flow_mult=max(0.0, safe_float(d.get("atr_flow_mult", d.get("atrFlowMult")), 0.0)),
+            rearrange_max_occ=max(0.0, min(1.0, safe_float(d.get("rearrange_max_occ", d.get("rearrangeMaxOcc")), 1.0))),
+            recenter_with_step=bool(d.get("recenter_with_step", d.get("recenterWithStep", False))),
+            ema_fast_15m=max(0, safe_int(d.get("ema_fast_15m", d.get("emaFast15m")), 0)),
+            ema_slow_15m=max(0, safe_int(d.get("ema_slow_15m", d.get("emaSlow15m")), 0)),
+            trend_band_bps=max(0.0, safe_float(d.get("trend_band_bps", d.get("trendBandBps")), 0.0)),
+            trend_open_filter=bool(d.get("trend_open_filter", d.get("trendOpenFilter", False))),
+            bubble_cap_pct=max(0.0, safe_float(d.get("bubble_cap_pct", d.get("bubbleCapPct")), 0.0)),
+            port_stop_bps=max(0.0, safe_float(d.get("port_stop_bps", d.get("portStopBps")), 0.0)),
+            stop_cooldown_min=max(1, safe_int(d.get("stop_cooldown_min", d.get("stopCooldownMin")), 120)),
+            stop_wait_trend=bool(d.get("stop_wait_trend", d.get("stopWaitTrend", False))),
+            gap_freeze_bps=max(0.0, safe_float(d.get("gap_freeze_bps", d.get("gapFreezeBps")), 0.0)),
+            gap_freeze_min=max(0, safe_int(d.get("gap_freeze_min", d.get("gapFreezeMin")), 20)),
+            pre_close_no_open_min=max(0, safe_int(d.get("pre_close_no_open_min", d.get("preCloseNoOpenMin")), 0)),
+            port_stop_count=max(0, safe_int(d.get("port_stop_count", d.get("portStopCount")), 0)),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
             active_buy_gap=safe_int(d.get("active_buy_gap", d.get("activeBuyGap")), 6 if direction == "Long" else 7),
@@ -378,42 +456,174 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
     {
         "id": "STR_AG_LONG",
         "symbol": "SHFE.ag2703",
-        "name": "ag2703 白银做多动态网格",
+        "name": "ag2703 白银20手做多(震荡脉冲)",
         "direction": "Long",
-        "planLots": 100,
+        "planLots": 20,
         "lotsPerOrder": 1,
-        "gridStepPoints": 3,
-        "sellGap": 7,
-        "buyGap": 5,
+        "gridStepPoints": 10,
+        "sellGap": 17,
+        "buyGap": 12,
         "gearEnable": True,
         "stepWidenEnable": True,
         "rollEnable": True,
         "rollPoolPct": 100,
         "rearrangeEnable": True,
         "rearrangeFullEnable": False,
-        "noFillRearrangeSec": 60,
+        "noFillRearrangeSec": 90,
         "autoSessionEnable": True,
-        "lastEvent": "ag2703 专属 · 100手 · 单击改参",
+        "flowDodgeTicks": 15,
+        "symmetricShortGear": True,
+        "wideGearScale": 3.0,
+        "stepBps": 12.5,
+        "tpGapBps": 22.0,
+        "refillGapBps": 15.0,
+        "atrStepMult": 0.55,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.68,
+        "atrFlowMult": 0.40,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 185,
+        "emaSlow15m": 925,
+        "trendBandBps": 400.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.25,
+        "portStopBps": 600.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "lastEvent": "ag2703 20手主力 · 10t/12.5bp+ATR · 底部震荡脉冲版",
     },
     {
         "id": "STR_AG_SHORT",
         "symbol": "SHFE.ag2703",
-        "name": "ag2703 白银做空动态网格",
+        "name": "ag2703 白银20手做空(震荡脉冲)",
         "direction": "Short",
-        "planLots": 100,
+        "planLots": 20,
         "lotsPerOrder": 1,
-        "gridStepPoints": 3,
-        "sellGap": 7,
-        "buyGap": 5,
+        "gridStepPoints": 10,
+        "sellGap": 17,
+        "buyGap": 12,
         "gearEnable": True,
         "stepWidenEnable": True,
         "rollEnable": True,
         "rollPoolPct": 100,
         "rearrangeEnable": True,
         "rearrangeFullEnable": False,
-        "noFillRearrangeSec": 60,
+        "noFillRearrangeSec": 90,
         "autoSessionEnable": True,
-        "lastEvent": "ag2703 专属 · 100手 · 单击改参",
+        "flowDodgeTicks": 15,
+        "symmetricShortGear": True,
+        "wideGearScale": 3.0,
+        "stepBps": 12.5,
+        "tpGapBps": 22.0,
+        "refillGapBps": 15.0,
+        "atrStepMult": 0.55,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.68,
+        "atrFlowMult": 0.40,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 185,
+        "emaSlow15m": 925,
+        "trendBandBps": 100.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.25,
+        "portStopBps": 600.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "lastEvent": "ag2703 20手主力 · 对称档位17/12t+ATR · 底部震荡脉冲版",
+    },
+    {
+        "id": "STR_AG15_LONG",
+        "symbol": "SHFE.ag2703",
+        "name": "ag2703 白银15手做多(宽格低回撤)",
+        "direction": "Long",
+        "planLots": 15,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 12,
+        "sellGap": 20,
+        "buyGap": 14,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "noFillRearrangeSec": 90,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 15,
+        "symmetricShortGear": True,
+        "wideGearScale": 3.0,
+        "stepBps": 15.0,
+        "tpGapBps": 26.0,
+        "refillGapBps": 18.0,
+        "atrStepMult": 0.65,
+        "atrTpMult": 1.30,
+        "atrRfMult": 0.80,
+        "atrFlowMult": 0.40,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 185,
+        "emaSlow15m": 925,
+        "trendBandBps": 400.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.25,
+        "portStopBps": 600.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "lastEvent": "ag2703 15手低回撤 · 12t/15bp+ATR · 底部震荡脉冲版",
+    },
+    {
+        "id": "STR_AG15_SHORT",
+        "symbol": "SHFE.ag2703",
+        "name": "ag2703 白银15手做空(宽格低回撤)",
+        "direction": "Short",
+        "planLots": 15,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 12,
+        "sellGap": 20,
+        "buyGap": 14,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "noFillRearrangeSec": 90,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 15,
+        "symmetricShortGear": True,
+        "wideGearScale": 3.0,
+        "stepBps": 15.0,
+        "tpGapBps": 26.0,
+        "refillGapBps": 18.0,
+        "atrStepMult": 0.65,
+        "atrTpMult": 1.30,
+        "atrRfMult": 0.80,
+        "atrFlowMult": 0.40,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 185,
+        "emaSlow15m": 925,
+        "trendBandBps": 100.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.25,
+        "portStopBps": 600.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "lastEvent": "ag2703 15手低回撤 · 对称档位20/14t+ATR · 底部震荡脉冲版",
     },
 ]
 
@@ -439,6 +649,15 @@ class DynamicGridManager(object):
         self._baseline_done = False
         self._last_trades_ref: Any = None
         self._last_trades_len: int = -1
+        self._flow_windows: Dict[str, List[Tuple[float, float]]] = {}
+        self._bars_15m: Dict[str, List[List[float]]] = {}
+        self._sym_atr_15m: Dict[str, float] = {}
+        self._sym_atr_prev_close: Dict[str, float] = {}
+        self._sym_atr_last_bucket: Dict[str, int] = {}
+        self._sym_last_quote: Dict[str, Tuple[float, float]] = {}
+        self._strat_ema_state: Dict[str, Dict[str, Any]] = {}
+        self._strat_last_15m_bucket: Dict[str, int] = {}
+        self._bars_15m_seed: Dict[str, List[List[float]]] = {}
         self._load_or_seed()
 
     def next_entry_id(self) -> int:
@@ -492,6 +711,146 @@ class DynamicGridManager(object):
         elif ratio >= 0.50:
             extra = 1
         return g.grid_step_points + extra
+
+    def _base_step_pts(
+        self,
+        g: DynamicGridStrategy,
+        ref_px: float,
+        tick: float,
+        tq_sym: str,
+    ) -> float:
+        base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
+        if g.step_bps > 0 and ref_px > 0:
+            base_pts = max(base_pts, max(tick, round_to_tick(ref_px * g.step_bps / 10000.0, tick)))
+        atr_15m = self._sym_atr_15m.get(tq_sym)
+        if g.atr_step_mult > 0 and atr_15m is not None:
+            base_pts = max(base_pts, max(tick, round_to_tick(atr_15m * g.atr_step_mult, tick)))
+        return base_pts
+
+    def _widened_step_pts(
+        self,
+        g: DynamicGridStrategy,
+        held_lots: int,
+        ref_px: float,
+        tick: float,
+        tq_sym: str,
+    ) -> Tuple[float, int]:
+        base_pts = self._base_step_pts(g, ref_px, tick, tq_sym)
+        extra = self.resolve_step_ticks(g, held_lots) - g.grid_step_points
+        step_pts = round_to_tick(base_pts + extra * tick, tick)
+        eff_label = int(round(base_pts)) + extra
+        return step_pts, eff_label
+
+    def _resolve_gear_dyn(
+        self,
+        g: DynamicGridStrategy,
+        held_lots: int,
+        ref_px: float = 0.0,
+        tick: float = 1.0,
+        tq_sym: str = "",
+    ) -> Tuple[int, int]:
+        adaptive = (
+            g.tp_gap_bps > 0
+            or g.refill_gap_bps > 0
+            or g.atr_tp_mult > 0
+            or g.atr_rf_mult > 0
+            or g.symmetric_short_gear
+            or g.wide_gear_scale != 1.0
+        )
+        if not adaptive:
+            return self.resolve_gear(g, held_lots)
+
+        is_long = g.direction == "Long"
+        atr_15m = self._sym_atr_15m.get(tq_sym) if tq_sym else None
+        base_tp = max(1, g.sell_gap if (is_long or g.symmetric_short_gear) else g.buy_gap)
+        base_rf = max(1, g.buy_gap if (is_long or g.symmetric_short_gear) else g.sell_gap)
+        if g.tp_gap_bps > 0 and ref_px > 0 and tick > 0:
+            base_tp = max(2, int(round(ref_px * g.tp_gap_bps / 10000.0 / tick)))
+        if g.refill_gap_bps > 0 and ref_px > 0 and tick > 0:
+            base_rf = max(2, int(round(ref_px * g.refill_gap_bps / 10000.0 / tick)))
+        if g.atr_tp_mult > 0 and atr_15m is not None and tick > 0:
+            base_tp = max(base_tp, int(round(atr_15m * g.atr_tp_mult / tick)))
+        if g.atr_rf_mult > 0 and atr_15m is not None and tick > 0:
+            base_rf = max(base_rf, int(round(atr_15m * g.atr_rf_mult / tick)))
+
+        if not g.gear_enable or g.plan_lots <= 0:
+            return (base_tp, base_rf) if is_long else (base_rf, base_tp)
+
+        ratio = held_lots / g.plan_lots
+        d1 = max(1, int(round(1.0 * g.wide_gear_scale)))
+        d2 = max(2, int(round(2.0 * g.wide_gear_scale)))
+        min_tp = 2 if (g.tp_gap_bps > 0 or g.atr_tp_mult > 0) else 1
+        if ratio >= 0.80:
+            tp_g, rf_g = max(min_tp, base_tp - d2), base_rf + d2
+        elif ratio >= 0.60:
+            tp_g, rf_g = max(min_tp, base_tp - d2), base_rf + d1
+        elif ratio >= 0.40:
+            tp_g, rf_g = max(min_tp, base_tp - d1), base_rf + d1
+        elif ratio >= 0.20:
+            tp_g, rf_g = base_tp, base_rf + d1
+        else:
+            tp_g, rf_g = base_tp, base_rf
+        return (tp_g, rf_g) if is_long else (rf_g, tp_g)
+
+    def seed_15m_bars(self, symbol: str, bars: List[List[float]]) -> None:
+        """启动预热：按历史已收盘 15 分钟 K 线 [bucket, o, h, l, c] 初始化 ATR14 与双均线。"""
+        tq_sym = resolve_tq_symbol(symbol)
+        cleaned = sorted(
+            [[int(b[0]), float(b[1]), float(b[2]), float(b[3]), float(b[4])] for b in bars if len(b) >= 5],
+            key=lambda x: x[0],
+        )
+        if not cleaned:
+            return
+        with self.lock:
+            self._bars_15m_seed[tq_sym] = cleaned
+            self._bars_15m[tq_sym] = [list(x) for x in cleaned[-32:]]
+            # Compute ATR14 across full seeded sequence
+            atr_val: Optional[float] = None
+            prev_c: Optional[float] = None
+            last_b = -1
+            for b, _, h, l, c in cleaned:
+                if b <= last_b:
+                    continue
+                tr = max(h - l, abs(h - prev_c) if prev_c is not None else (h - l), abs(l - prev_c) if prev_c is not None else (h - l))
+                atr_val = tr if atr_val is None else (atr_val * 13.0 + tr) / 14.0
+                prev_c = c
+                last_b = b
+            if atr_val is not None:
+                self._sym_atr_15m[tq_sym] = atr_val
+            if prev_c is not None:
+                self._sym_atr_prev_close[tq_sym] = prev_c
+            self._sym_atr_last_bucket[tq_sym] = last_b
+            # Reset strategy EMAs for this symbol so they recompute cleanly from full seeded history
+            for g in self.strategies:
+                if resolve_tq_symbol(g.symbol) == tq_sym:
+                    self._strat_ema_state.pop(g.id, None)
+                    self._ensure_strategy_ema_seeded(g, tq_sym)
+
+    def _ensure_strategy_ema_seeded(self, g: DynamicGridStrategy, tq_sym: str) -> Dict[str, Any]:
+        st = self._strat_ema_state.get(g.id)
+        if st is not None and st.get("fast_n") == g.ema_fast_15m and st.get("slow_n") == g.ema_slow_15m and st.get("sym") == tq_sym:
+            return st
+        st = {
+            "sym": tq_sym,
+            "fast_n": g.ema_fast_15m,
+            "slow_n": g.ema_slow_15m,
+            "fast": None,
+            "slow": None,
+            "last_bucket": -1,
+        }
+        seed_bars = self._bars_15m_seed.get(tq_sym) or []
+        af = (2.0 / (g.ema_fast_15m + 1.0)) if g.ema_fast_15m > 0 else 0.0
+        as_ = (2.0 / (g.ema_slow_15m + 1.0)) if g.ema_slow_15m > 0 else 0.0
+        for b, _, _, _, bc in seed_bars:
+            if b <= st["last_bucket"]:
+                continue
+            if af > 0:
+                st["fast"] = bc if st["fast"] is None else (bc * af + st["fast"] * (1.0 - af))
+            if as_ > 0:
+                st["slow"] = bc if st["slow"] is None else (bc * as_ + st["slow"] * (1.0 - as_))
+            st["last_bucket"] = b
+        self._strat_ema_state[g.id] = st
+        return st
 
     @staticmethod
     def count_entries_at_price(entries: List[DynamicGridEntry], px: float, tick: float) -> int:
@@ -669,7 +1028,7 @@ class DynamicGridManager(object):
                         last_p = safe_float(getattr(q, "last_price", 0.0), 0.0)
                         if last_p == 0:
                             last_p = safe_float(getattr(q, "pre_settlement", 0.0), 0.0)
-                        step_pts = max(tick, round_to_tick(float(self.resolve_step_ticks(g, g.held_lots)), tick))
+                        step_pts, _ = self._widened_step_pts(g, g.held_lots, last_p, tick, tq_sym)
                         is_long = g.direction == "Long"
                         cand = last_p - step_pts if is_long else last_p + step_pts
                         g.next_open_price = self.next_empty_open_price(cand, is_long, step_pts, tick, g.entries)
@@ -713,6 +1072,10 @@ class DynamicGridManager(object):
                 ("rearrange_full_enable", "rearrangeFullEnable"),
                 ("auto_session_enable", "autoSessionEnable"),
                 ("overbought_guard_enable", "overboughtGuardEnable"),
+                ("symmetric_short_gear", "symmetricShortGear"),
+                ("recenter_with_step", "recenterWithStep"),
+                ("trend_open_filter", "trendOpenFilter"),
+                ("stop_wait_trend", "stopWaitTrend"),
             ):
                 if py_k in payload or js_k in payload:
                     setattr(g, py_k, bool(payload.get(py_k, payload.get(js_k))))
@@ -720,15 +1083,44 @@ class DynamicGridManager(object):
                 g.roll_pool_pct = max(0, min(100, safe_int(payload.get("roll_pool_pct", payload.get("rollPoolPct")), g.roll_pool_pct)))
             if "no_fill_rearrange_sec" in payload or "noFillRearrangeSec" in payload:
                 g.no_fill_rearrange_sec = max(5, safe_int(payload.get("no_fill_rearrange_sec", payload.get("noFillRearrangeSec")), g.no_fill_rearrange_sec))
+            if "flow_dodge_ticks" in payload or "flowDodgeTicks" in payload:
+                g.flow_dodge_ticks = max(1, safe_int(payload.get("flow_dodge_ticks", payload.get("flowDodgeTicks")), g.flow_dodge_ticks))
             if "px_floor" in payload or "pxFloor" in payload:
                 g.px_floor = opt_float(payload.get("px_floor", payload.get("pxFloor")))
             if "px_ceil" in payload or "pxCeil" in payload:
                 g.px_ceil = opt_float(payload.get("px_ceil", payload.get("pxCeil")))
+            for py_f, js_f, lo_v, hi_v in (
+                ("wide_gear_scale", "wideGearScale", 0.5, 10.0),
+                ("step_bps", "stepBps", 0.0, 500.0),
+                ("tp_gap_bps", "tpGapBps", 0.0, 1000.0),
+                ("refill_gap_bps", "refillGapBps", 0.0, 1000.0),
+                ("atr_step_mult", "atrStepMult", 0.0, 5.0),
+                ("atr_tp_mult", "atrTpMult", 0.0, 5.0),
+                ("atr_rf_mult", "atrRfMult", 0.0, 5.0),
+                ("atr_flow_mult", "atrFlowMult", 0.0, 5.0),
+                ("rearrange_max_occ", "rearrangeMaxOcc", 0.0, 1.0),
+                ("trend_band_bps", "trendBandBps", 0.0, 1000.0),
+                ("bubble_cap_pct", "bubbleCapPct", 0.0, 2.0),
+                ("port_stop_bps", "portStopBps", 0.0, 5000.0),
+                ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
+            ):
+                if py_f in payload or js_f in payload:
+                    val_f = safe_float(payload.get(py_f, payload.get(js_f)), getattr(g, py_f))
+                    setattr(g, py_f, max(lo_v, min(hi_v, val_f)))
+            for py_i, js_i, lo_i in (
+                ("ema_fast_15m", "emaFast15m", 0),
+                ("ema_slow_15m", "emaSlow15m", 0),
+                ("stop_cooldown_min", "stopCooldownMin", 1),
+                ("gap_freeze_min", "gapFreezeMin", 0),
+                ("pre_close_no_open_min", "preCloseNoOpenMin", 0),
+            ):
+                if py_i in payload or js_i in payload:
+                    setattr(g, py_i, max(lo_i, safe_int(payload.get(py_i, payload.get(js_i)), getattr(g, py_i))))
 
-            sg, bg = self.resolve_gear(g, g.held_lots)
+            sg, bg = self._resolve_gear_dyn(g, g.held_lots, tq_sym=resolve_tq_symbol(g.symbol))
             g.active_sell_gap = sg
             g.active_buy_gap = bg
-            g.effective_step_ticks = self.resolve_step_ticks(g, g.held_lots)
+            _, g.effective_step_ticks = self._widened_step_pts(g, g.held_lots, 0.0, 1.0, resolve_tq_symbol(g.symbol))
             g.last_event = f"参数已同步 · 计划{g.plan_lots}手 · 步长{g.effective_step_ticks}点"
             self.save_state()
             return g
@@ -739,10 +1131,10 @@ class DynamicGridManager(object):
             if g is None:
                 return None
             g.plan_lots = max(0, g.plan_lots + int(delta))
-            sg, bg = self.resolve_gear(g, g.held_lots)
+            sg, bg = self._resolve_gear_dyn(g, g.held_lots, tq_sym=resolve_tq_symbol(g.symbol))
             g.active_sell_gap = sg
             g.active_buy_gap = bg
-            g.effective_step_ticks = self.resolve_step_ticks(g, g.held_lots)
+            _, g.effective_step_ticks = self._widened_step_pts(g, g.held_lots, 0.0, 1.0, resolve_tq_symbol(g.symbol))
             sign = f"+{delta}" if delta >= 0 else str(delta)
             g.last_event = f"计划持仓热调 {sign} → {g.plan_lots}手"
             self.save_state()
@@ -763,14 +1155,16 @@ class DynamicGridManager(object):
                 if q is not None:
                     tick = safe_float(getattr(q, "price_tick", 1.0), 1.0)
                     last_p = safe_float(getattr(q, "last_price", 0.0), 0.0)
+                    step_pts, _ = self._widened_step_pts(g, 0, last_p, tick, tq_sym)
                     g.next_open_price = round_to_tick(
-                        last_p - max(tick, g.grid_step_points) if g.direction == "Long" else last_p + max(tick, g.grid_step_points),
+                        last_p - step_pts if g.direction == "Long" else last_p + step_pts,
                         tick,
                     )
-            sg, bg = self.resolve_gear(g, 0)
+            tq_sym_c = resolve_tq_symbol(g.symbol)
+            sg, bg = self._resolve_gear_dyn(g, 0, tq_sym=tq_sym_c)
             g.active_sell_gap = sg
             g.active_buy_gap = bg
-            g.effective_step_ticks = self.resolve_step_ticks(g, 0)
+            _, g.effective_step_ticks = self._widened_step_pts(g, 0, 0.0, 1.0, tq_sym_c)
             g.last_event = g.last_event or f"已创建 · 下一开仓 {g.next_open_price:.1f}"
             self.strategies.insert(0, g)
             self.save_state()
@@ -910,6 +1304,11 @@ class DynamicGridManager(object):
                 g.open_order_id = None
                 g.open_order_price = None
                 g.open_cancelling = False
+        if g.stop_order_id:
+            if not self._cancel_oid(api, g.stop_order_id):
+                cancelled += 1
+            else:
+                g.stop_order_id = None
         for e in g.entries:
             if e.tp_order_id:
                 if not self._cancel_oid(api, e.tp_order_id):
@@ -929,6 +1328,8 @@ class DynamicGridManager(object):
         for g in self.strategies:
             if g.open_order_id:
                 tracked.add(g.open_order_id)
+            if g.stop_order_id:
+                tracked.add(g.stop_order_id)
             for e in g.entries:
                 if e.tp_order_id:
                     tracked.add(e.tp_order_id)
@@ -1027,7 +1428,7 @@ class DynamicGridManager(object):
             if meta["kind"] == "open":
                 g.reject_streak = 0
                 g.last_fill_ms = now_ms
-                sg, bg = self.resolve_gear(g, g.held_lots)
+                sg, bg = self._resolve_gear_dyn(g, g.held_lots, px, tick, tq_sym)
                 close_gap = sg if is_long else bg
                 raw_close = round_to_tick(px + close_gap * tick if is_long else px - close_gap * tick, tick)
                 target_close = self.next_empty_close_price(raw_close, is_long, tick, g.entries)
@@ -1046,10 +1447,7 @@ class DynamicGridManager(object):
                     g.open_order_id = None
                     g.open_order_price = None
                     g.open_cancelling = False
-                    step_ticks = self.resolve_step_ticks(g, g.held_lots)
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
-                    extra = step_ticks - g.grid_step_points
-                    after_step = round_to_tick(base_pts + extra * tick, tick)
+                    after_step, _ = self._widened_step_pts(g, g.held_lots, px, tick, tq_sym)
                     cand_open = px - after_step if is_long else px + after_step
                     g.next_open_price = self.next_empty_open_price(cand_open, is_long, after_step, tick, g.entries)
 
@@ -1076,12 +1474,39 @@ class DynamicGridManager(object):
                             target_ent.tp_order_id = None
                             target_ent.tp_price = None
                             target_ent.tp_cancelling = False
-                    sg_rem, bg_rem = self.resolve_gear(g, g.held_lots)
+                    sg_rem, bg_rem = self._resolve_gear_dyn(g, g.held_lots, px, tick, tq_sym)
                     refill_gap = bg_rem if is_long else sg_rem
                     raw_refill = round_to_tick(px - refill_gap * tick if is_long else px + refill_gap * tick, tick)
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
+                    base_pts = self._base_step_pts(g, px, tick, tq_sym)
                     g.next_open_price = self.next_empty_open_price(raw_refill, is_long, base_pts, tick, g.entries)
                     g.last_event = f"平仓套利 @ {px:.1f} ({pts:+.1f}点) · 回补 {g.next_open_price:.1f}"
+
+            elif meta["kind"] == "stop_close":
+                g.reject_streak = 0
+                g.last_fill_ms = now_ms
+                rem = vol
+                while rem > 0 and g.entries:
+                    ent = g.entries[0]
+                    used = min(rem, ent.volume)
+                    pts = (px - ent.entry_price) * used if is_long else (ent.entry_price - px) * used
+                    g.realized_points += pts
+                    ent.volume -= used
+                    rem -= used
+                    if ent.volume <= 0:
+                        g.pair_count += 1
+                        g.entries.pop(0)
+                ord_obj = (api.get_order() or {}).get(oid)
+                vol_left = safe_int(getattr(ord_obj, "volume_left", 0)) if ord_obj is not None else 0
+                if g.stop_order_id == oid and (ord_obj is None or getattr(ord_obj, "is_dead", False) or vol_left <= 0):
+                    g.stop_order_id = None
+                if not g.entries:
+                    g.emergency_flattening = False
+                    g.roll_acc_pts = 0.0
+                    g.roll_side = ""
+                    g.next_open_price = 0.0
+                    g.last_event = f"[浮亏熔断完成] 已全平 @ {px:.1f}，锁定等待趋势企稳"
+                else:
+                    g.last_event = f"[浮亏熔断平仓] @ {px:.1f} 剩余 {g.held_lots}手"
         return changed
 
     def _reconcile_dead_orders(self, api: Any, g: DynamicGridStrategy, now_sec: Optional[float] = None) -> bool:
@@ -1103,6 +1528,12 @@ class DynamicGridManager(object):
                 g.open_order_id = None
                 g.open_order_price = None
                 g.open_cancelling = False
+                changed = True
+
+        if g.stop_order_id:
+            o = orders_map.get(g.stop_order_id)
+            if o is None or getattr(o, "is_dead", False) or str(getattr(o, "status", "")) != "ALIVE":
+                g.stop_order_id = None
                 changed = True
 
         for e in g.entries:
@@ -1140,6 +1571,62 @@ class DynamicGridManager(object):
         rs = gains / losses
         return 100.0 - (100.0 / (1.0 + rs))
 
+    def _update_symbol_bars_and_atr(
+        self,
+        tq_sym: str,
+        last_p: float,
+        bucket_15m: int,
+    ) -> List[List[float]]:
+        """每个行情 tick 对同一合约仅更新一次 15m K 线与 ATR14（零未来函数）。"""
+        sym_bars = self._bars_15m.setdefault(tq_sym, [])
+        if not sym_bars or sym_bars[-1][0] != bucket_15m:
+            if sym_bars:
+                cb, _, ch, cl, cc = sym_bars[-1]
+                if cb > self._sym_atr_last_bucket.get(tq_sym, -1):
+                    prev_c = self._sym_atr_prev_close.get(tq_sym)
+                    tr = max(
+                        ch - cl,
+                        abs(ch - prev_c) if prev_c is not None else (ch - cl),
+                        abs(cl - prev_c) if prev_c is not None else (ch - cl),
+                    )
+                    cur_atr = self._sym_atr_15m.get(tq_sym)
+                    self._sym_atr_15m[tq_sym] = tr if cur_atr is None else (cur_atr * 13.0 + tr) / 14.0
+                    self._sym_atr_prev_close[tq_sym] = cc
+                    self._sym_atr_last_bucket[tq_sym] = int(cb)
+            sym_bars.append([bucket_15m, last_p, last_p, last_p, last_p])
+            if len(sym_bars) > 32:
+                sym_bars.pop(0)
+        else:
+            cur_b = sym_bars[-1]
+            if last_p > cur_b[2]:
+                cur_b[2] = last_p
+            if last_p < cur_b[3]:
+                cur_b[3] = last_p
+            cur_b[4] = last_p
+        return sym_bars
+
+    def _cancel_open_and_tp_orders(self, api: Any, g: DynamicGridStrategy) -> int:
+        """撤掉开仓单与全部止盈单（保留 stop_close 紧急平仓单）。"""
+        cancelled = 0
+        if g.open_order_id and not g.open_cancelling:
+            if not self._cancel_oid(api, g.open_order_id):
+                g.open_cancelling = True
+                cancelled += 1
+            else:
+                g.open_order_id = None
+                g.open_order_price = None
+                g.open_cancelling = False
+        for e in g.entries:
+            if e.tp_order_id and not e.tp_cancelling:
+                if not self._cancel_oid(api, e.tp_order_id):
+                    e.tp_cancelling = True
+                    cancelled += 1
+                else:
+                    e.tp_order_id = None
+                    e.tp_price = None
+                    e.tp_cancelling = False
+        return cancelled
+
     def evaluate_all(
         self,
         api: Any,
@@ -1150,29 +1637,37 @@ class DynamicGridManager(object):
         dt = now_dt or datetime.now()
         now_ms = int(dt.timestamp() * 1000)
         now_sec = dt.timestamp()
+        bucket_15m = int(now_sec // 900)
+        sod_min = dt.hour * 60 + dt.minute
 
         with self.lock:
             changed = self._scan_trades(api, quotes, now_ms)
             if not hasattr(self, "_flow_windows"):
-                self._flow_windows: Dict[str, List[tuple[float, float]]] = {}
+                self._flow_windows: Dict[str, List[Tuple[float, float]]] = {}
             if not hasattr(self, "_bars_15m"):
                 self._bars_15m: Dict[str, List[List[float]]] = {}  # [bucket_id, o, h, l, c]
+
+            bars_updated_syms: set[str] = set()
+            gap_checked_syms: set[str] = set()
 
             for g in self.strategies:
                 if self._reconcile_dead_orders(api, g, now_sec):
                     changed = True
 
+                tq_sym = resolve_tq_symbol(g.symbol)
                 held = g.held_lots
-                sg, bg = self.resolve_gear(g, held)
+                last_q = self._sym_last_quote.get(tq_sym)
+                ref_px_hint = last_q[1] if last_q is not None else 0.0
+                sg, bg = self._resolve_gear_dyn(g, held, ref_px=ref_px_hint, tick=1.0, tq_sym=tq_sym)
                 g.active_sell_gap = sg
                 g.active_buy_gap = bg
-                g.effective_step_ticks = self.resolve_step_ticks(g, held)
+                _, eff_lbl = self._widened_step_pts(g, held, ref_px_hint, 1.0, tq_sym)
+                g.effective_step_ticks = eff_lbl
 
                 if not g.active:
                     g.reconciled_on_start = False
                     continue
 
-                tq_sym = resolve_tq_symbol(g.symbol)
                 q = quotes.get(tq_sym) or quotes.get(g.symbol)
                 if q is None:
                     continue
@@ -1225,8 +1720,50 @@ class DynamicGridManager(object):
                     changed = True
                     continue
 
+                # 开盘大跳空冻结检查（同一合约仅检测一次并广播到同品种所有策略，避免首笔竞价吞没跳空）
+                if tq_sym not in gap_checked_syms and not is_in_call_auction(dt):
+                    gap_checked_syms.add(tq_sym)
+                    prev_q = self._sym_last_quote.get(tq_sym)
+                    if prev_q is not None and (now_sec - prev_q[0]) > 1800.0 and prev_q[1] > 0:
+                        gap_bps = abs(last_p - prev_q[1]) / prev_q[1] * 10000.0
+                        for sg_item in self.strategies:
+                            if (
+                                resolve_tq_symbol(sg_item.symbol) == tq_sym
+                                and sg_item.active
+                                and sg_item.gap_freeze_bps > 0
+                                and gap_bps >= sg_item.gap_freeze_bps
+                            ):
+                                sg_item.gap_hold_until = max(
+                                    sg_item.gap_hold_until, now_sec + sg_item.gap_freeze_min * 60.0
+                                )
+                                if sg_item.open_order_id and not sg_item.open_cancelling:
+                                    if self._cancel_oid(api, sg_item.open_order_id):
+                                        sg_item.open_order_id = None
+                                        sg_item.open_order_price = None
+                                    else:
+                                        sg_item.open_cancelling = True
+                                sg_item.last_event = (
+                                    f"[跳空冻结] 开盘跳空{gap_bps:.0f}bp≥{sg_item.gap_freeze_bps:.0f}bp，"
+                                    f"静默{sg_item.gap_freeze_min}分钟不开新仓"
+                                )
+                                changed = True
+                    self._sym_last_quote[tq_sym] = (now_sec, last_p)
+
                 trade_sym = self._resolve_trade_symbol(q, tq_sym)
                 is_long = g.direction == "Long"
+
+                # 15分钟 K 线实时聚合与 ATR14 更新（每个合约每 tick 只聚合一次）
+                if tq_sym not in bars_updated_syms:
+                    bars_updated_syms.add(tq_sym)
+                    sym_bars = self._update_symbol_bars_and_atr(tq_sym, last_p, bucket_15m)
+                else:
+                    sym_bars = self._bars_15m.setdefault(tq_sym, [])
+
+                # 使用当前最新价与 ATR14 刷新自适应步长与动态档位
+                sg, bg = self._resolve_gear_dyn(g, held, last_p, tick, tq_sym)
+                g.active_sell_gap, g.active_buy_gap = sg, bg
+                step_pts, eff_step_lbl = self._widened_step_pts(g, held, last_p, tick, tq_sym)
+                g.effective_step_ticks = eff_step_lbl
 
                 # 启动/唤醒三态持仓对账（先清理孤儿策略单，再核对实盘持仓）
                 if not g.reconciled_on_start:
@@ -1273,12 +1810,13 @@ class DynamicGridManager(object):
                             changed = True
                             g.last_event = f"[启动对账] 认领实盘{want}手(均价{fill_cost:.1f}，超出计划部分留长持)"
                         held = g.held_lots
-                        sg, bg = self.resolve_gear(g, held)
+                        sg, bg = self._resolve_gear_dyn(g, held, last_p, tick, tq_sym)
                         g.active_sell_gap, g.active_buy_gap = sg, bg
-                        g.effective_step_ticks = self.resolve_step_ticks(g, held)
+                        step_pts, eff_step_lbl = self._widened_step_pts(g, held, last_p, tick, tq_sym)
+                        g.effective_step_ticks = eff_step_lbl
                         g.reconciled_on_start = True
                         self._last_ledger_check_ts[g.id] = now_sec
-                elif now_sec - self._last_ledger_check_ts.get(g.id, 0.0) >= 30.0:
+                elif (not g.emergency_flattening) and now_sec - self._last_ledger_check_ts.get(g.id, 0.0) >= 30.0:
                     # 定期账本自检（每30s）：清理孤儿策略单 + 若账本持仓 > 实盘持仓则自动核销多余条目
                     self._last_ledger_check_ts[g.id] = now_sec
                     orphan_c = self._cleanup_orphan_strategy_orders(api, tq_sym)
@@ -1301,62 +1839,124 @@ class DynamicGridManager(object):
                                     self._cancel_oid(api, ent.tp_order_id)
                                 excess -= ent.volume
                             held = g.held_lots
-                            sg, bg = self.resolve_gear(g, held)
+                            sg, bg = self._resolve_gear_dyn(g, held, last_p, tick, tq_sym)
                             g.active_sell_gap, g.active_buy_gap = sg, bg
-                            g.effective_step_ticks = self.resolve_step_ticks(g, held)
+                            step_pts, eff_step_lbl = self._widened_step_pts(g, held, last_p, tick, tq_sym)
+                            g.effective_step_ticks = eff_step_lbl
                             changed = True
                             g.last_event = f"[账本校验] 实盘{acct_lots}手<账本，已核销多余条目对齐至{held}手"
 
-                # 15分钟 K 线实时聚合与破位停开检测（仅用已收盘 K 线，零未来函数）
-                bucket_15m = int(dt.timestamp() // 900)
-                sym_bars = self._bars_15m.setdefault(tq_sym, [])
-                if not sym_bars or sym_bars[-1][0] != bucket_15m:
-                    if sym_bars and g.breakdown_pause_enable and len(sym_bars) >= 9:
-                        closed = sym_bars[-1]
-                        prev8 = sym_bars[-9:-1]
-                        prev4 = sym_bars[-4:]
-                        _, bo, _, _, bc = closed
-                        if is_long:
-                            min8 = min(x[3] for x in prev8)
-                            mid4 = (max(x[2] for x in prev4) + min(x[3] for x in prev4)) * 0.5
-                            if not g.breakdown_paused and bc < min8:
-                                g.breakdown_paused = True
-                                g.last_event = f"[15m破位停开] 收{bc:.1f}<前8低{min8:.1f}，暂停开新多(止盈照常)"
-                                changed = True
-                            elif g.breakdown_paused and bc > bo and bc > mid4:
-                                g.breakdown_paused = False
-                                g.last_event = f"[15m企稳恢复] 阳线站上中轨{mid4:.1f}，恢复开仓"
-                                changed = True
-                        else:
-                            max8 = max(x[2] for x in prev8)
-                            mid4 = (max(x[2] for x in prev4) + min(x[3] for x in prev4)) * 0.5
-                            if not g.breakdown_paused and bc > max8:
-                                g.breakdown_paused = True
-                                g.last_event = f"[15m突破停开] 收{bc:.1f}>前8高{max8:.1f}，暂停开新空(止盈照常)"
-                                changed = True
-                            elif g.breakdown_paused and bc < bo and bc < mid4:
-                                g.breakdown_paused = False
-                                g.last_event = f"[15m企稳恢复] 阴线跌破中轨{mid4:.1f}，恢复开仓"
-                                changed = True
-                    sym_bars.append([bucket_15m, last_p, last_p, last_p, last_p])
-                    if len(sym_bars) > 32:
-                        sym_bars.pop(0)
-                else:
-                    cur_b = sym_bars[-1]
-                    if last_p > cur_b[2]:
-                        cur_b[2] = last_p
-                    if last_p < cur_b[3]:
-                        cur_b[3] = last_p
-                    cur_b[4] = last_p
+                # 组合浮亏硬熔断（按计划持仓名义价值的 port_stop_bps 止损全平 + 冷却）
+                if g.port_stop_bps > 0 and g.entries and not g.emergency_flattening and last_p > 0 and "SPC" not in tq_sym:
+                    mult = safe_float(getattr(q, "volume_multiple", 0.0))
+                    if mult <= 0:
+                        low_sym = tq_sym.lower()
+                        mult = 15.0 if ("ag" in low_sym or "au" in low_sym) else 10.0
+                    unr_cny = sum(
+                        ((last_p - e.entry_price) if is_long else (e.entry_price - last_p)) * e.volume
+                        for e in g.entries
+                    ) * mult
+                    lim_cny = max(1, g.plan_lots) * last_p * mult * (g.port_stop_bps / 10000.0)
+                    if unr_cny <= -lim_cny:
+                        self._cancel_open_and_tp_orders(api, g)
+                        g.emergency_flattening = True
+                        g.port_stop_count += 1
+                        g.stop_hold_until = now_sec + g.stop_cooldown_min * 60.0
+                        g.last_event = (
+                            f"[浮亏熔断#{g.port_stop_count}] 浮亏{unr_cny:,.0f}元≤-{lim_cny:,.0f}元"
+                            f"({g.port_stop_bps:.0f}bp)，全平降风险"
+                        )
+                        changed = True
 
-                # 流速躲避（2秒内单向移动 >= flow_dodge_ticks -> 撤开仓挂单并静默20秒，隐身等着不买）
+                # 已闭包 15m K 线策略级处理：双均线更新 + 破位停开检测（同一根闭合 K 线每个策略各处理一次）
+                ema_st = self._ensure_strategy_ema_seeded(g, tq_sym)
+                closed_bars = sym_bars[:-1] if len(sym_bars) >= 2 else []
+                af = (2.0 / (g.ema_fast_15m + 1.0)) if g.ema_fast_15m > 0 else 0.0
+                as_ = (2.0 / (g.ema_slow_15m + 1.0)) if g.ema_slow_15m > 0 else 0.0
+                for cb_row in closed_bars:
+                    cb_id = int(cb_row[0])
+                    if cb_id > ema_st["last_bucket"]:
+                        bc_val = float(cb_row[4])
+                        if af > 0:
+                            ema_st["fast"] = bc_val if ema_st["fast"] is None else (bc_val * af + ema_st["fast"] * (1.0 - af))
+                        if as_ > 0:
+                            ema_st["slow"] = bc_val if ema_st["slow"] is None else (bc_val * as_ + ema_st["slow"] * (1.0 - as_))
+                        ema_st["last_bucket"] = cb_id
+                if closed_bars:
+                    latest_cb = int(closed_bars[-1][0])
+                    prev_strat_b = self._strat_last_15m_bucket.get(g.id, -1)
+                    if latest_cb > prev_strat_b:
+                        self._strat_last_15m_bucket[g.id] = latest_cb
+                        if g.breakdown_pause_enable and len(sym_bars) >= 10:
+                            _, bo, _, _, bc = closed_bars[-1]
+                            prev8 = sym_bars[-10:-2]
+                            prev4 = sym_bars[-5:-1]
+                            mid4 = (max(x[2] for x in prev4) + min(x[3] for x in prev4)) * 0.5
+                            if is_long:
+                                min8 = min(x[3] for x in prev8)
+                                if not g.breakdown_paused and bc < min8:
+                                    g.breakdown_paused = True
+                                    g.last_event = f"[15m破位停开] 收{bc:.1f}<前8低{min8:.1f}，暂停开新多(止盈照常)"
+                                    changed = True
+                                elif g.breakdown_paused and bc > bo and bc > mid4:
+                                    g.breakdown_paused = False
+                                    g.last_event = f"[15m企稳恢复] 阳线站上中轨{mid4:.1f}，恢复开仓"
+                                    changed = True
+                            else:
+                                max8 = max(x[2] for x in prev8)
+                                if not g.breakdown_paused and bc > max8:
+                                    g.breakdown_paused = True
+                                    g.last_event = f"[15m突破停开] 收{bc:.1f}>前8高{max8:.1f}，暂停开新空(止盈照常)"
+                                    changed = True
+                                elif g.breakdown_paused and bc < bo and bc < mid4:
+                                    g.breakdown_paused = False
+                                    g.last_event = f"[15m企稳恢复] 阴线跌破中轨{mid4:.1f}，恢复开仓"
+                                    changed = True
+
+                # 正在执行组合熔断全平期间，禁止正常止盈与开仓逻辑
+                if g.emergency_flattening:
+                    if g.open_order_id or any(e.tp_order_id for e in g.entries):
+                        if self._cancel_open_and_tp_orders(api, g) > 0:
+                            changed = True
+                    if not g.entries:
+                        g.emergency_flattening = False
+                        g.stop_order_id = None
+                        changed = True
+                        continue
+                    if not g.stop_order_id and not is_in_call_auction(dt):
+                        close_dir = "SELL" if is_long else "BUY"
+                        want_v = g.held_lots
+                        close_off, avail = self._pick_close_offset(api, tq_sym, close_dir, want_v)
+                        send_v = min(want_v, avail)
+                        if send_v > 0:
+                            raw_cpx = (bid1 - 2.0 * tick) if is_long else (ask1 + 2.0 * tick)
+                            cpx = self._clamp_to_band(raw_cpx, q, tick)
+                            oid = self._insert_order(
+                                api,
+                                trade_sym,
+                                close_dir,
+                                close_off,
+                                send_v,
+                                cpx,
+                                {"gid": g.id, "kind": "stop_close", "price": cpx},
+                            )
+                            if oid:
+                                g.stop_order_id = oid
+                                changed = True
+                    continue
+
+                # 流速躲避（2秒内单向移动 >= 阈值 -> 撤开仓挂单并静默20秒，隐身等着不买）
                 fw = self._flow_windows.setdefault(g.id, [])
                 fw.append((now_sec, last_p))
                 while fw and now_sec - fw[0][0] > 2.0:
                     fw.pop(0)
                 if len(fw) >= 2:
                     span = max(x[1] for x in fw) - min(x[1] for x in fw)
-                    if span >= float(max(1, g.flow_dodge_ticks)) * tick and now_sec >= g.flow_hold_until:
+                    flow_thr = float(max(1, g.flow_dodge_ticks)) * tick
+                    atr_now = self._sym_atr_15m.get(tq_sym)
+                    if g.atr_flow_mult > 0 and atr_now is not None:
+                        flow_thr = max(flow_thr, atr_now * g.atr_flow_mult)
+                    if span >= flow_thr and now_sec >= g.flow_hold_until:
                         g.flow_hold_until = now_sec + 20.0
                         if g.open_order_id and not g.open_cancelling:
                             if self._cancel_oid(api, g.open_order_id):
@@ -1364,10 +1964,70 @@ class DynamicGridManager(object):
                                 g.open_order_price = None
                             else:
                                 g.open_cancelling = True
-                        g.last_event = f"[流速躲避] 2秒急变{span:.1f}点，静默20s等着不开仓"
+                        g.last_event = f"[流速躲避] 2秒急变{span:.1f}点≥{flow_thr:.1f}点，静默20s等着不开仓"
                         changed = True
                 flow_busy = now_sec < g.flow_hold_until
-                pause_open = flow_busy or (g.breakdown_pause_enable and g.breakdown_paused)
+
+                # 5d/25d 15m 双均线体制过滤与 25% 估值泡沫帽（只限制新开仓，止盈照常）
+                ema_fast = ema_st.get("fast")
+                ema_slow = ema_st.get("slow")
+                new_trend_paused = False
+                if g.trend_open_filter and ema_fast is not None and ema_slow is not None and ema_slow > 0:
+                    band = ema_slow * (g.trend_band_bps / 10000.0)
+                    new_trend_paused = (ema_fast < ema_slow - band) if is_long else (ema_fast > ema_slow + band)
+                if new_trend_paused != g.trend_paused:
+                    g.trend_paused = new_trend_paused
+                    g.last_event = (
+                        f"[均线体制停开] 快线{ema_fast:.1f}偏离慢线{ema_slow:.1f}，暂停{'做多' if is_long else '做空'}开仓(止盈照常)"
+                        if new_trend_paused
+                        else f"[均线体制恢复] 均线回归带宽内，恢复{'做多' if is_long else '做空'}开仓"
+                    )
+                    changed = True
+
+                new_bubble_paused = False
+                if g.bubble_cap_pct > 0 and ema_slow is not None and ema_slow > 0:
+                    new_bubble_paused = (
+                        (last_p > ema_slow * (1.0 + g.bubble_cap_pct))
+                        if is_long
+                        else (last_p < ema_slow * (1.0 - g.bubble_cap_pct))
+                    )
+                if new_bubble_paused != g.bubble_paused:
+                    g.bubble_paused = new_bubble_paused
+                    g.last_event = (
+                        f"[估值泡沫帽] 现价{last_p:.1f}偏离慢线{ema_slow:.1f}超{g.bubble_cap_pct * 100:.0f}%，暂停新开"
+                        if new_bubble_paused
+                        else f"[估值泡沫解除] 价差回落至安全区间，恢复正常"
+                    )
+                    changed = True
+
+                stop_wait = now_sec < g.stop_hold_until
+                if g.stop_wait_trend and g.port_stop_count > 0 and g.stop_hold_until > 0:
+                    if new_trend_paused or (g.breakdown_pause_enable and g.breakdown_paused):
+                        stop_wait = True
+                    elif now_sec >= g.stop_hold_until:
+                        g.stop_hold_until = 0.0
+                        stop_wait = False
+
+                pre_close_block = False
+                if g.pre_close_no_open_min > 0:
+                    n_pre = g.pre_close_no_open_min
+                    is_metal = ("ag" in tq_sym.lower()) or ("au" in tq_sym.lower())
+                    if is_metal and (150 - n_pre <= sod_min < 150):
+                        pre_close_block = True
+                    elif 900 - n_pre <= sod_min < 900:
+                        pre_close_block = True
+                    elif (not is_metal) and (1380 - n_pre <= sod_min < 1380):
+                        pre_close_block = True
+
+                pause_open = (
+                    flow_busy
+                    or (g.breakdown_pause_enable and g.breakdown_paused)
+                    or (now_sec < g.gap_hold_until)
+                    or stop_wait
+                    or g.trend_paused
+                    or g.bubble_paused
+                    or pre_close_block
+                )
 
                 # 15m RSI(6) 短线超买/超卖防追高：回测验证 RSI6>=78(<=65解除) 冻结追高可显著降低套单均价与回撤
                 if g.overbought_guard_enable and len(sym_bars) >= 7:
@@ -1400,9 +2060,6 @@ class DynamicGridManager(object):
                     continue
 
                 if g.next_open_price == 0:
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
-                    extra = g.effective_step_ticks - g.grid_step_points
-                    step_pts = round_to_tick(base_pts + extra * tick, tick)
                     cand = last_p - step_pts if is_long else last_p + step_pts
                     g.next_open_price = self.next_empty_open_price(cand, is_long, step_pts, tick, g.entries)
                     changed = True
@@ -1467,7 +2124,7 @@ class DynamicGridManager(object):
                         if g.roll_acc_pts >= g.roll_need_pts and give_up >= tick:
                             cand_px = round_to_tick(last_p, tick)
                             if self.count_entries_at_price(g.entries, cand_px, tick) >= 2:
-                                base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
+                                base_pts = self._base_step_pts(g, last_p, tick, tq_sym)
                                 cand_px = self.next_empty_open_price(cand_px, is_long, base_pts, tick, g.entries)
                             g.next_open_price = cand_px
                             if g.open_order_id and not g.open_cancelling:
@@ -1485,9 +2142,16 @@ class DynamicGridManager(object):
                     g.roll_side = ""
                     g.roll_need_pts = 0.0
 
-                # 2. 全仓位真空重排（流速/15m破位/15m超买防追期间冻结；单边区间：做多只拦ceil，做空只拦floor）
+                # 2. 真空重排（受 rearrange_max_occ 上限约束；支持 recenter_with_step 按步长外拉接链）
                 in_band_now = (g.px_ceil is None or last_p <= g.px_ceil) if is_long else (g.px_floor is None or last_p >= g.px_floor)
-                if not chase_frozen and g.rearrange_enable and g.plan_lots > 0 and in_band_now and held + g.lots_per_order <= g.plan_lots:
+                if (
+                    not chase_frozen
+                    and g.rearrange_enable
+                    and g.plan_lots > 0
+                    and occ <= g.rearrange_max_occ + 1e-9
+                    and in_band_now
+                    and held + g.lots_per_order <= g.plan_lots
+                ):
                     no_fill_sec = (now_ms - g.last_fill_ms) / 1000.0
                     cool_sec = (now_ms - g.last_rearrange_ms) / 1000.0
                     vac = 8.0 * tick
@@ -1498,7 +2162,10 @@ class DynamicGridManager(object):
                         and no_fill_sec >= g.no_fill_rearrange_sec
                         and cool_sec >= 60.0
                     ):
-                        target_open = round_to_tick(ask1 if is_long else bid1, tick)
+                        if g.recenter_with_step:
+                            target_open = round_to_tick((last_p - step_pts) if is_long else (last_p + step_pts), tick)
+                        else:
+                            target_open = round_to_tick(ask1 if is_long else bid1, tick)
                         pulls_toward = (target_open > g.next_open_price) if is_long else (target_open < g.next_open_price)
                         if pulls_toward and self.count_entries_at_price(g.entries, target_open, tick) < 2:
                             g.next_open_price = target_open
@@ -1510,7 +2177,8 @@ class DynamicGridManager(object):
                                     g.open_order_price = None
                                 else:
                                     g.open_cancelling = True
-                            g.last_event = f"[真空重排] 持仓{round(occ * 100)}%且{g.no_fill_rearrange_sec}s真空，拉远单至对手价 {target_open:.1f} 接链"
+                            mode_tag = "基准格" if g.recenter_with_step else "对手价"
+                            g.last_event = f"[真空重排] 持仓{round(occ * 100)}%且{g.no_fill_rearrange_sec}s真空，拉远单至{mode_tag} {target_open:.1f} 接链"
                             changed = True
 
                 # 3. 维护每笔持仓的止盈排队挂单（近端止盈优先 + close_px防瞬时吃单 + 指数退避）
@@ -1581,7 +2249,7 @@ class DynamicGridManager(object):
                         e.tp_price = tp_px
                         changed = True
 
-                # 4. 维护开仓挂单（流速/15m破位期间暂停新开 + 隐身盘口触价 + 跳3格 + 单价硬上限<=2笔）
+                # 4. 维护开仓挂单（流速/破位/跳空/均线/熔断/尾盘期间暂停新开 + 隐身盘口触价 + 跳3格 + 单价硬上限<=2笔）
                 if pause_open or g.open_cancelling:
                     if pause_open and g.open_order_id and not g.open_cancelling:
                         if self._cancel_oid(api, g.open_order_id):
@@ -1592,26 +2260,17 @@ class DynamicGridManager(object):
                         changed = True
                     continue
                 if self.count_entries_at_price(g.entries, g.next_open_price, tick) >= 2:
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
-                    extra = g.effective_step_ticks - g.grid_step_points
-                    step_pts = round_to_tick(base_pts + extra * tick, tick)
                     g.next_open_price = self.next_empty_open_price(g.next_open_price, is_long, step_pts, tick, g.entries)
                     changed = True
 
                 open_px = round_to_tick(g.next_open_price, tick)
                 # 若待开仓位滞留在价格上限/下限之外，且当前现价已回到有效区间内，立即将其拉回区间内接链
                 if is_long and g.px_ceil is not None and open_px > g.px_ceil + tick * 0.4 and last_p <= g.px_ceil:
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
-                    extra = g.effective_step_ticks - g.grid_step_points
-                    step_pts = round_to_tick(base_pts + extra * tick, tick)
                     anchor = round_to_tick(min(last_p, g.px_ceil), tick)
                     g.next_open_price = self.next_empty_open_price(anchor, True, step_pts, tick, g.entries)
                     open_px = round_to_tick(g.next_open_price, tick)
                     changed = True
                 elif (not is_long) and g.px_floor is not None and open_px < g.px_floor - tick * 0.4 and last_p >= g.px_floor:
-                    base_pts = max(tick, round_to_tick(float(g.grid_step_points), tick))
-                    extra = g.effective_step_ticks - g.grid_step_points
-                    step_pts = round_to_tick(base_pts + extra * tick, tick)
                     anchor = round_to_tick(max(last_p, g.px_floor), tick)
                     g.next_open_price = self.next_empty_open_price(anchor, False, step_pts, tick, g.entries)
                     open_px = round_to_tick(g.next_open_price, tick)

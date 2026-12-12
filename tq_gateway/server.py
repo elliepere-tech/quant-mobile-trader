@@ -273,6 +273,39 @@ class TqGatewayCore:
         except Exception:
             return None
 
+    def _warmup_15m_klines(self, api: Any) -> None:
+        """启动预热：对启用 15m ATR 或双均线过滤的合约拉取历史已收盘 15 分钟 K 线。"""
+        need_syms: List[str] = []
+        for g in self.dynamic_grids.strategies:
+            if g.ema_slow_15m > 0 or g.ema_fast_15m > 0 or g.atr_step_mult > 0 or g.atr_tp_mult > 0 or g.atr_rf_mult > 0:
+                tq_sym = resolve_tq_symbol(g.symbol)
+                if tq_sym not in need_syms:
+                    need_syms.append(tq_sym)
+        for sym in need_syms:
+            try:
+                df = api.get_kline_serial(sym, duration_seconds=900, data_length=1200)
+                if df is None or not hasattr(df, "iloc") or len(df) < 2:
+                    continue
+                bars: List[List[float]] = []
+                closed_df = df.iloc[:-1]
+                for i in range(len(closed_df)):
+                    row = closed_df.iloc[i]
+                    c_val = float(row["close"])
+                    if math.isnan(c_val) or c_val <= 0:
+                        continue
+                    dt_ns = int(row["datetime"])
+                    b_id = dt_ns // 1_000_000_000 // 900
+                    o_val = float(row["open"])
+                    h_val = float(row["high"])
+                    l_val = float(row["low"])
+                    if math.isnan(o_val) or math.isnan(h_val) or math.isnan(l_val):
+                        continue
+                    bars.append([b_id, o_val, h_val, l_val, c_val])
+                if bars:
+                    self.dynamic_grids.seed_15m_bars(sym, bars)
+            except Exception:
+                pass
+
     def _run_tq_loop(self) -> None:
         while self._running:
             api: Any = None
@@ -296,6 +329,7 @@ class TqGatewayCore:
                     raise RuntimeError("未能订阅到任何有效合约，请检查合约代码")
 
                 self.symbols = valid_symbols
+                self._warmup_15m_klines(api)
                 account = api.get_account()
                 orders_map = api.get_order()
                 trades_map = api.get_trade() if hasattr(api, "get_trade") else {}

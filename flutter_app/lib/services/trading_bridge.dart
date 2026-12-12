@@ -1426,7 +1426,17 @@ class TradingController extends ChangeNotifier {
       return m.isNotEmpty ? m.first.lastPrice : fallback;
     }
 
-    AdvancedGridStrategy mk(String id, String sym, String name, String dir, int step, String note) {
+    AdvancedGridStrategy mk(
+      String id,
+      String sym,
+      String name,
+      String dir,
+      int step,
+      String note, {
+      int planLots = 100,
+      int sellGap = 7,
+      int buyGap = 5,
+    }) {
       final isLong = dir == 'Long';
       final p = qOf(sym, 3420.0);
       return AdvancedGridStrategy(
@@ -1434,19 +1444,19 @@ class TradingController extends ChangeNotifier {
         symbol: sym,
         name: name,
         direction: dir,
-        planLots: 100,
+        planLots: planLots,
         lotsPerOrder: 1,
         gridStepPoints: step,
-        sellGap: 7,
-        buyGap: 5,
+        sellGap: sellGap,
+        buyGap: buyGap,
         gearEnable: true,
         stepWidenEnable: true,
         pxFloor: null,
         pxCeil: null,
         active: false,
         nextOpenPrice: isLong ? p - step : p + step,
-        activeSellGap: isLong ? 7 : 6,
-        activeBuyGap: isLong ? 6 : 7,
+        activeSellGap: isLong ? sellGap : buyGap,
+        activeBuyGap: isLong ? buyGap : sellGap,
         effectiveStepTicks: step,
         entries: const [],
         pairCount: 0,
@@ -1460,8 +1470,50 @@ class TradingController extends ChangeNotifier {
       mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 4, 'p2705 专属 · 2t默认步长'),
       mk('STR_Y_LONG', 'DCE.y2705', 'LongY2705 做多动态网格', 'Long', 4, 'y2705 专属 · 2t默认步长'),
       mk('STR_Y_SHORT', 'DCE.y2705', 'ShortY2705 做空动态网格', 'Short', 4, 'y2705 专属 · 2t默认步长'),
-      mk('STR_AG_LONG', 'SHFE.ag2703', 'ag2703 白银做多动态网格', 'Long', 3, 'ag2703 专属 · 单击修改参数'),
-      mk('STR_AG_SHORT', 'SHFE.ag2703', 'ag2703 白银做空动态网格', 'Short', 3, 'ag2703 专属 · 单击修改参数'),
+      mk(
+        'STR_AG_LONG',
+        'SHFE.ag2703',
+        'ag2703 白银20手做多(震荡脉冲)',
+        'Long',
+        10,
+        'ag2703 20手主力 · 10t/12.5bp+ATR · 底部震荡脉冲版',
+        planLots: 20,
+        sellGap: 17,
+        buyGap: 12,
+      ),
+      mk(
+        'STR_AG_SHORT',
+        'SHFE.ag2703',
+        'ag2703 白银20手做空(震荡脉冲)',
+        'Short',
+        10,
+        'ag2703 20手主力 · 对称档位17/12t+ATR · 底部震荡脉冲版',
+        planLots: 20,
+        sellGap: 17,
+        buyGap: 12,
+      ),
+      mk(
+        'STR_AG15_LONG',
+        'SHFE.ag2703',
+        'ag2703 白银15手做多(宽格低回撤)',
+        'Long',
+        12,
+        'ag2703 15手低回撤 · 12t/15bp+ATR · 底部震荡脉冲版',
+        planLots: 15,
+        sellGap: 20,
+        buyGap: 14,
+      ),
+      mk(
+        'STR_AG15_SHORT',
+        'SHFE.ag2703',
+        'ag2703 白银15手做空(宽格低回撤)',
+        'Short',
+        12,
+        'ag2703 15手低回撤 · 对称档位20/14t+ATR · 底部震荡脉冲版',
+        planLots: 15,
+        sellGap: 20,
+        buyGap: 14,
+      ),
     ]);
     _advGridSeq = 10;
   }
