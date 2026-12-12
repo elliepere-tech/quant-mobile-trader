@@ -29,6 +29,13 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
   String? _lastSymbol;
   bool _autoCenter = true;
   double _dragAccum = 0.0;
+  final ScrollController _splitScrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _splitScrollCtrl.dispose();
+    super.dispose();
+  }
 
   void _ensureCenter(QuoteTick quote, double tick) {
     if (_lastSymbol != quote.symbol) {
@@ -913,21 +920,25 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFD32F2F),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                         ),
-                        child: Text('买入做多 $_volume手', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        child: const Text('买入', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       ElevatedButton(
                         onPressed: () => _submitAtPrice('Sell', selPx),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF00897B),
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                         ),
-                        child: Text('卖出做空 $_volume手', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                        child: const Text('卖出', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
                       ),
                       const SizedBox(height: 6),
                       Row(
@@ -985,10 +996,35 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('价格(可上下滑)', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
-                            Text('网格(1)/盘口', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
+                            Text('价格', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
+                            const SizedBox(width: 4),
+                            Text('网格(1)', style: TextStyle(fontSize: 9.5, color: pal.textSecondary)),
+                            const Spacer(),
+                            InkWell(
+                              onTap: () {
+                                setState(() => _selectedPx = _roundTick(quote.lastPrice, tick));
+                                if (_splitScrollCtrl.hasClients) {
+                                  final target = (sellKeys.length * 29.0 - 108.0)
+                                      .clamp(0.0, _splitScrollCtrl.position.maxScrollExtent);
+                                  _splitScrollCtrl.animateTo(
+                                    target,
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOut,
+                                  );
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(4),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1F2B44),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.4)),
+                                ),
+                                child: const Text('居中', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF93C5FD))),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -996,6 +1032,7 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                       SizedBox(
                         height: 256,
                         child: ListView(
+                          controller: _splitScrollCtrl,
                           padding: const EdgeInsets.only(top: 4),
                           children: [
                             for (final k in sellKeys) buildDepthRow(k, true),

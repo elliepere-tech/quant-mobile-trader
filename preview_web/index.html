@@ -1864,6 +1864,17 @@ function recenterDom() {
   if (q && q.last) state.domCenter = Math.round(q.last / inst.tick) * inst.tick;
   render();
 }
+function recenterSplitDom() {
+  const q = state.quotes[state.symbol];
+  const inst = getInst(state.symbol);
+  if (q && q.last) state.domSelectedPx = Math.round(q.last / inst.tick) * inst.tick;
+  render();
+  const list = document.getElementById('splitDepthList');
+  const row = document.getElementById('splitLastRow');
+  if (list && row) {
+    list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 2 + row.clientHeight / 2);
+  }
+}
 
 function shiftDomCenter(stepCount) {
   const inst = getInst(state.symbol);
@@ -2052,20 +2063,21 @@ function renderTradeTab(box, q) {
               `<button class="icon-btn" style="flex:1;padding:5px 0;font-size:11px;${vol===v?'background:var(--pri);color:#fff;font-weight:700':''}" onclick="state.orderVol=${v};render()">${v}手</button>`
             ).join('')}
           </div>
-          <button class="btn btn-buy" style="padding:11px 6px;font-size:13px;font-weight:800;border-radius:7px" onclick="domOrder('Buy',${selPx})">买入做多 ${vol}手</button>
-          <button class="btn btn-sell" style="padding:11px 6px;font-size:13px;font-weight:800;border-radius:7px" onclick="domOrder('Sell',${selPx})">卖出做空 ${vol}手</button>
+          <button class="btn btn-buy" style="padding:8px 6px;font-size:12.5px;font-weight:800;border-radius:6px" onclick="domOrder('Buy',${selPx})">买入</button>
+          <button class="btn btn-sell" style="padding:8px 6px;font-size:12.5px;font-weight:800;border-radius:6px" onclick="domOrder('Sell',${selPx})">卖出</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
             <button class="icon-btn" style="padding:6px 2px;font-size:10.5px" onclick="domCloseAll()">平净仓</button>
             <button class="icon-btn" style="padding:6px 2px;font-size:10.5px;color:#fca5a5" onclick="cancelAllDom()">全撤(${workingOrders.length})</button>
           </div>
         </div>
         <div style="background:#0f1624;border:1px solid var(--line);border-radius:8px;padding:6px">
-          <div style="display:flex;justify-content:space-between;font-size:9.5px;color:var(--mut);padding:0 4px 4px;border-bottom:1px solid var(--line)">
-            <span>价格(可上下滑)</span><span>网格(1)/盘口</span>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:var(--mut);padding:0 4px 4px;border-bottom:1px solid var(--line)">
+            <span>价格 · 网格(1)</span>
+            <button class="icon-btn" onclick="recenterSplitDom()" style="padding:1px 6px;font-size:9.5px;color:#93c5fd;border-color:rgba(59,130,246,0.45);background:#1f2b44">居中</button>
           </div>
-          <div style="max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px">
+          <div id="splitDepthList" style="max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px">
             <div>${sellDepth.map(px => renderDepthRow(px, true)).join('')}</div>
-            <div onclick="state.domSelectedPx=${q.last};render()" style="position:sticky;top:0;bottom:0;z-index:2;text-align:center;padding:5px 4px;margin:3px 0;border-radius:5px;background:#3b2108;border:1px solid #fbbf24;font-weight:800;font-size:13px;color:#fbbf24;cursor:pointer">● 现价 ${q.last}</div>
+            <div id="splitLastRow" onclick="state.domSelectedPx=${q.last};render()" style="position:sticky;top:0;bottom:0;z-index:2;text-align:center;padding:5px 4px;margin:3px 0;border-radius:5px;background:#3b2108;border:1px solid #fbbf24;font-weight:800;font-size:13px;color:#fbbf24;cursor:pointer">● 现价 ${q.last}</div>
             <div>${buyDepth.map(px => renderDepthRow(px, false)).join('')}</div>
           </div>
         </div>

@@ -29,8 +29,8 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.51';
-  static const int currentBuild = 53;
+  static const String currentVersion = '0.2.52';
+  static const int currentBuild = 54;
 
   static const String defaultCheckUrl =
       'http://111.229.101.39/quant-mobile/release/version.json';
