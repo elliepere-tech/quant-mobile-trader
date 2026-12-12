@@ -1962,17 +1962,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(color: const Color(0xFF243047)),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
                                       children: [
                                         Text(
                                           _auctionSession == 'morning' ? '昨夜收' : '昨收',
-                                          style: TextStyle(fontSize: 10, color: pal.textSecondary),
+                                          style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
                                         ),
+                                        const SizedBox(width: 6),
                                         Text(
                                           pc?.toStringAsFixed(0) ?? '-',
                                           style: const TextStyle(
-                                            fontSize: 15,
+                                            fontSize: 14.5,
                                             fontWeight: FontWeight.bold,
                                             color: Color(0xFFFBBF24),
                                             fontFeatures: [FontFeature.tabularFigures()],

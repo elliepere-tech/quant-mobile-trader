@@ -2250,9 +2250,9 @@ function renderNightAuctionTab(box) {
                 手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:38px;padding:2px 4px;font-size:11px">
               </span>
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-start;background:#161e2e;border:1px solid #243047;border-radius:6px;padding:4px 8px;margin-bottom:6px">
-              <span style="font-size:10px;color:var(--mut);line-height:1.1">${sess==='morning'?'昨夜收':'昨收'}</span>
-              <b style="font-size:15px;color:#fbbf24;line-height:1.2;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
+            <div style="display:flex;align-items:baseline;gap:6px;background:#161e2e;border:1px solid #243047;border-radius:6px;padding:3px 8px;margin-bottom:6px">
+              <span style="font-size:10.5px;color:var(--mut)">${sess==='morning'?'昨夜收':'昨收'}</span>
+              <b style="font-size:14.5px;color:#fbbf24;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
               <div class="na-wheel-box" style="padding:6px">
