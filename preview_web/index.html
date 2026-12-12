@@ -299,6 +299,42 @@
       </div>
     </div>
   </div>
+  <!-- 竞价品种参数竖向数字轮盘弹窗 -->
+  <div class="modal-bg" id="naWheelModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <b id="naWheelTitle" style="font-size:14px">设置竞价参数</b>
+        <button class="icon-btn" onclick="closeNaWheelModal()">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+        <div>
+          <div class="small" style="text-align:center;margin-bottom:4px;font-weight:700">步长(点)</div>
+          <div class="na-wheel-box"><div class="na-wheel-wrap" style="height:110px">
+            <div class="na-wheel-band" style="top:44px;background:rgba(59,130,246,0.2);border:1px solid rgba(59,130,246,0.5)"></div>
+            <div class="na-wheel" id="naM_step" style="height:110px;padding:44px 0" onscroll="onNaModalWheel('step',this)"></div>
+          </div></div>
+        </div>
+        <div>
+          <div class="small" style="text-align:center;margin-bottom:4px;font-weight:700">档数</div>
+          <div class="na-wheel-box"><div class="na-wheel-wrap" style="height:110px">
+            <div class="na-wheel-band" style="top:44px;background:rgba(59,130,246,0.2);border:1px solid rgba(59,130,246,0.5)"></div>
+            <div class="na-wheel" id="naM_lv" style="height:110px;padding:44px 0" onscroll="onNaModalWheel('lv',this)"></div>
+          </div></div>
+        </div>
+        <div>
+          <div class="small" style="text-align:center;margin-bottom:4px;font-weight:700">每档手数</div>
+          <div class="na-wheel-box"><div class="na-wheel-wrap" style="height:110px">
+            <div class="na-wheel-band" style="top:44px;background:rgba(59,130,246,0.2);border:1px solid rgba(59,130,246,0.5)"></div>
+            <div class="na-wheel" id="naM_lots" style="height:110px;padding:44px 0" onscroll="onNaModalWheel('lots',this)"></div>
+          </div></div>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:0">
+        <button class="btn btn-c2" onclick="closeNaWheelModal()">取消</button>
+        <button class="btn btn-pri" onclick="confirmNaWheelModal()">确定</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="side-help">
@@ -998,34 +1034,50 @@ function applyTqSnapshot(d) {
     if (!state.naSessionManual && d.night_auction.default_expanded) {
       state.naSession = d.night_auction.default_expanded;
     }
-    if (incomingM && typeof incomingM === 'object') {
-      if (state.naCfgExpanded && state.naSession === 'morning' && state.morningAuction) {
-        state.morningAuction = Object.assign({}, incomingM, {
-          place_time: state.morningAuction.place_time,
-          open_time: state.morningAuction.open_time,
-          deadline_sec: state.morningAuction.deadline_sec,
-          step: state.morningAuction.step,
-          levels: state.morningAuction.levels,
-          exits: state.morningAuction.exits,
-          split: state.morningAuction.split,
-        });
-      } else {
-        state.morningAuction = Object.assign({}, state.morningAuction || {}, incomingM);
+    const mergeAuctionDraft = (cur, inc) => {
+      if (!cur || (!state.naDirty && !state.naCfgExpanded)) {
+        return Object.assign({}, cur || {}, inc);
       }
-    }
-    if (state.naCfgExpanded && state.naSession === 'night' && state.nightAuction) {
-      state.nightAuction = Object.assign({}, incomingN, {
-        place_time: state.nightAuction.place_time,
-        open_time: state.nightAuction.open_time,
-        deadline_sec: state.nightAuction.deadline_sec,
-        step: state.nightAuction.step,
-        levels: state.nightAuction.levels,
-        exits: state.nightAuction.exits,
-        split: state.nightAuction.split,
+      const curBySym = {};
+      (cur.items || []).forEach(it => {
+        const k = String(it.symbol || '').split('.').pop();
+        curBySym[k] = it;
       });
-    } else {
-      state.nightAuction = Object.assign({}, state.nightAuction, incomingN);
+      const mergedItems = (inc.items || []).map(it => {
+        const k = String(it.symbol || '').split('.').pop();
+        const local = curBySym[k];
+        if (!local) return it;
+        const pc = it.placed_pc ?? it.pre_close;
+        return Object.assign({}, it, {
+          enabled: local.enabled,
+          buy_off: local.buy_off,
+          sell_off: local.sell_off,
+          step: local.step,
+          levels: local.levels,
+          lots: local.lots,
+          buy_start: (!it.placed && pc != null) ? pc + local.buy_off : it.buy_start,
+          sell_start: (!it.placed && pc != null) ? pc + local.sell_off : it.sell_start,
+        });
+      });
+      return Object.assign({}, inc, {
+        place_time: cur.place_time,
+        open_time: cur.open_time,
+        deadline_sec: cur.deadline_sec,
+        step: cur.step,
+        levels: cur.levels,
+        exits: cur.exits,
+        split: cur.split,
+        items: mergedItems,
+      });
+    };
+    if (incomingM && typeof incomingM === 'object') {
+      state.morningAuction = (state.naSession === 'morning')
+        ? mergeAuctionDraft(state.morningAuction, incomingM)
+        : Object.assign({}, state.morningAuction || {}, incomingM);
     }
+    state.nightAuction = (state.naSession !== 'morning')
+      ? mergeAuctionDraft(state.nightAuction, incomingN)
+      : Object.assign({}, state.nightAuction, incomingN);
   }
 }
 
@@ -1421,6 +1473,7 @@ function getAuctionModel(sess) {
 function selectNaSession(sess) {
   state.naSessionManual = true;
   state.naSession = sess;
+  state.naDirty = false;
   state.naCfgExpanded = false;
   render();
 }
@@ -1510,6 +1563,7 @@ function saveNightAuctionCfg() {
     if (en !== undefined) it.enabled = en;
     if (it.pre_close != null) { it.buy_start = it.pre_close + it.buy_off; it.sell_start = it.pre_close + it.sell_off; }
   });
+  state.naDirty = false;
   state.naCfgExpanded = false;
   const cfgPayload = {
     session: sess,
@@ -1560,10 +1614,12 @@ function initNaWheels() {
 }
 
 function onNaSliderInput(idx, side, val) {
-  const it = state.nightAuction.items[idx];
+  const na = getAuctionModel(state.naSession || 'night');
+  const it = na.items[idx];
   if (!it) return;
   const num = parseInt(val, 10);
   if (!Number.isFinite(num)) return;
+  state.naDirty = true;
   if (side === 'buy') it.buy_off = num;
   else it.sell_off = num;
   const pc = it.placed_pc ?? it.pre_close;
@@ -1577,6 +1633,57 @@ function onNaSliderInput(idx, side, val) {
     const px = pc != null ? ` @ ${Math.round(pc + num)}` : '';
     lbl.textContent = `${sign}${num}${px}`;
   }
+}
+
+let _naModalState = { idx: -1, step: 1, lv: 5, lots: 5 };
+function _fillModalWheel(id, maxVal, curVal) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let html = '';
+  for (let v = 1; v <= maxVal; v++) {
+    html += `<div class="na-wheel-item ${v===curVal?'active':''}" style="${v===curVal?'color:#93c5fd':''}" onclick="this.parentElement.scrollTop=${(v-1)*22}">${v}</div>`;
+  }
+  el.innerHTML = html;
+  el.scrollTop = (Math.max(1, curVal) - 1) * 22;
+}
+function openNaWheelModal(idx) {
+  const na = getAuctionModel(state.naSession || 'night');
+  const it = na.items[idx];
+  if (!it) return;
+  const s = Math.max(1, Math.min(50, Number(it.step ?? na.step ?? 1)));
+  const l = Math.max(1, Math.min(20, Number(it.levels ?? na.levels ?? 5)));
+  const lo = Math.max(1, Math.min(100, Number(it.lots ?? 5)));
+  _naModalState = { idx, step: s, lv: l, lots: lo };
+  const shortSym = String(it.symbol || '').includes('.') ? String(it.symbol).split('.').pop() : it.symbol;
+  document.getElementById('naWheelTitle').textContent = `设置 ${shortSym} 竞价参数`;
+  _fillModalWheel('naM_step', 50, s);
+  _fillModalWheel('naM_lv', 20, l);
+  _fillModalWheel('naM_lots', 100, lo);
+  document.getElementById('naWheelModal').classList.add('open');
+}
+function onNaModalWheel(kind, el) {
+  const v = Math.max(1, Math.round(el.scrollTop / 22) + 1);
+  _naModalState[kind] = v;
+  el.querySelectorAll('.na-wheel-item').forEach((n, i) => {
+    const active = (i + 1) === v;
+    n.classList.toggle('active', active);
+    n.style.color = active ? '#93c5fd' : '';
+  });
+}
+function closeNaWheelModal() {
+  document.getElementById('naWheelModal').classList.remove('open');
+}
+function confirmNaWheelModal() {
+  const na = getAuctionModel(state.naSession || 'night');
+  const it = na.items[_naModalState.idx];
+  if (it) {
+    it.step = _naModalState.step;
+    it.levels = _naModalState.lv;
+    it.lots = _naModalState.lots;
+    state.naDirty = true;
+  }
+  closeNaWheelModal();
+  render();
 }
 
 function toggleNaLadder(sym) {
@@ -2241,18 +2348,17 @@ function renderNightAuctionTab(box) {
           const bPx = pc != null ? ` @ ${Math.round(pc + bOff)}` : '';
           const sPx = pc != null ? ` @ ${Math.round(pc + sOff)}` : '';
           return `<div style="background:#0e1420;border:1px solid #243047;border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
               <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px;flex-shrink:0">
               <b style="font-size:12.5px;white-space:nowrap">${String(it.symbol||'').includes('.')?String(it.symbol).split('.').pop():it.symbol}</b>
-              <span style="margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--mut);white-space:nowrap">
-                步<input type="number" id="naStep_${idx}" value="${itStep}" min="1" max="50" style="width:36px;padding:2px 4px;font-size:11px">
-                档<input type="number" id="naLv_${idx}" value="${itLevels}" min="1" max="20" style="width:34px;padding:2px 4px;font-size:11px">
-                手<input type="number" id="naL_${idx}" value="${it.lots}" min="1" max="500" style="width:38px;padding:2px 4px;font-size:11px">
-              </span>
-            </div>
-            <div style="display:flex;align-items:baseline;gap:6px;background:#161e2e;border:1px solid #243047;border-radius:6px;padding:3px 8px;margin-bottom:6px">
-              <span style="font-size:10.5px;color:var(--mut)">${sess==='morning'?'昨夜收':'昨收'}</span>
-              <b style="font-size:14.5px;color:#fbbf24;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
+              <div style="display:flex;flex-direction:column;align-items:center;background:#1e293b;border-radius:5px;padding:2px 6px;line-height:1.1">
+                <span style="font-size:9.5px;color:#fbbf24;font-weight:600">${sess==='morning'?'昨夜收':'昨收'}</span>
+                <b style="font-size:13.5px;color:#fbbf24;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
+              </div>
+              <input type="hidden" id="naStep_${idx}" value="${itStep}">
+              <input type="hidden" id="naLv_${idx}" value="${itLevels}">
+              <input type="hidden" id="naL_${idx}" value="${it.lots}">
+              <button class="icon-btn" onclick="openNaWheelModal(${idx})" style="margin-left:auto;background:#1f2b44;border-color:rgba(59,130,246,0.45);color:#93c5fd;font-weight:700;padding:4px 8px;font-size:11px">步${itStep} 档${itLevels} 手${it.lots}</button>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
               <div class="na-wheel-box" style="padding:6px">

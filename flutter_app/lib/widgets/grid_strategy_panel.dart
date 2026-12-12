@@ -1145,81 +1145,100 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
     Future<void> editItemOffsets(int index) async {
       final it = draft.items[index];
-      final buyCtrl = TextEditingController(text: '${it.buyOff == it.buyOff.roundToDouble() ? it.buyOff.toInt() : it.buyOff}');
-      final sellCtrl = TextEditingController(text: '${it.sellOff == it.sellOff.roundToDouble() ? it.sellOff.toInt() : it.sellOff}');
-      final stepCtrl = TextEditingController(text: '${it.step ?? draft.step}');
-      final levelsCtrl = TextEditingController(text: '${it.levels ?? draft.levels}');
-      final lotsCtrl = TextEditingController(text: '${it.lots}');
-      final updated = await showDialog<NightAuctionItem>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('编辑 ${it.symbol} 竞价参数', style: const TextStyle(fontSize: 15)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: buyCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-                  decoration: const InputDecoration(labelText: '买起挂偏离 (正负均可, 如 -40 或 +10)', isDense: true),
+      int curStep = (it.step ?? draft.step).clamp(1, 50);
+      int curLevels = (it.levels ?? draft.levels).clamp(1, 20);
+      int curLots = it.lots.clamp(1, 100);
+      final stepCtrl = FixedExtentScrollController(initialItem: curStep - 1);
+      final lvCtrl = FixedExtentScrollController(initialItem: curLevels - 1);
+      final lotsCtrl = FixedExtentScrollController(initialItem: curLots - 1);
+      final pal = widget.controller.palette;
+      Widget wheelCol(String label, FixedExtentScrollController ctrl, int maxVal, int selVal, ValueChanged<int> onPick) {
+        return Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: pal.textSecondary)),
+              const SizedBox(height: 4),
+              Container(
+                height: 132,
+                decoration: BoxDecoration(
+                  color: pal.cardBg2,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: pal.border),
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: sellCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-                  decoration: const InputDecoration(labelText: '卖起挂偏离 (正负均可, 如 +20 或 -5)', isDense: true),
-                ),
-                const SizedBox(height: 8),
-                Row(
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: stepCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: '步长(点)', isDense: true),
+                    Container(
+                      height: 36,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1F2B44),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.6)),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: levelsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: '档数', isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: lotsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: '每档手数', isDense: true),
+                    ListWheelScrollView.useDelegate(
+                      controller: ctrl,
+                      itemExtent: 36,
+                      physics: const FixedExtentScrollPhysics(),
+                      perspective: 0.003,
+                      onSelectedItemChanged: (idx) => onPick(idx + 1),
+                      childDelegate: ListWheelChildBuilderDelegate(
+                        childCount: maxVal,
+                        builder: (_, idx) {
+                          final v = idx + 1;
+                          final active = v == selVal;
+                          return Center(
+                            child: Text(
+                              '$v',
+                              style: TextStyle(
+                                fontSize: active ? 16 : 13,
+                                fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                                color: active ? const Color(0xFF93C5FD) : pal.textSecondary,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            ElevatedButton(
-              onPressed: () {
-                final bOff = double.tryParse(buyCtrl.text.trim()) ?? it.buyOff;
-                final sOff = double.tryParse(sellCtrl.text.trim()) ?? it.sellOff;
-                final step = (int.tryParse(stepCtrl.text.trim()) ?? (it.step ?? draft.step)).clamp(1, 50);
-                final levels = (int.tryParse(levelsCtrl.text.trim()) ?? (it.levels ?? draft.levels)).clamp(1, 20);
-                final lots = (int.tryParse(lotsCtrl.text.trim()) ?? it.lots).clamp(1, 500);
-                Navigator.pop(ctx, it.copyWith(buyOff: bOff, sellOff: sOff, step: step, levels: levels, lots: lots));
-              },
-              child: const Text('确定'),
+        );
+      }
+      final updated = await showDialog<NightAuctionItem>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            backgroundColor: pal.cardBg,
+            title: Text('设置 ${it.symbol.contains('.') ? it.symbol.split('.').last : it.symbol} 竞价参数', style: TextStyle(fontSize: 15, color: pal.textPrimary)),
+            content: SizedBox(
+              width: 280,
+              child: Row(
+                children: [
+                  wheelCol('步长(点)', stepCtrl, 50, curStep, (v) => setDlg(() => curStep = v)),
+                  const SizedBox(width: 8),
+                  wheelCol('档数', lvCtrl, 20, curLevels, (v) => setDlg(() => curLevels = v)),
+                  const SizedBox(width: 8),
+                  wheelCol('每档手数', lotsCtrl, 100, curLots, (v) => setDlg(() => curLots = v)),
+                ],
+              ),
             ),
-          ],
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, it.copyWith(step: curStep, levels: curLevels, lots: curLots)),
+                child: const Text('确定'),
+              ),
+            ],
+          ),
         ),
       );
-      buyCtrl.dispose();
-      sellCtrl.dispose();
       stepCtrl.dispose();
-      levelsCtrl.dispose();
+      lvCtrl.dispose();
       lotsCtrl.dispose();
       if (updated != null && mounted) {
         final nextItems = List<NightAuctionItem>.from(draft.items);
@@ -1923,20 +1942,48 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         softWrap: false,
                                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: pal.textPrimary),
                                       ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1E293B),
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              _auctionSession == 'morning' ? '昨夜收' : '昨收',
+                                              style: const TextStyle(fontSize: 9.5, height: 1.05, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                                            ),
+                                            Text(
+                                              pc?.toStringAsFixed(0) ?? '-',
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                height: 1.1,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFFFBBF24),
+                                                fontFeatures: [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                       const Spacer(),
                                       InkWell(
                                         onTap: () => editItemOffsets(i),
                                         child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                                           decoration: BoxDecoration(
                                             color: const Color(0xFF1F2B44),
-                                            borderRadius: BorderRadius.circular(4),
+                                            borderRadius: BorderRadius.circular(5),
+                                            border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.4)),
                                           ),
                                           child: Text(
-                                            '$itStep点·$itLevels档·${it.lots}手',
+                                            '步$itStep 档$itLevels 手${it.lots}',
                                             maxLines: 1,
                                             softWrap: false,
-                                            style: const TextStyle(fontSize: 10.5, color: Color(0xFF93C5FD)),
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF93C5FD)),
                                           ),
                                         ),
                                       ),
@@ -1952,37 +1999,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         child: const Icon(Icons.close, size: 15, color: Color(0xFFEF5350)),
                                       ),
                                     ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF161E2E),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFF243047)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                                      textBaseline: TextBaseline.alphabetic,
-                                      children: [
-                                        Text(
-                                          _auctionSession == 'morning' ? '昨夜收' : '昨收',
-                                          style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          pc?.toStringAsFixed(0) ?? '-',
-                                          style: const TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFFFBBF24),
-                                            fontFeatures: [FontFeature.tabularFigures()],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
                                   ),
                                   const SizedBox(height: 6),
                                   // 纵向滚动数字：买起挂（红） & 卖起挂（绿）并排滚轮
