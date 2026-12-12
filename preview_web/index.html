@@ -1882,10 +1882,10 @@ function renderTradeTab(box, q) {
   };
 
   const layoutTabs = [
-    ['E', '方案E·币安/OKX分栏'],
+    ['E', '分栏下单'],
     ['orig', '原版DOM'],
   ].map(([k, lbl]) =>
-    `<button class="icon-btn" onclick="state.domLayout='${k}';render()" style="font-size:10.5px;padding:4px 8px;${domLayout===k?'background:#2563eb;border-color:#3b82f6;color:#fff;font-weight:700':''}">${lbl}</button>`
+    `<button class="icon-btn" onclick="state.domLayout='${k}';render()" style="font-size:11px;padding:3px 9px;${domLayout===k?'background:#1e3a8a;border-color:#2563eb;color:#93c5fd;font-weight:700':''}">${lbl}</button>`
   ).join('');
 
   const keySet = new Set();
@@ -2019,12 +2019,11 @@ function renderTradeTab(box, q) {
   }
 
   box.innerHTML = `
-    <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
-      <button class="icon-btn" style="font-size:11px;padding:3px 9px;background:#1e3a8a;border-color:#2563eb;color:#93c5fd">无限下单 · DOM</button>
+    <div style="display:flex;gap:5px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+      ${layoutTabs}
       <button class="icon-btn" onclick="state.showKline=!state.showKline;render()" style="font-size:11px;padding:3px 9px">${state.showKline ? '收起K线' : '显示K线'}</button>
       <button class="icon-btn" onclick="cycleBgTheme()" style="margin-left:auto;font-size:11px;padding:3px 9px">🎨 ${themeLabel}</button>
     </div>
-    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">${layoutTabs}</div>
     ${state.showKline ? `<div class="card" style="padding:6px;margin-bottom:6px"><canvas id="kline" width="356" height="165"></canvas></div>` : ''}
     <div class="card" style="padding:8px">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11.5px">
