@@ -61,6 +61,11 @@
     flex-shrink: 0;
     position: relative;
   }
+  @media (max-width: 520px) {
+    body { padding: 0; gap: 0; }
+    .phone { width: 100%; max-width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+    .side-help { display: none; }
+  }
   .appbar {
     background: var(--card);
     padding: 10px 12px;
@@ -1694,9 +1699,10 @@ function render() {
 
   document.getElementById('symStrip').innerHTML = INSTRUMENTS.map(i => {
     const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
+    const sName = i.symbol.includes('.') ? i.symbol.split('.').pop() : i.symbol;
     return `<div class="sym-chip ${i.symbol === state.symbol ? 'active' : ''}" onclick="selectSym('${i.symbol}')">
-      <b>${i.symbol}</b><span class="${q.chg >= 0 ? 'up' : 'dn'}">${q.last}</span></div>`;
-  }).join('') + `<div class="sym-chip" style="border-color:var(--pri);color:var(--acc)" onclick="openContractModal()"><b>+ 合约</b></div>`;
+      <b>${sName}</b><span class="${q.chg >= 0 ? 'up' : 'dn'}">${q.last}</span></div>`;
+  }).join('') + `<div class="sym-chip" style="border-color:var(--pri);color:var(--acc);flex-shrink:0" onclick="openContractModal()"><b>+ 合约</b></div>`;
 
   const inst = getInst(state.symbol);
   const q = state.quotes[state.symbol] || { last: 0, chg: 0, pct: 0, asks: [], bids: [] };
@@ -2276,7 +2282,7 @@ function renderNightAuctionTab(box) {
         }).join('')}
         <div class="row" style="margin-top:6px">
           <input type="text" id="naNewSym" placeholder="新增品种 如 m2705">
-          <button class="icon-btn" onclick="addNightAuctionSym()">+ 添加</button>
+          <button class="icon-btn" style="white-space:nowrap;flex-shrink:0;padding:5px 10px" onclick="addNightAuctionSym()">+ 添加</button>
         </div>
         <button class="btn btn-pri" onclick="saveNightAuctionCfg()">💾 保存竞价策略配置</button>
       </div>`;
@@ -2527,7 +2533,8 @@ function drawKline() {
   }
   const pad = Math.max((maxP - minP) * 0.08, 1);
   minP -= pad; maxP += pad;
-  const yOf = p => H - ((p - minP) / (maxP - minP)) * H;
+  const padY = 12;
+  const yOf = p => H - padY - ((p - minP) / (maxP - minP)) * (H - padY * 2);
 
   ctx.strokeStyle = '#1e2433'; ctx.lineWidth = 1; ctx.fillStyle = '#7b849b'; ctx.font = '10px monospace';
   for (let i = 0; i <= 4; i++) {
