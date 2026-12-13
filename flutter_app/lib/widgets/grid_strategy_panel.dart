@@ -686,6 +686,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
+                title: const Text('全天候收盘不停机 (次节自动接续)', style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  '开启后收盘仅撤单待机、保留启动状态，下一交易节(21:01/09:01)自动恢复挂单',
+                  style: TextStyle(fontSize: 10, color: widget.controller.palette.textSecondary),
+                ),
+                value: g.keepActiveAfterClose,
+                onChanged: (v) => widget.controller.updateAdvancedGrid(
+                  g.id,
+                  g.copyWith(keepActiveAfterClose: v),
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
                 title: const Text('全仓位真空重排 (60s无成交 + 上下8t真空)', style: TextStyle(fontSize: 12)),
                 subtitle: Text(
                   '只要未满仓(含40%~60%中仓)且上下8tick无单，拉远端开仓单至对手价成交接链；不动套单（已重排 ${g.rearrangeCount}次）',

@@ -354,6 +354,7 @@ class AdvancedGridStrategy {
   final bool rearrangeFullEnable; // 是否允许满套对手价重排（默认false，可通过strategies.json热更新）
   final int noFillRearrangeSec; // 无成交重排超时秒数（默认60s）
   final bool autoSessionEnable; // 按期货交易时段自动停开（日盘09:00-15:00/夜盘21:00-23:00）
+  final bool keepActiveAfterClose; // 全天候收盘不停机（14:59撤单待机、21:01/09:01自动恢复）
   final bool overboughtGuardEnable; // 15m RSI6>=78 短线超买冻结追高（<=65解除）
   final bool overboughtPaused;
   final double? pxFloor;
@@ -395,6 +396,7 @@ class AdvancedGridStrategy {
     this.rearrangeFullEnable = false,
     this.noFillRearrangeSec = 60,
     this.autoSessionEnable = true,
+    this.keepActiveAfterClose = false,
     this.overboughtGuardEnable = true,
     this.overboughtPaused = false,
     required this.pxFloor,
@@ -442,6 +444,7 @@ class AdvancedGridStrategy {
       rearrangeFullEnable: (j['rearrange_full_enable'] ?? j['rearrangeFullEnable']) as bool? ?? false,
       noFillRearrangeSec: (j['no_fill_rearrange_sec'] as num? ?? j['noFillRearrangeSec'] as num?)?.toInt() ?? 60,
       autoSessionEnable: (j['auto_session_enable'] ?? j['autoSessionEnable']) as bool? ?? true,
+      keepActiveAfterClose: (j['keep_active_after_close'] ?? j['keepActiveAfterClose']) as bool? ?? false,
       overboughtGuardEnable: (j['overbought_guard_enable'] ?? j['overboughtGuardEnable']) as bool? ?? true,
       overboughtPaused: (j['overbought_paused'] ?? j['overboughtPaused']) as bool? ?? false,
       pxFloor: (j['px_floor'] as num? ?? j['pxFloor'] as num?)?.toDouble(),
@@ -486,6 +489,7 @@ class AdvancedGridStrategy {
         'rearrange_full_enable': rearrangeFullEnable,
         'no_fill_rearrange_sec': noFillRearrangeSec,
         'auto_session_enable': autoSessionEnable,
+        'keep_active_after_close': keepActiveAfterClose,
         'overbought_guard_enable': overboughtGuardEnable,
         'px_floor': pxFloor,
         'px_ceil': pxCeil,
@@ -509,6 +513,7 @@ class AdvancedGridStrategy {
     bool? rearrangeFullEnable,
     int? noFillRearrangeSec,
     bool? autoSessionEnable,
+    bool? keepActiveAfterClose,
     bool? overboughtGuardEnable,
     bool? overboughtPaused,
     double? pxFloor,
@@ -550,6 +555,7 @@ class AdvancedGridStrategy {
         rearrangeFullEnable: rearrangeFullEnable ?? this.rearrangeFullEnable,
         noFillRearrangeSec: noFillRearrangeSec ?? this.noFillRearrangeSec,
         autoSessionEnable: autoSessionEnable ?? this.autoSessionEnable,
+        keepActiveAfterClose: keepActiveAfterClose ?? this.keepActiveAfterClose,
         overboughtGuardEnable: overboughtGuardEnable ?? this.overboughtGuardEnable,
         overboughtPaused: overboughtPaused ?? this.overboughtPaused,
         pxFloor: clearFloor ? null : (pxFloor ?? this.pxFloor),

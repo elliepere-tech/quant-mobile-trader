@@ -1250,6 +1250,7 @@ class TradingController extends ChangeNotifier {
       final rearrFullOn = m['rearrangeFullEnable'] as bool? ?? false;
       final noFillSec = (m['noFillRearrangeSec'] as num?)?.toInt() ?? 60;
       final autoSessOn = m['autoSessionEnable'] as bool? ?? true;
+      final keepActiveOn = m['keepActiveAfterClose'] as bool? ?? false;
 
       if (idx >= 0) {
         final cur = advancedGrids[idx];
@@ -1272,6 +1273,7 @@ class TradingController extends ChangeNotifier {
           rearrangeFullEnable: rearrFullOn,
           noFillRearrangeSec: noFillSec,
           autoSessionEnable: autoSessOn,
+          keepActiveAfterClose: keepActiveOn,
           activeSellGap: effSGap,
           activeBuyGap: effBGap,
           effectiveStepTicks: effStep,
@@ -1298,6 +1300,7 @@ class TradingController extends ChangeNotifier {
           rearrangeFullEnable: rearrFullOn,
           noFillRearrangeSec: noFillSec,
           autoSessionEnable: autoSessOn,
+          keepActiveAfterClose: keepActiveOn,
           pxFloor: null,
           pxCeil: null,
           active: false,
@@ -1446,6 +1449,7 @@ class TradingController extends ChangeNotifier {
       int planLots = 100,
       int sellGap = 7,
       int buyGap = 5,
+      bool keepActiveAfterClose = false,
     }) {
       final isLong = dir == 'Long';
       final p = qOf(sym, 3420.0);
@@ -1461,6 +1465,7 @@ class TradingController extends ChangeNotifier {
         buyGap: buyGap,
         gearEnable: true,
         stepWidenEnable: true,
+        keepActiveAfterClose: keepActiveAfterClose,
         pxFloor: null,
         pxCeil: null,
         active: false,
@@ -1534,6 +1539,7 @@ class TradingController extends ChangeNotifier {
         planLots: 20,
         sellGap: 32,
         buyGap: 22,
+        keepActiveAfterClose: true,
       ),
       mk(
         'STR_OI_SHORT',
@@ -1545,6 +1551,7 @@ class TradingController extends ChangeNotifier {
         planLots: 20,
         sellGap: 32,
         buyGap: 22,
+        keepActiveAfterClose: true,
       ),
       mk(
         'STR_OI15_LONG',
@@ -1556,6 +1563,7 @@ class TradingController extends ChangeNotifier {
         planLots: 15,
         sellGap: 40,
         buyGap: 28,
+        keepActiveAfterClose: true,
       ),
       mk(
         'STR_OI15_SHORT',
@@ -1567,6 +1575,7 @@ class TradingController extends ChangeNotifier {
         planLots: 15,
         sellGap: 40,
         buyGap: 28,
+        keepActiveAfterClose: true,
       ),
     ]);
     _advGridSeq = 10;
@@ -1880,6 +1889,7 @@ class TradingController extends ChangeNotifier {
           rearrangeFullEnable: local.rearrangeFullEnable,
           noFillRearrangeSec: local.noFillRearrangeSec,
           autoSessionEnable: local.autoSessionEnable,
+          keepActiveAfterClose: local.keepActiveAfterClose,
           overboughtGuardEnable: local.overboughtGuardEnable,
           pxFloor: local.pxFloor,
           pxCeil: local.pxCeil,
