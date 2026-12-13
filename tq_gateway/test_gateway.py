@@ -675,7 +675,7 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 15, 9, 5, 0))
     check("开盘大跳空(120bp >= 80bp)冻结开新仓20分钟", ag_g.gap_hold_until > datetime(2026, 12, 15, 9, 5, 0).timestamp() and ag_g.open_order_id is None)
 
-    # Rule O: 菜籽油 CZCE.OI701 双预设校验 (20手主力平衡 + 15手低回撤 + 仅空仓重锚 + 夜盘22:57只平不开)
+    # Rule O: 菜籽油 CZCE.OI701 双预设校验 (20手主力平衡 + 15手低回撤 + 仅空仓重锚 + 夜盘22:57只平不开 + 全天候开关)
     oi_l = ag_mgr.find("STR_OI_LONG")
     oi_s = ag_mgr.find("STR_OI_SHORT")
     oi15_l = ag_mgr.find("STR_OI15_LONG")
@@ -699,6 +699,14 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     oi_api.get_position("CZCE.OI701").open_price_long = 9778.0
     oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 14, 22, 57, 0))
     check("菜籽油夜盘尾盘(22:57)触发只平不开(撤开仓单保留CLOSE止盈)", oi_g.open_order_id is None and oi_g.entries[0].tp_order_id is not None)
+    # 14:59 白盘收盘：keep_active_after_close=True 时仅撤单待机、保持 active=True，次节/夜盘自动恢复
+    oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 14, 14, 59, 0))
+    check("keepActiveAfterClose=True 时 14:59 撤单待机但不停机", oi_g.active is True and oi_g.open_order_id is None and oi_g.entries[0].tp_order_id is None)
+    oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 14, 21, 2, 0))
+    check("keepActiveAfterClose=True 在 21:02 自动恢复挂回止盈与开仓单", oi_g.active is True and oi_g.entries[0].tp_order_id is not None and oi_g.open_order_id is not None)
+    oi_g.keep_active_after_close = False
+    oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 15, 14, 59, 5))
+    check("关闭全天候(keepActiveAfterClose=False)14:59按原规则自动停机", oi_g.active is False)
 
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:

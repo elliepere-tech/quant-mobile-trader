@@ -186,6 +186,7 @@ class DynamicGridStrategy:
     gap_freeze_bps: float = 0.0
     gap_freeze_min: int = 20
     pre_close_no_open_min: int = 0
+    keep_active_after_close: bool = False
 
     # Runtime state
     next_open_price: float = 0.0
@@ -276,6 +277,7 @@ class DynamicGridStrategy:
             "gap_freeze_bps": self.gap_freeze_bps,
             "gap_freeze_min": self.gap_freeze_min,
             "pre_close_no_open_min": self.pre_close_no_open_min,
+            "keep_active_after_close": self.keep_active_after_close,
             "trend_paused": self.trend_paused,
             "bubble_paused": self.bubble_paused,
             "port_stop_count": self.port_stop_count,
@@ -350,6 +352,7 @@ class DynamicGridStrategy:
             gap_freeze_bps=max(0.0, safe_float(d.get("gap_freeze_bps", d.get("gapFreezeBps")), 0.0)),
             gap_freeze_min=max(0, safe_int(d.get("gap_freeze_min", d.get("gapFreezeMin")), 20)),
             pre_close_no_open_min=max(0, safe_int(d.get("pre_close_no_open_min", d.get("preCloseNoOpenMin")), 0)),
+            keep_active_after_close=bool(d.get("keep_active_after_close", d.get("keepActiveAfterClose", False))),
             port_stop_count=max(0, safe_int(d.get("port_stop_count", d.get("portStopCount")), 0)),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
@@ -494,6 +497,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "ag2703 20手主力 · 10t/12.5bp+ATR · 底部震荡脉冲版",
     },
     {
@@ -537,6 +541,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "ag2703 20手主力 · 对称档位17/12t+ATR · 底部震荡脉冲版",
     },
     {
@@ -580,6 +585,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "ag2703 15手低回撤 · 12t/15bp+ATR · 底部震荡脉冲版",
     },
     {
@@ -623,6 +629,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "ag2703 15手低回撤 · 对称档位20/14t+ATR · 底部震荡脉冲版",
     },
     {
@@ -666,6 +673,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "OI701 20手主力平衡 · 16t/17bp+ATR · 5d/25d均线150bp过滤",
     },
     {
@@ -709,6 +717,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "OI701 20手主力平衡 · 对称档位32/22t+ATR · 5d/25d均线150bp过滤",
     },
     {
@@ -752,6 +761,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "OI701 15手低回撤 · 20t/21bp+ATR · 5d/25d均线150bp过滤",
     },
     {
@@ -795,6 +805,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeBps": 80.0,
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
         "lastEvent": "OI701 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤",
     },
 ]
@@ -1248,6 +1259,7 @@ class DynamicGridManager(object):
                 ("recenter_with_step", "recenterWithStep"),
                 ("trend_open_filter", "trendOpenFilter"),
                 ("stop_wait_trend", "stopWaitTrend"),
+                ("keep_active_after_close", "keepActiveAfterClose"),
             ):
                 if py_k in payload or js_k in payload:
                     setattr(g, py_k, bool(payload.get(py_k, payload.get(js_k))))
@@ -1848,7 +1860,7 @@ class DynamicGridManager(object):
                 if auction_blocking or (g.auto_session_enable and not is_in_trading_session(g.symbol, dt)):
                     c = self._cancel_strategy_orders(api, g)
                     g.last_fill_ms = now_ms  # 重置真空计时
-                    if not auction_blocking and dt.hour == 14 and dt.minute >= 59:
+                    if not auction_blocking and dt.hour == 14 and dt.minute >= 59 and not g.keep_active_after_close:
                         g.active = False
                         g.last_event = "[白盘收盘停止] 已撤单停机，下个交易日请手动开启"
                         changed = True
