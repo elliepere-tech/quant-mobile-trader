@@ -29,7 +29,7 @@ class SavedUpdateConfig {
 }
 
 class AppUpdater {
-  static const String currentVersion = '0.2.52';
+  static const String currentVersion = '0.2.53';
   static const int currentBuild = 54;
 
   static const String defaultCheckUrl =
