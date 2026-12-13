@@ -864,16 +864,16 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF1E293B),
+                                color: pal.isLight ? const Color(0xFFFEF3C7) : const Color(0xFF1E293B),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 _fmtPx(selPx, tick),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
-                                  color: Color(0xFFFFCA28),
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  color: pal.isLight ? const Color(0xFFB45309) : const Color(0xFFFFCA28),
+                                  fontFeatures: const [FontFeature.tabularFigures()],
                                 ),
                               ),
                             ),
@@ -1018,11 +1018,11 @@ class _DomOrderPanelState extends State<DomOrderPanel> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1F2B44),
+                                  color: pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF1F2B44),
                                   borderRadius: BorderRadius.circular(4),
                                   border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.4)),
                                 ),
-                                child: const Text('居中', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF93C5FD))),
+                                child: Text('居中', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: pal.isLight ? const Color(0xFF1D4ED8) : const Color(0xFF93C5FD))),
                               ),
                             ),
                           ],

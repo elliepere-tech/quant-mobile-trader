@@ -2253,7 +2253,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                             child: Container(
                               padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
                               decoration: BoxDecoration(
-                                color: pal.cardBg2,
+                                color: pal.isLight ? Colors.white : pal.cardBg2,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: it.enabled ? pal.border : pal.border.withOpacity(0.4)),
                               ),
@@ -2288,7 +2288,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFF1E293B),
+                                          color: pal.isLight ? const Color(0xFFFEF3C7) : const Color(0xFF1E293B),
                                           borderRadius: BorderRadius.circular(5),
                                         ),
                                         child: Column(
@@ -2296,16 +2296,16 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                           children: [
                                             Text(
                                               _auctionSession == 'morning' ? '昨夜收' : '昨收',
-                                              style: const TextStyle(fontSize: 9.5, height: 1.05, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                                              style: TextStyle(fontSize: 9.5, height: 1.05, fontWeight: FontWeight.w600, color: pal.isLight ? const Color(0xFFB45309) : const Color(0xFFFBBF24)),
                                             ),
                                             Text(
                                               pc?.toStringAsFixed(0) ?? '-',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 13.5,
                                                 height: 1.1,
                                                 fontWeight: FontWeight.bold,
-                                                color: Color(0xFFFBBF24),
-                                                fontFeatures: [FontFeature.tabularFigures()],
+                                                color: pal.isLight ? const Color(0xFFB45309) : const Color(0xFFFBBF24),
+                                                fontFeatures: const [FontFeature.tabularFigures()],
                                               ),
                                             ),
                                           ],
@@ -2317,7 +2317,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                                           decoration: BoxDecoration(
-                                            color: const Color(0xFF1F2B44),
+                                            color: pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF1F2B44),
                                             borderRadius: BorderRadius.circular(5),
                                             border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.4)),
                                           ),

@@ -485,7 +485,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: _showKlineInTrade ? const Color(0xFF1F2B44) : pal.cardBg,
+                  color: _showKlineInTrade ? (pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF1F2B44)) : pal.cardBg,
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: pal.border),
                 ),
@@ -573,10 +573,10 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1F2B44),
+                                  color: pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF1F2B44),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
-                                child: const Text('反手', style: TextStyle(fontSize: 9.5, color: Color(0xFF93C5FD))),
+                                child: Text('反手', style: TextStyle(fontSize: 9.5, color: pal.isLight ? const Color(0xFF1D4ED8) : const Color(0xFF93C5FD))),
                               ),
                             ),
                           ],
