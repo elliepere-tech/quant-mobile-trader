@@ -260,21 +260,52 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          Wrap(
-            spacing: 10,
-            runSpacing: 2,
+          Row(
             children: [
-              Text(
-                '策略持仓: 多$stratLong/空$stratShort',
-                style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: pal.cardBg2,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Text(
+                    '策略 多$stratLong / 空$stratShort',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
-              Text(
-                '账户持仓: 多$acctLong/空$acctShort',
-                style: TextStyle(fontSize: 10.5, color: pal.textSecondary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: pal.cardBg2,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Text(
+                    '账户 多$acctLong / 空$acctShort',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
-              Text(
-                '在途: $workingOrders笔',
-                style: TextStyle(fontSize: 10.5, color: isLive ? const Color(0xFFFF8A80) : const Color(0xFF38BDF8)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                  color: pal.cardBg2,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Text(
+                  '在途 $workingOrders笔',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: isLive ? const Color(0xFFEF4444) : const Color(0xFF0EA5E9),
+                  ),
+                ),
               ),
             ],
           ),
@@ -340,14 +371,18 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     final askStr = (q != null && q.asks.isNotEmpty) ? q.asks.first.price.toStringAsFixed(0) : '--';
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: pal.cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: anyActive ? const Color(0xFF1D6FF2).withOpacity(0.7) : pal.border,
+          color: anyActive ? const Color(0xFF2563EB).withOpacity(0.65) : pal.border,
+          width: anyActive ? 1.3 : 1.0,
         ),
+        boxShadow: pal.isLight
+            ? [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8, offset: const Offset(0, 2))]
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,11 +397,11 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     shortSym,
                     maxLines: 1,
                     softWrap: false,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.2, color: pal.textPrimary),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               ElevatedButton(
                 onPressed: () {
                   final target = !bothActive;
@@ -374,19 +409,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   widget.controller.toggleAdvancedGrid(shortG.id, active: target);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: bothActive ? const Color(0xFF37474F) : const Color(0xFF1D6FF2),
+                  elevation: 0,
+                  backgroundColor: bothActive ? const Color(0xFF475569) : const Color(0xFF2563EB),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: const Size(0, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
                 child: Text(
                   bothActive ? '双向停止' : '双向启动',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 5),
               Builder(builder: (context) {
                 final pairAllWeather = bothActive && longG.keepActiveAfterClose && shortG.keepActiveAfterClose;
                 return OutlinedButton(
@@ -398,23 +434,23 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                         }
                       : null,
                   style: OutlinedButton.styleFrom(
-                    backgroundColor: pairAllWeather ? const Color(0xFF1D4ED8) : pal.cardBg2,
+                    backgroundColor: pairAllWeather ? const Color(0xFF0284C7) : pal.cardBg2,
                     disabledBackgroundColor: pal.cardBg2,
                     foregroundColor: pairAllWeather ? Colors.white : pal.textPrimary,
-                    disabledForegroundColor: pal.textSecondary,
-                    side: BorderSide(color: pairAllWeather ? const Color(0xFF60A5FA) : pal.border),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                    minimumSize: Size.zero,
+                    disabledForegroundColor: pal.textSecondary.withOpacity(0.65),
+                    side: BorderSide(color: pairAllWeather ? const Color(0xFF38BDF8) : pal.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    minimumSize: const Size(0, 28),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   child: Text(
                     pairAllWeather ? '全天候 ✓' : '全天候',
-                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                   ),
                 );
               }),
-              const SizedBox(width: 4),
+              const SizedBox(width: 5),
               OutlinedButton(
                 onPressed: () => setState(() {
                   if (collapsed) {
@@ -424,29 +460,42 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   }
                 }),
                 style: OutlinedButton.styleFrom(
+                  backgroundColor: pal.cardBg2,
                   foregroundColor: pal.textSecondary,
                   side: BorderSide(color: pal.border),
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                  minimumSize: const Size(0, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                child: Text(
-                  collapsed ? '▼ 展开' : '▲ 收起',
-                  style: const TextStyle(fontSize: 10.5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(collapsed ? Icons.expand_more : Icons.expand_less, size: 14),
+                    const SizedBox(width: 1),
+                    Text(collapsed ? '展开' : '收起', style: const TextStyle(fontSize: 11)),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 5),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '现价 $lastStr ($bidStr/$askStr) · 多${longG.heldLots}/空${shortG.heldLots}手 · ${longG.planLots}+${shortG.planLots}',
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(fontSize: 11.5, color: pal.textSecondary),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: pal.cardBg2.withOpacity(0.75),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '现价 $lastStr ($bidStr/$askStr)  ·  持仓 多${longG.heldLots}/空${shortG.heldLots}手  ·  计划 ${longG.planLots}+${shortG.planLots}',
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
+              ),
             ),
           ),
           if (!collapsed) ...[
@@ -471,10 +520,10 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         decoration: BoxDecoration(
-          color: pal.scaffoldBg.withOpacity(0.55),
+          color: pal.isLight ? const Color(0xFFF8FAFC) : pal.scaffoldBg.withOpacity(0.6),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: g.active ? const Color(0xFF4FC3F7).withOpacity(0.55) : pal.border.withOpacity(0.7),
+            color: g.active ? const Color(0xFF38BDF8).withOpacity(0.65) : pal.border.withOpacity(0.75),
           ),
         ),
         child: Column(

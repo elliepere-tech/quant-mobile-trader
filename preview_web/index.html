@@ -2705,14 +2705,14 @@ function renderStrategyZone(box) {
             <div class="small" style="color:#94a3b8;margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear}</div>
           </div>`;
         };
-        return `<div class="card" style="border-color:${anyActive?'rgba(29,111,242,0.7)':'var(--line)'};margin-bottom:10px">
-          <div style="display:flex;align-items:center;gap:6px">
-            <b style="font-size:15px;flex:1">${shortSym}</b>
-            <button class="icon-btn" style="background:${bothActive?'#37474f':'#1d6ff2'};color:#fff;border:none;padding:5px 10px;border-radius:8px;font-weight:700;font-size:12px" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
-            <button class="icon-btn" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="padding:5px 9px;border-radius:8px;font-size:11.5px;font-weight:600;background:${pairAllWeather?'#1d4ed8':'#1e293b'};color:${bothActive?(pairAllWeather?'#fff':'#cbd5e1'):'#64748b'};border:1px solid ${pairAllWeather?'#60a5fa':'#334155'};opacity:${bothActive?'1':'0.55'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'全天候 ✓':'全天候'}</button>
-            <button class="icon-btn" style="padding:5px 9px;border-radius:8px;font-size:11.5px" onclick="togglePairCollapse('${k}')">${collapsed?'▼ 展开':'▲ 收起'}</button>
+        return `<div class="card" style="border-color:${anyActive?'rgba(37,99,235,0.68)':'var(--line)'};border-radius:14px;padding:13px;margin-bottom:12px">
+          <div style="display:flex;align-items:center;gap:5px">
+            <b style="font-size:15.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${shortSym}</b>
+            <button class="icon-btn" style="background:${bothActive?'#475569':'#2563eb'};color:#fff;border:none;height:28px;padding:0 10px;border-radius:8px;font-weight:700;font-size:11.5px;white-space:nowrap" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
+            <button class="icon-btn" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#64748b'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.65'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'全天候 ✓':'全天候'}</button>
+            <button class="icon-btn" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;white-space:nowrap" onclick="togglePairCollapse('${k}')">${collapsed?'▾ 展开':'▴ 收起'}</button>
           </div>
-          <div class="small" style="color:#94a3b8;margin-top:4px">现价 ${lastPx} (${bid1}/${ask1}) · 多${heldL}/空${heldS}手 · ${longS.plan}+${shortS.plan}</div>
+          <div class="small" style="color:#94a3b8;margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">现价 ${lastPx} (${bid1}/${ask1})  ·  持仓 多${heldL}/空${heldS}手  ·  计划 ${longS.plan}+${shortS.plan}</div>
           ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
         </div>`;
       }
