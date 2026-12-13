@@ -291,7 +291,7 @@
       <div class="row"><input type="password" id="tqToken" placeholder="云端 Token (链接已含可留空)"></div>
       <div class="row"><input type="text" id="tqUser" placeholder="天勤账号(服务端已配可留空)"></div>
       <div class="row"><input type="password" id="tqPass" placeholder="天勤密码(服务端已配可留空)"></div>
-      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SHFE.ag2703,CZCE.OI701" placeholder="订阅合约(逗号分隔)"></div>
+      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SHFE.ag2703,CZCE.OI705" placeholder="订阅合约(逗号分隔)"></div>
       <div id="tqMsg" class="small" style="color:var(--warn);margin-bottom:8px;min-height:14px"></div>
       <div class="row">
         <button class="btn btn-c2" onclick="disconnectTq()">断开切回本地</button>
@@ -351,7 +351,7 @@ let INSTRUMENTS = [
   { symbol: 'DCE.p2705', name: '棕榈油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8948 },
   { symbol: 'DCE.y2705', name: '豆油2705', tick: 2, mult: 10, margin: 0.10, fee: 2.5, base: 8356 },
   { symbol: 'SHFE.ag2703', name: '沪银主力2703', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 10954 },
-  { symbol: 'CZCE.OI701', name: '菜籽油2701', tick: 1, mult: 10, margin: 0.10, fee: 2.0, base: 9778 },
+  { symbol: 'CZCE.OI705', name: '菜籽油2705', tick: 1, mult: 10, margin: 0.10, fee: 2.0, base: 9778 },
 ];
 
 const state = {
@@ -619,8 +619,8 @@ const state = {
     {
       id: 'STR_OI_LONG',
       type: 'adv',
-      name: 'OI701 菜籽油20手做多(宽格平衡)',
-      symbol: 'CZCE.OI701',
+      name: 'OI705 菜籽油20手做多(宽格平衡)',
+      symbol: 'CZCE.OI705',
       dir: 'Long',
       plan: 20,
       lot: 1,
@@ -639,13 +639,13 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'OI701 20手主力平衡 · 16t/17bp+ATR · 5d/25d均线150bp过滤',
+      lastEvent: 'OI705 20手主力平衡 · 16t/17bp+ATR · 5d/25d均线150bp过滤',
     },
     {
       id: 'STR_OI_SHORT',
       type: 'adv',
-      name: 'OI701 菜籽油20手做空(宽格平衡)',
-      symbol: 'CZCE.OI701',
+      name: 'OI705 菜籽油20手做空(宽格平衡)',
+      symbol: 'CZCE.OI705',
       dir: 'Short',
       plan: 20,
       lot: 1,
@@ -664,13 +664,13 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'OI701 20手主力平衡 · 对称档位32/22t+ATR · 5d/25d均线150bp过滤',
+      lastEvent: 'OI705 20手主力平衡 · 对称档位32/22t+ATR · 5d/25d均线150bp过滤',
     },
     {
       id: 'STR_OI15_LONG',
       type: 'adv',
-      name: 'OI701 菜籽油15手做多(超宽低回撤)',
-      symbol: 'CZCE.OI701',
+      name: 'OI705 菜籽油15手做多(超宽低回撤)',
+      symbol: 'CZCE.OI705',
       dir: 'Long',
       plan: 15,
       lot: 1,
@@ -689,13 +689,13 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'OI701 15手低回撤 · 20t/21bp+ATR · 5d/25d均线150bp过滤',
+      lastEvent: 'OI705 15手低回撤 · 20t/21bp+ATR · 5d/25d均线150bp过滤',
     },
     {
       id: 'STR_OI15_SHORT',
       type: 'adv',
-      name: 'OI701 菜籽油15手做空(超宽低回撤)',
-      symbol: 'CZCE.OI701',
+      name: 'OI705 菜籽油15手做空(超宽低回撤)',
+      symbol: 'CZCE.OI705',
       dir: 'Short',
       plan: 15,
       lot: 1,
@@ -714,7 +714,7 @@ const state = {
       entries: [],
       pairCount: 0,
       realizedPts: 0,
-      lastEvent: 'OI701 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤',
+      lastEvent: 'OI705 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤',
     },
   ],
 };

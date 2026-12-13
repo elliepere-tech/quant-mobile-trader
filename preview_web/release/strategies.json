@@ -1,6 +1,6 @@
 {
   "strategy_version": "2026.12.13.2",
-  "notes": "p2705/y2705 保持原2t/100手规则不变；白银 ag2703 按底部震荡+偶尔脉冲预设双版本；菜籽油 CZCE.OI701 预设20手主力平衡版(16t/32-22t)与15手低回撤版(20t/40-28t)，均配对称档位+ATR自适应+仅空仓重锚+5d/25d均线150bp过滤+80bp跳空冻结+3m尾盘禁开",
+  "notes": "p2705/y2705 保持原2t/100手规则不变；白银 ag2703 按底部震荡+偶尔脉冲预设双版本；菜籽油 CZCE.OI705 预设20手主力平衡版(16t/32-22t)与15手低回撤版(20t/40-28t)，均配对称档位+ATR自适应+仅空仓重锚+5d/25d均线150bp过滤+80bp跳空冻结+3m尾盘禁开",
   "rules": {
     "stealthOpen": true,
     "flowDodgeTicks": 6,
@@ -319,8 +319,8 @@
     },
     {
       "id": "STR_OI_LONG",
-      "symbol": "CZCE.OI701",
-      "name": "OI701 菜籽油20手做多(宽格平衡)",
+      "symbol": "CZCE.OI705",
+      "name": "OI705 菜籽油20手做多(宽格平衡)",
       "direction": "Long",
       "planLots": 20,
       "lotsPerOrder": 1,
@@ -366,8 +366,8 @@
     },
     {
       "id": "STR_OI_SHORT",
-      "symbol": "CZCE.OI701",
-      "name": "OI701 菜籽油20手做空(宽格平衡)",
+      "symbol": "CZCE.OI705",
+      "name": "OI705 菜籽油20手做空(宽格平衡)",
       "direction": "Short",
       "planLots": 20,
       "lotsPerOrder": 1,
@@ -413,8 +413,8 @@
     },
     {
       "id": "STR_OI15_LONG",
-      "symbol": "CZCE.OI701",
-      "name": "OI701 菜籽油15手做多(超宽低回撤)",
+      "symbol": "CZCE.OI705",
+      "name": "OI705 菜籽油15手做多(超宽低回撤)",
       "direction": "Long",
       "planLots": 15,
       "lotsPerOrder": 1,
@@ -460,8 +460,8 @@
     },
     {
       "id": "STR_OI15_SHORT",
-      "symbol": "CZCE.OI701",
-      "name": "OI701 菜籽油15手做空(超宽低回撤)",
+      "symbol": "CZCE.OI705",
+      "name": "OI705 菜籽油15手做空(超宽低回撤)",
       "direction": "Short",
       "planLots": 15,
       "lotsPerOrder": 1,
