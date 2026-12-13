@@ -445,7 +445,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   child: Text(
-                    pairAllWeather ? '全天候 ✓' : '全天候',
+                    pairAllWeather ? '⚡全天候 ✓' : '⚡全天候',
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                   ),
                 );
@@ -463,19 +463,12 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   backgroundColor: pal.cardBg2,
                   foregroundColor: pal.textSecondary,
                   side: BorderSide(color: pal.border),
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  minimumSize: const Size(28, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(collapsed ? Icons.expand_more : Icons.expand_less, size: 14),
-                    const SizedBox(width: 1),
-                    Text(collapsed ? '展开' : '收起', style: const TextStyle(fontSize: 11)),
-                  ],
-                ),
+                child: Icon(collapsed ? Icons.expand_more : Icons.expand_less, size: 16),
               ),
             ],
           ),
