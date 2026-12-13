@@ -282,62 +282,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     );
   }
 
-  Widget _buildMasterAllWeatherBar(List<AdvancedGridStrategy> advGrids) {
-    final pal = widget.controller.palette;
-    final allOn = advGrids.isNotEmpty && advGrids.every((g) => g.keepActiveAfterClose);
-    final onCount = advGrids.where((g) => g.keepActiveAfterClose).length;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: pal.cardBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: allOn ? const Color(0xFF1D6FF2).withOpacity(0.55) : pal.border,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.all_inclusive,
-            size: 15,
-            color: allOn ? const Color(0xFF4FC3F7) : pal.textSecondary,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '全天候总开关 ($onCount/${advGrids.length})',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary),
-                ),
-                Text(
-                  '收盘仅撤单待机，21:01 / 09:01 自动接续运行',
-                  style: TextStyle(fontSize: 10, color: pal.textSecondary),
-                ),
-              ],
-            ),
-          ),
-          Switch(
-            value: allOn,
-            activeColor: const Color(0xFF4ADE80),
-            onChanged: (val) {
-              for (final g in advGrids) {
-                if (g.keepActiveAfterClose != val) {
-                  widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(keepActiveAfterClose: val),
-                  );
-                }
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   String _pairBaseKey(AdvancedGridStrategy g) {
     if (g.id.endsWith('_LONG')) return g.id.substring(0, g.id.length - 5);
     if (g.id.endsWith('_SHORT')) return g.id.substring(0, g.id.length - 6);
@@ -566,7 +510,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 流速${g.flowDodgeTicks}t',
+              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
               style: TextStyle(fontSize: 11, color: pal.textSecondary),
             ),
           ],
