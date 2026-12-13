@@ -39,3 +39,13 @@
 - **方案 B：15手宽格低回撤版（`STR_AG15_LONG` / `STR_AG15_SHORT`）**
   - 500日回测：`+978,754 元`，最大回撤仅 `785,784 元`，年化 `27.88%`，Sharpe `0.77`，推荐单边备资约 `175.5 万`。
   - 参数：`planLots=15`, `gridStepPoints=12`, `stepBps=15.0`, `atrStepMult=0.65`（当前生效步长 ≈ `38 点`），对称档位 `sellGap=20 / buyGap=14`, `tpGapBps=26.0 / refillGapBps=18.0`, `atrTpMult=1.30 / atrRfMult=0.80`（当前基准止盈 `76 点` / 回补 `47 点`），其余动态调档（`3x`）与脉冲/熔断风控同方案 A。
+
+## 6. 菜籽油 `CZCE.OI701` 宽格平衡·低回撤双预设（已写入默认策略表，随时可跑）
+- **合约前提**：`CZCE.OI701`（`price_tick=1.0`, `volume_multiple=10.0`, 交易所手续费 `2.0 元/手`, 交易所保证金 `7%` / 实盘按 `10%` 估算；夜盘 `21:00-23:00`，每天约 `22.7` 根 15m K 线，5d/25d 双均线对应 `emaFast15m=115 / emaSlow15m=575`）。现价约 `9,778`，`ATR15m ≈ 23.9`，`EMA5d` 与 `EMA25d` 差 `-112.7bp`（处于 `±150bp` 震荡带宽内）。
+- **核心风控规则**：`rearrangeMaxOcc=0.0`（仅空仓按步长退格重锚）、`portStopBps=0.0`（菜籽油具备显著区间均值回归特征，不设地板强平熔断）、`emaFast15m=115 / emaSlow15m=575 / trendBandBps=150.0 / trendOpenFilter=true`、`flowDodgeTicks=12 / atrFlowMult=0.40`（5s 校准 `0.1%` 脉冲阈值）、`gapFreezeBps=80.0 / gapFreezeMin=20`、`preCloseNoOpenMin=3`。
+- **方案 A：20手主力平衡版（`STR_OI_LONG` / `STR_OI_SHORT`）**
+  - 500日比例复权回测：`+355,578 元`，最大回撤 `97,862 元`，年化 `57.3%`（10% 保证金）/ `72.1%`（7% 保证金），Sharpe `1.31`，Calmar `1.82`，推荐单边备资约 `31 万`；`2tick+2x` 压力测试仍达 `+267,660 元`（年化 `40.0%`）。
+  - 参数：`planLots=20`, `gridStepPoints=16`, `stepBps=17.0`, `atrStepMult=0.65`（当前生效步长 `17 点`），对称档位 `sellGap=32 / buyGap=22`, `tpGapBps=34.0 / refillGapBps=23.0`, `atrTpMult=1.28 / atrRfMult=0.88`（当前基准止盈 `33 点` / 回补 `22 点`），`wideGearScale=3.0`。
+- **方案 B：15手超宽低回撤版（`STR_OI15_LONG` / `STR_OI15_SHORT`）**
+  - 500日比例复权回测：`+227,680 元`，最大回撤仅 `83,164 元`，年化 `47.0%`，Sharpe `1.09`，Calmar `1.37`，推荐单边备资约 `24.2 万`；`2tick+2x` 压测 `+243,874 元`（年化 `50.6%`），单合约 219 日与近 26 日 5s 均稳健正收益。
+  - 参数：`planLots=15`, `gridStepPoints=20`, `stepBps=21.0`, `atrStepMult=0.80`（当前生效步长 `21 点`），对称档位 `sellGap=40 / buyGap=28`, `tpGapBps=42.0 / refillGapBps=29.0`, `atrTpMult=1.60 / atrRfMult=1.10`（当前基准止盈 `41 点` / 回补 `28 点`），其余风控同方案 A。

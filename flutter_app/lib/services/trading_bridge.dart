@@ -328,6 +328,15 @@ class LocalDartFallbackBackend implements TradingBackend {
       marginRate: 0.12,
       commissionPerLot: 6.0,
     ),
+    const Instrument(
+      symbol: 'CZCE.OI701',
+      name: '菜籽油2701',
+      exchange: 'CZCE',
+      tickSize: 1.0,
+      multiplier: 10.0,
+      marginRate: 0.10,
+      commissionPerLot: 2.0,
+    ),
   ];
 
   final Map<String, QuoteTick> _quotes = {};
@@ -349,6 +358,7 @@ class LocalDartFallbackBackend implements TradingBackend {
       'DCE.p2705': 8948.0,
       'DCE.y2705': 8356.0,
       'SHFE.ag2703': 10954.0,
+      'CZCE.OI701': 9778.0,
     };
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final inst in _instruments) {
@@ -1513,6 +1523,50 @@ class TradingController extends ChangeNotifier {
         planLots: 15,
         sellGap: 20,
         buyGap: 14,
+      ),
+      mk(
+        'STR_OI_LONG',
+        'CZCE.OI701',
+        'OI701 菜籽油20手做多(宽格平衡)',
+        'Long',
+        16,
+        'OI701 20手主力平衡 · 16t/17bp+ATR · 5d/25d均线150bp过滤',
+        planLots: 20,
+        sellGap: 32,
+        buyGap: 22,
+      ),
+      mk(
+        'STR_OI_SHORT',
+        'CZCE.OI701',
+        'OI701 菜籽油20手做空(宽格平衡)',
+        'Short',
+        16,
+        'OI701 20手主力平衡 · 对称档位32/22t+ATR · 5d/25d均线150bp过滤',
+        planLots: 20,
+        sellGap: 32,
+        buyGap: 22,
+      ),
+      mk(
+        'STR_OI15_LONG',
+        'CZCE.OI701',
+        'OI701 菜籽油15手做多(超宽低回撤)',
+        'Long',
+        20,
+        'OI701 15手低回撤 · 20t/21bp+ATR · 5d/25d均线150bp过滤',
+        planLots: 15,
+        sellGap: 40,
+        buyGap: 28,
+      ),
+      mk(
+        'STR_OI15_SHORT',
+        'CZCE.OI701',
+        'OI701 菜籽油15手做空(超宽低回撤)',
+        'Short',
+        20,
+        'OI701 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤',
+        planLots: 15,
+        sellGap: 40,
+        buyGap: 28,
       ),
     ]);
     _advGridSeq = 10;

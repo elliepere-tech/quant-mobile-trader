@@ -114,6 +114,7 @@ class FakeApi:
             "DCE.p2709": (8900.0, 8900.0, 2.0, 10.0, 9500.0, 8300.0),
             "DCE.SPC y2705&p2705": (-592.0, -590.0, 2.0, 10.0, 0.0, 0.0),
             "SHFE.ag2703": (10954.0, 10950.0, 1.0, 15.0, 12000.0, 9900.0),
+            "CZCE.OI701": (9778.0, 9839.0, 1.0, 10.0, 10430.0, 9248.0),
         }
         for sym, (last_p, pc, tick, mult, up, lo) in specs.items():
             self.quotes[sym] = types.SimpleNamespace(
@@ -674,6 +675,31 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     ag_gap_mgr.evaluate_all(ag_gap_api, ag_gap_api.quotes, now_dt=datetime(2026, 12, 15, 9, 5, 0))
     check("开盘大跳空(120bp >= 80bp)冻结开新仓20分钟", ag_g.gap_hold_until > datetime(2026, 12, 15, 9, 5, 0).timestamp() and ag_g.open_order_id is None)
 
+    # Rule O: 菜籽油 CZCE.OI701 双预设校验 (20手主力平衡 + 15手低回撤 + 仅空仓重锚 + 夜盘22:57只平不开)
+    oi_l = ag_mgr.find("STR_OI_LONG")
+    oi_s = ag_mgr.find("STR_OI_SHORT")
+    oi15_l = ag_mgr.find("STR_OI15_LONG")
+    oi15_s = ag_mgr.find("STR_OI15_SHORT")
+    check(
+        "OI701 双预设已同步(20手16t/32-22 与 15手20t/40-28，仅空仓重锚+5d/25d均线150bp过滤)",
+        oi_l is not None and oi_s is not None and oi15_l is not None and oi15_s is not None
+        and oi_l.plan_lots == 20 and oi15_l.plan_lots == 15
+        and oi_l.rearrange_max_occ == 0.0 and oi_l.port_stop_bps == 0.0
+        and oi_l.ema_fast_15m == 115 and oi_l.ema_slow_15m == 575 and oi_l.trend_band_bps == 150.0,
+    )
+    oi_mgr = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "oi_gap.json"))
+    oi_api = FakeApi()
+    oi_g = oi_mgr.find("STR_OI_LONG")
+    assert oi_g is not None
+    oi_g.stealth_open = False
+    oi_mgr.toggle("STR_OI_LONG", api=oi_api, quotes=oi_api.quotes, desired_active=True)
+    oi_g.entries = [DG.DynamicGridEntry(id=1001, entry_price=9778.0, target_close_price=9811.0, volume=1)]
+    oi_api.get_position("CZCE.OI701").pos_long = 1
+    oi_api.get_position("CZCE.OI701").pos_long_today = 1
+    oi_api.get_position("CZCE.OI701").open_price_long = 9778.0
+    oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 14, 22, 57, 0))
+    check("菜籽油夜盘尾盘(22:57)触发只平不开(撤开仓单保留CLOSE止盈)", oi_g.open_order_id is None and oi_g.entries[0].tp_order_id is not None)
+
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:
     print("\n--- 3. 网关双通道 (8766 Hub + SPC负价差 + tq_config读取) 测试 ---")
@@ -709,11 +735,11 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
     check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
-    check("Snapshot 包含 advanced_grids(8) 与 night_auction(6)", len(snap["advanced_grids"]) == 8 and len(snap["night_auction"]["items"]) == 6)
+    check("Snapshot 包含 advanced_grids(12) 与 night_auction(6)", len(snap["advanced_grids"]) == 12 and len(snap["night_auction"]["items"]) == 6)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 8 and len(hub["advanced_grids"]) == 8 and len(hub["night_auction"]["items"]) == 6)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 12 and len(hub["advanced_grids"]) == 12 and len(hub["night_auction"]["items"]) == 6)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)
