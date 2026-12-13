@@ -2651,9 +2651,9 @@ function renderStrategyZone(box) {
       buckets.get(k).push(s);
     });
     const q = state.quotes?.[state.symbol];
-    const lastPx = q ? Math.round(q.last_price) : '--';
-    const bid1 = q?.bids?.[0] ? Math.round(q.bids[0].price) : '--';
-    const ask1 = q?.asks?.[0] ? Math.round(q.asks[0].price) : '--';
+    const lastPx = (q && Number.isFinite(q.last)) ? Math.round(q.last) : '--';
+    const bid1 = (q?.bids?.[0] && Number.isFinite(q.bids[0].p)) ? Math.round(q.bids[0].p) : '--';
+    const ask1 = (q?.asks?.[0] && Number.isFinite(q.asks[0].p)) ? Math.round(q.asks[0].p) : '--';
     const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
 
     const advHtml = Array.from(buckets.entries()).map(([k, list]) => {
@@ -2727,7 +2727,7 @@ function renderStrategyZone(box) {
       </div>
       ${advScoped.length > 0 ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:8px;border-color:${allWeatherChecked?'rgba(29,111,242,0.55)':'var(--line)'}">
         <div><b style="font-size:12px">全天候总开关 (${allWeatherOnCount}/${advScoped.length})</b><div class="small">收盘仅撤单待机，21:01 / 09:01 自动接续运行</div></div>
-        <input type="checkbox" ${allWeatherChecked?'checked':''} onchange="toggleAllWeatherMaster(this.checked)" style="width:18px;height:18px;accent-color:#4ade80">
+        <button class="icon-btn" style="padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:${allWeatherChecked?'#1d4ed8':'#1e293b'};color:${allWeatherChecked?'#fff':'#94a3b8'};border:1px solid ${allWeatherChecked?'#60a5fa':'#475569'}" onclick="toggleAllWeatherMaster(${!allWeatherChecked})">${allWeatherChecked?'已全开':'全开启'}</button>
       </div>` : ''}
       ${scoped.length === 0
         ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
