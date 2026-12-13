@@ -2564,30 +2564,135 @@ function renderNightAuctionTab(box) {
   initNaWheels();
 }
 
+const _collapsedPairKeys = new Set();
+
+function toggleAllWeatherMaster(checked) {
+  const scoped = state.strategies.filter(s => s.type === 'adv' && s.symbol === state.symbol);
+  scoped.forEach(s => {
+    if (!!s.keepActiveAfterClose !== !!checked) {
+      s.keepActiveAfterClose = !!checked;
+      const inst = getInst(s.symbol);
+      const held = s.entries.reduce((a, b) => a + b.vol, 0);
+      const [sg, bg] = resolveGear(s.dir, s.plan, held, s.gearOn, s.sellGap, s.buyGap);
+      const payload = {
+        id: s.id, symbol: s.symbol, name: s.name, direction: s.dir,
+        plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
+        sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
+        step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
+        roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+        auto_session_enable: s.autoSessionOn !== false,
+        keep_active_after_close: !!s.keepActiveAfterClose,
+        overbought_guard_enable: s.overboughtGuardOn !== false,
+        px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+        active: s.active,
+      };
+      lockAdvLocal(s.id);
+      if (state.tqHubUrl) postHubCmd('/params', payload);
+      else if (state.tqLive && state.tqWs) sendCloudWs({ action: 'update_adv_grid', strategy: payload });
+    }
+  });
+  render();
+}
+
+function toggleSingleAllWeather(id) {
+  const s = state.strategies.find(x => x.id === id);
+  if (!s) return;
+  s.keepActiveAfterClose = !s.keepActiveAfterClose;
+  const payload = {
+    id: s.id, symbol: s.symbol, name: s.name, direction: s.dir,
+    plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
+    sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
+    step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
+    roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+    auto_session_enable: s.autoSessionOn !== false,
+    keep_active_after_close: !!s.keepActiveAfterClose,
+    overbought_guard_enable: s.overboughtGuardOn !== false,
+    px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+    active: s.active,
+  };
+  lockAdvLocal(s.id);
+  if (state.tqHubUrl) postHubCmd('/params', payload);
+  else if (state.tqLive && state.tqWs) sendCloudWs({ action: 'update_adv_grid', strategy: payload });
+  render();
+}
+
+function togglePairActive(longId, shortId, targetActive) {
+  [longId, shortId].forEach(id => {
+    const s = state.strategies.find(x => x.id === id);
+    if (!s) return;
+    s.active = !!targetActive;
+    lockAdvLocal(s.id);
+    if (state.tqHubUrl) postHubCmd('/toggle', { id: s.id, active: s.active });
+    else if (state.tqLive && state.tqWs) sendCloudWs({ action: 'toggle_adv_grid', id: s.id, active: s.active });
+  });
+  render();
+}
+
+function togglePairCollapse(key) {
+  if (_collapsedPairKeys.has(key)) _collapsedPairKeys.delete(key);
+  else _collapsedPairKeys.add(key);
+  render();
+}
+
 function renderStrategyZone(box) {
   // 只展示当前选中合约对应的策略
   const scoped = state.strategies.filter(s => s.symbol === state.symbol);
 
   // 视图 A：当前合约的策略列表（单击任意一条进入参数修改页）
   if (!state.editingId) {
-    box.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <div>
-          <b style="font-size:14px">${state.symbol} 可用策略 (${scoped.length})</b>
-          <div class="small">切换上方合约即可查看对应策略 · 单击改参</div>
-        </div>
-      </div>
-      ${scoped.length === 0
-        ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
-        : scoped.map(s => {
-        const held = s.type === 'adv' ? s.entries.reduce((a, b) => a + b.vol, 0) : 0;
-        const typeTag = s.type === 'adv'
-          ? `<span class="tag ${s.dir==='Long'?'tag-long':'tag-short'}">${s.dir==='Long'?'动态做多':'动态做空'}</span>`
-          : `<span class="tag tag-basic">区间网格</span>`;
+    const advScoped = scoped.filter(s => s.type === 'adv');
+    const basicScoped = scoped.filter(s => s.type !== 'adv');
+    const allWeatherOnCount = advScoped.filter(s => !!s.keepActiveAfterClose).length;
+    const allWeatherChecked = advScoped.length > 0 && allWeatherOnCount === advScoped.length;
+    const buckets = new Map();
+    advScoped.forEach(s => {
+      const k = s.id.endsWith('_LONG') ? s.id.slice(0, -5) : (s.id.endsWith('_SHORT') ? s.id.slice(0, -6) : `${s.symbol}__${s.plan}`);
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(s);
+    });
+    const q = state.quotes?.[state.symbol];
+    const lastPx = q ? Math.round(q.last_price) : '--';
+    const bid1 = q?.bids?.[0] ? Math.round(q.bids[0].price) : '--';
+    const ask1 = q?.asks?.[0] ? Math.round(q.asks[0].price) : '--';
+    const shortSym = state.symbol.includes('.') ? state.symbol.split('.').pop() : state.symbol;
+
+    const advHtml = Array.from(buckets.entries()).map(([k, list]) => {
+      const longS = list.find(x => x.dir === 'Long');
+      const shortS = list.find(x => x.dir === 'Short');
+      if (list.length === 2 && longS && shortS) {
+        const collapsed = _collapsedPairKeys.has(k);
+        const bothActive = !!(longS.active && shortS.active);
+        const anyActive = !!(longS.active || shortS.active);
+        const heldL = longS.entries.reduce((a, b) => a + b.vol, 0);
+        const heldS = shortS.entries.reduce((a, b) => a + b.vol, 0);
+        const legCard = (s, isLong) => {
+          const held = s.entries.reduce((a, b) => a + b.vol, 0);
+          return `<div style="background:rgba(15,23,42,0.55);border:1px solid ${s.active?'rgba(79,195,247,0.55)':'var(--line)'};border-radius:10px;padding:9px 10px;margin-top:8px;cursor:pointer" onclick="openStrategy('${s.id}')">
+            <div style="display:flex;align-items:center;gap:6px">
+              <span style="background:${isLong?'#dc2626':'#10b981'};color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px">${isLong?'做多':'做空'}</span>
+              <button class="icon-btn" style="padding:2px 7px;font-size:10.5px;background:${s.active?'#14532d':'#334155'};color:#fff;border:none;border-radius:5px" onclick="event.stopPropagation();togglePairActive('${s.id}','',${!s.active})">${s.active?'■ 停止':'▶ 启动'}</button>
+              <button class="icon-btn" style="padding:2px 6px;font-size:10px;background:${s.keepActiveAfterClose?'#1d4ed8':'#1e293b'};color:${s.keepActiveAfterClose?'#fff':'#94a3b8'};border:1px solid ${s.keepActiveAfterClose?'#60a5fa':'#475569'};border-radius:5px" onclick="event.stopPropagation();toggleSingleAllWeather('${s.id}')">${s.keepActiveAfterClose?'全天候':'常规'}</button>
+              <b style="font-size:13px;flex:1">${shortSym} ${isLong?'多':'空'}</b>
+              <span class="small" style="color:#38bdf8;font-weight:600">改参 ›</span>
+            </div>
+            <div class="small" style="color:#94a3b8;margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · ${s.keepActiveAfterClose?'全天候':'常规'}</div>
+          </div>`;
+        };
+        return `<div class="card" style="border-color:${anyActive?'rgba(29,111,242,0.7)':'var(--line)'};margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <b style="font-size:15px;flex:1">${shortSym} · 双向</b>
+            <button class="icon-btn" style="background:${bothActive?'#37474f':'#1d6ff2'};color:#fff;border:none;padding:5px 12px;border-radius:8px;font-weight:700;font-size:12px" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
+            <button class="icon-btn" style="padding:5px 9px;border-radius:8px;font-size:11.5px" onclick="togglePairCollapse('${k}')">${collapsed?'▼ 展开':'▲ 收起'}</button>
+          </div>
+          <div class="small" style="color:#94a3b8;margin-top:4px">现价 ${lastPx} (${bid1}/${ask1}) · 多${heldL}/空${heldS}手 · ${longS.plan}+${shortS.plan}</div>
+          ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
+        </div>`;
+      }
+      return list.map(s => {
+        const held = s.entries.reduce((a, b) => a + b.vol, 0);
+        const typeTag = `<span class="tag ${s.dir==='Long'?'tag-long':'tag-short'}">${s.dir==='Long'?'动态做多':'动态做空'}</span>`;
         const runTag = `<span class="tag ${s.active?'tag-run':'tag-stop'}">${s.active?'运行中':'已停止'}</span>`;
-        const meta = s.type === 'adv'
-          ? `计划 ${held}/${s.plan}手 ｜ 间距 ${s.effStepPts}点 ｜ 档位 ${s.activeGear} ｜ 轮次 ${s.pairCount}`
-          : `区间 ${s.lower}~${s.upper} ｜ ${s.gridCount}格 × ${s.lot}手`;
+        const meta = `计划 ${held}/${s.plan}手 ｜ 间距 ${s.effStepPts}点 ｜ 档位 ${s.activeGear} ｜ 轮次 ${s.pairCount}`;
         return `<div class="strategy-item ${s.active?'on':''}" onclick="openStrategy('${s.id}')">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
             <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
@@ -2596,7 +2701,37 @@ function renderStrategyZone(box) {
           <div class="small" style="color:#c9d1d9">${meta}</div>
           <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
         </div>`;
-      }).join('')}
+      }).join('');
+    }).join('');
+
+    const basicHtml = basicScoped.map(s => {
+      const typeTag = `<span class="tag tag-basic">区间网格</span>`;
+      const runTag = `<span class="tag ${s.active?'tag-run':'tag-stop'}">${s.active?'运行中':'已停止'}</span>`;
+      const meta = `区间 ${s.lower}~${s.upper} ｜ ${s.gridCount}格 × ${s.lot}手`;
+      return `<div class="strategy-item ${s.active?'on':''}" onclick="openStrategy('${s.id}')">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+          <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
+          <span class="small" style="color:var(--acc)">改参 ›</span>
+        </div>
+        <div class="small" style="color:#c9d1d9">${meta}</div>
+        <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
+      </div>`;
+    }).join('');
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div>
+          <b style="font-size:14px">${state.symbol} 可用策略 (${scoped.length})</b>
+          <div class="small">切换上方合约即可查看对应策略 · 支持一键双向启停</div>
+        </div>
+      </div>
+      ${advScoped.length > 0 ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:8px;border-color:${allWeatherChecked?'rgba(29,111,242,0.55)':'var(--line)'}">
+        <div><b style="font-size:12px">全天候总开关 (${allWeatherOnCount}/${advScoped.length})</b><div class="small">收盘仅撤单待机，21:01 / 09:01 自动接续运行</div></div>
+        <input type="checkbox" ${allWeatherChecked?'checked':''} onchange="toggleAllWeatherMaster(this.checked)" style="width:18px;height:18px;accent-color:#4ade80">
+      </div>` : ''}
+      ${scoped.length === 0
+        ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
+        : (advHtml + basicHtml)}
     `;
     return;
   }

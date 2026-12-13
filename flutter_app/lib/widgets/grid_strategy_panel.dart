@@ -24,6 +24,7 @@ const String _nightAuctionEditId = '__NIGHT_AUCTION__';
 class _GridStrategyPanelState extends State<GridStrategyPanel> {
   String? _editingId; // null = Strategy List view; non-null = click-to-edit detail view
   String? _expandedAuctionSymbol;
+  final Set<String> _collapsedPairKeys = <String>{};
   Map<String, dynamic>? _lastBacktest;
 
   NightAuctionState? _auctionDraft;
@@ -163,6 +164,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           ],
         ),
         const SizedBox(height: 10),
+        if (advGrids.isNotEmpty) _buildMasterAllWeatherBar(advGrids),
         _buildReconciliationCard(),
         if (advGrids.isEmpty && basicGrids.isEmpty)
           Padding(
@@ -174,7 +176,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ),
             ),
           ),
-        for (final g in advGrids) _buildStrategyListCard(g),
+        ..._buildGroupedAdvCards(advGrids),
         for (final g in basicGrids) _buildBasicListCard(g),
       ],
     );
@@ -281,6 +283,299 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
     );
   }
 
+  Widget _buildMasterAllWeatherBar(List<AdvancedGridStrategy> advGrids) {
+    final pal = widget.controller.palette;
+    final allOn = advGrids.isNotEmpty && advGrids.every((g) => g.keepActiveAfterClose);
+    final onCount = advGrids.where((g) => g.keepActiveAfterClose).length;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: pal.cardBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: allOn ? const Color(0xFF1D6FF2).withOpacity(0.55) : pal.border,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.all_inclusive,
+            size: 15,
+            color: allOn ? const Color(0xFF4FC3F7) : pal.textSecondary,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '全天候总开关 ($onCount/${advGrids.length})',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                ),
+                Text(
+                  '收盘仅撤单待机，21:01 / 09:01 自动接续运行',
+                  style: TextStyle(fontSize: 10, color: pal.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: allOn,
+            activeColor: const Color(0xFF4ADE80),
+            onChanged: (val) {
+              for (final g in advGrids) {
+                if (g.keepActiveAfterClose != val) {
+                  widget.controller.updateAdvancedGrid(
+                    g.id,
+                    g.copyWith(keepActiveAfterClose: val),
+                  );
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _pairBaseKey(AdvancedGridStrategy g) {
+    if (g.id.endsWith('_LONG')) return g.id.substring(0, g.id.length - 5);
+    if (g.id.endsWith('_SHORT')) return g.id.substring(0, g.id.length - 6);
+    return '${g.symbol}__${g.planLots}';
+  }
+
+  List<Widget> _buildGroupedAdvCards(List<AdvancedGridStrategy> advGrids) {
+    final Map<String, List<AdvancedGridStrategy>> buckets = {};
+    final List<String> order = [];
+    for (final g in advGrids) {
+      final k = _pairBaseKey(g);
+      if (!buckets.containsKey(k)) {
+        buckets[k] = [];
+        order.add(k);
+      }
+      buckets[k]!.add(g);
+    }
+    final List<Widget> widgets = [];
+    for (final k in order) {
+      final list = buckets[k]!;
+      AdvancedGridStrategy? longG;
+      AdvancedGridStrategy? shortG;
+      for (final g in list) {
+        if (g.direction == 'Long') {
+          longG ??= g;
+        } else if (g.direction == 'Short') {
+          shortG ??= g;
+        }
+      }
+      if (list.length == 2 && longG != null && shortG != null) {
+        widgets.add(_buildBidirectionalPairCard(k, longG, shortG));
+      } else {
+        for (final g in list) {
+          widgets.add(_buildStrategyListCard(g));
+        }
+      }
+    }
+    return widgets;
+  }
+
+  Widget _buildBidirectionalPairCard(
+    String pairKey,
+    AdvancedGridStrategy longG,
+    AdvancedGridStrategy shortG,
+  ) {
+    final pal = widget.controller.palette;
+    final collapsed = _collapsedPairKeys.contains(pairKey);
+    final anyActive = longG.active || shortG.active;
+    final bothActive = longG.active && shortG.active;
+    final shortSym = longG.symbol.contains('.') ? longG.symbol.split('.').last : longG.symbol;
+    final qMatch = widget.controller.snapshot.quotes.where((q) => q.symbol == longG.symbol);
+    final q = qMatch.isNotEmpty ? qMatch.first : null;
+    final lastStr = q != null ? q.lastPrice.toStringAsFixed(0) : '--';
+    final bidStr = (q != null && q.bids.isNotEmpty) ? q.bids.first.price.toStringAsFixed(0) : '--';
+    final askStr = (q != null && q.asks.isNotEmpty) ? q.asks.first.price.toStringAsFixed(0) : '--';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: pal.cardBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: anyActive ? const Color(0xFF1D6FF2).withOpacity(0.7) : pal.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '$shortSym · 双向',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  final target = !bothActive;
+                  widget.controller.toggleAdvancedGrid(longG.id, active: target);
+                  widget.controller.toggleAdvancedGrid(shortG.id, active: target);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: bothActive ? const Color(0xFF37474F) : const Color(0xFF1D6FF2),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text(
+                  bothActive ? '双向停止' : '双向启动',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  if (collapsed) {
+                    _collapsedPairKeys.remove(pairKey);
+                  } else {
+                    _collapsedPairKeys.add(pairKey);
+                  }
+                }),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: pal.textSecondary,
+                  side: BorderSide(color: pal.border),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: Text(
+                  collapsed ? '▼ 展开' : '▲ 收起',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            '现价 $lastStr ($bidStr/$askStr) · 多${longG.heldLots}/空${shortG.heldLots}手 · ${longG.planLots}+${shortG.planLots}',
+            style: TextStyle(fontSize: 11.5, color: pal.textSecondary),
+          ),
+          if (!collapsed) ...[
+            const SizedBox(height: 10),
+            _buildPairLegTile(longG, shortSym, true),
+            const SizedBox(height: 8),
+            _buildPairLegTile(shortG, shortSym, false),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPairLegTile(AdvancedGridStrategy g, String shortSym, bool isLong) {
+    final pal = widget.controller.palette;
+    return InkWell(
+      onTap: () => setState(() {
+        _editingId = g.id;
+        _lastBacktest = null;
+      }),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: pal.scaffoldBg.withOpacity(0.55),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: g.active ? const Color(0xFF4FC3F7).withOpacity(0.55) : pal.border.withOpacity(0.7),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isLong ? const Color(0xFFDC2626) : const Color(0xFF10B981),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    isLong ? '做多' : '做空',
+                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () => widget.controller.toggleAdvancedGrid(g.id, active: !g.active),
+                  borderRadius: BorderRadius.circular(5),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: g.active ? const Color(0xFF14532D) : const Color(0xFF334155),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      g.active ? '■ 停止' : '▶ 启动',
+                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () => widget.controller.updateAdvancedGrid(
+                    g.id,
+                    g.copyWith(keepActiveAfterClose: !g.keepActiveAfterClose),
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: g.keepActiveAfterClose ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: g.keepActiveAfterClose ? const Color(0xFF60A5FA) : const Color(0xFF475569),
+                      ),
+                    ),
+                    child: Text(
+                      g.keepActiveAfterClose ? '全天候' : '常规',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: g.keepActiveAfterClose ? Colors.white : pal.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$shortSym ${isLong ? '多' : '空'}',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: pal.textPrimary),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Text(
+                  '改参 ›',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF38BDF8), fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 流速${g.flowDodgeTicks}t${g.keepActiveAfterClose ? ' · 全天候' : ''}',
+              style: TextStyle(fontSize: 11, color: pal.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildStrategyListCard(AdvancedGridStrategy g) {
     final pal = widget.controller.palette;
     final isLong = g.direction == 'Long';
@@ -323,6 +618,32 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(g.active ? '运行中' : '已停止', style: const TextStyle(fontSize: 10, color: Colors.white)),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () => widget.controller.updateAdvancedGrid(
+                    g.id,
+                    g.copyWith(keepActiveAfterClose: !g.keepActiveAfterClose),
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: g.keepActiveAfterClose ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: g.keepActiveAfterClose ? const Color(0xFF60A5FA) : const Color(0xFF475569),
+                      ),
+                    ),
+                    child: Text(
+                      g.keepActiveAfterClose ? '全天候' : '常规',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: g.keepActiveAfterClose ? Colors.white : pal.textSecondary,
+                      ),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1069,6 +1390,32 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   child: Text(
                     phaseLabel,
                     style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: accent),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: () => widget.controller.updateAdvancedGrid(
+                    g.id,
+                    g.copyWith(keepActiveAfterClose: !g.keepActiveAfterClose),
+                  ),
+                  borderRadius: BorderRadius.circular(5),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: g.keepActiveAfterClose ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: g.keepActiveAfterClose ? const Color(0xFF60A5FA) : const Color(0xFF475569),
+                      ),
+                    ),
+                    child: Text(
+                      g.keepActiveAfterClose ? '全天候' : '常规',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: g.keepActiveAfterClose ? Colors.white : pal.textSecondary,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
