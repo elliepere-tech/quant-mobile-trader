@@ -2616,6 +2616,33 @@ function toggleSingleAllWeather(id) {
   render();
 }
 
+function togglePairAllWeather(longId, shortId) {
+  const longS = state.strategies.find(x => x.id === longId);
+  const shortS = state.strategies.find(x => x.id === shortId);
+  if (!longS || !shortS) return;
+  if (!(longS.active && shortS.active)) return;
+  const target = !(longS.keepActiveAfterClose && shortS.keepActiveAfterClose);
+  [longS, shortS].forEach(s => {
+    s.keepActiveAfterClose = target;
+    const payload = {
+      id: s.id, symbol: s.symbol, name: s.name, direction: s.dir,
+      plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
+      sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
+      step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
+      roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+      auto_session_enable: s.autoSessionOn !== false,
+      keep_active_after_close: !!s.keepActiveAfterClose,
+      overbought_guard_enable: s.overboughtGuardOn !== false,
+      px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+      active: s.active,
+    };
+    lockAdvLocal(s.id);
+    if (state.tqHubUrl) postHubCmd('/params', payload);
+    else if (state.tqLive && state.tqWs) sendCloudWs({ action: 'update_adv_grid', strategy: payload });
+  });
+  render();
+}
+
 function togglePairActive(longId, shortId, targetActive) {
   [longId, shortId].forEach(id => {
     const s = state.strategies.find(x => x.id === id);
@@ -2663,6 +2690,7 @@ function renderStrategyZone(box) {
         const collapsed = _collapsedPairKeys.has(k);
         const bothActive = !!(longS.active && shortS.active);
         const anyActive = !!(longS.active || shortS.active);
+        const pairAllWeather = bothActive && !!(longS.keepActiveAfterClose && shortS.keepActiveAfterClose);
         const heldL = longS.entries.reduce((a, b) => a + b.vol, 0);
         const heldS = shortS.entries.reduce((a, b) => a + b.vol, 0);
         const legCard = (s, isLong) => {
@@ -2671,17 +2699,17 @@ function renderStrategyZone(box) {
             <div style="display:flex;align-items:center;gap:6px">
               <span style="background:${isLong?'#dc2626':'#10b981'};color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px">${isLong?'做多':'做空'}</span>
               <button class="icon-btn" style="padding:2px 7px;font-size:10.5px;background:${s.active?'#14532d':'#334155'};color:#fff;border:none;border-radius:5px" onclick="event.stopPropagation();togglePairActive('${s.id}','',${!s.active})">${s.active?'■ 停止':'▶ 启动'}</button>
-              <button class="icon-btn" style="padding:2px 6px;font-size:10px;background:${s.keepActiveAfterClose?'#1d4ed8':'#1e293b'};color:${s.keepActiveAfterClose?'#fff':'#94a3b8'};border:1px solid ${s.keepActiveAfterClose?'#60a5fa':'#475569'};border-radius:5px" onclick="event.stopPropagation();toggleSingleAllWeather('${s.id}')">${s.keepActiveAfterClose?'全天候':'常规'}</button>
               <b style="font-size:13px;flex:1">${shortSym} ${isLong?'多':'空'}</b>
               <span class="small" style="color:#38bdf8;font-weight:600">改参 ›</span>
             </div>
-            <div class="small" style="color:#94a3b8;margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · ${s.keepActiveAfterClose?'全天候':'常规'}</div>
+            <div class="small" style="color:#94a3b8;margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear}</div>
           </div>`;
         };
         return `<div class="card" style="border-color:${anyActive?'rgba(29,111,242,0.7)':'var(--line)'};margin-bottom:10px">
           <div style="display:flex;align-items:center;gap:6px">
-            <b style="font-size:15px;flex:1">${shortSym} · 双向</b>
-            <button class="icon-btn" style="background:${bothActive?'#37474f':'#1d6ff2'};color:#fff;border:none;padding:5px 12px;border-radius:8px;font-weight:700;font-size:12px" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
+            <b style="font-size:15px;flex:1">${shortSym}</b>
+            <button class="icon-btn" style="background:${bothActive?'#37474f':'#1d6ff2'};color:#fff;border:none;padding:5px 10px;border-radius:8px;font-weight:700;font-size:12px" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
+            <button class="icon-btn" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="padding:5px 9px;border-radius:8px;font-size:11.5px;font-weight:600;background:${pairAllWeather?'#1d4ed8':'#1e293b'};color:${bothActive?(pairAllWeather?'#fff':'#cbd5e1'):'#64748b'};border:1px solid ${pairAllWeather?'#60a5fa':'#334155'};opacity:${bothActive?'1':'0.55'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'全天候 ✓':'全天候'}</button>
             <button class="icon-btn" style="padding:5px 9px;border-radius:8px;font-size:11.5px" onclick="togglePairCollapse('${k}')">${collapsed?'▼ 展开':'▲ 收起'}</button>
           </div>
           <div class="small" style="color:#94a3b8;margin-top:4px">现价 ${lastPx} (${bid1}/${ask1}) · 多${heldL}/空${heldS}手 · ${longS.plan}+${shortS.plan}</div>
@@ -2725,10 +2753,6 @@ function renderStrategyZone(box) {
           <div class="small">切换上方合约即可查看对应策略 · 支持一键双向启停</div>
         </div>
       </div>
-      ${advScoped.length > 0 ? `<div class="card" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-bottom:8px;border-color:${allWeatherChecked?'rgba(29,111,242,0.55)':'var(--line)'}">
-        <div><b style="font-size:12px">全天候总开关 (${allWeatherOnCount}/${advScoped.length})</b><div class="small">收盘仅撤单待机，21:01 / 09:01 自动接续运行</div></div>
-        <button class="icon-btn" style="padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:${allWeatherChecked?'#1d4ed8':'#1e293b'};color:${allWeatherChecked?'#fff':'#94a3b8'};border:1px solid ${allWeatherChecked?'#60a5fa':'#475569'}" onclick="toggleAllWeatherMaster(${!allWeatherChecked})">${allWeatherChecked?'已全开':'全开启'}</button>
-      </div>` : ''}
       ${scoped.length === 0
         ? '<div class="card small" style="text-align:center;padding:24px">当前合约暂无已维护策略，可在对话里告诉我为你添加该合约的专属策略</div>'
         : (advHtml + basicHtml)}

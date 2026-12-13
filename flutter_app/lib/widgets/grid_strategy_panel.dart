@@ -164,7 +164,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           ],
         ),
         const SizedBox(height: 10),
-        if (advGrids.isNotEmpty) _buildMasterAllWeatherBar(advGrids),
         _buildReconciliationCard(),
         if (advGrids.isEmpty && basicGrids.isEmpty)
           Padding(
@@ -412,7 +411,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             children: [
               Expanded(
                 child: Text(
-                  '$shortSym · 双向',
+                  shortSym,
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: pal.textPrimary),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -426,7 +425,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: bothActive ? const Color(0xFF37474F) : const Color(0xFF1D6FF2),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -436,6 +435,32 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
+              const SizedBox(width: 6),
+              Builder(builder: (context) {
+                final pairAllWeather = bothActive && longG.keepActiveAfterClose && shortG.keepActiveAfterClose;
+                return OutlinedButton(
+                  onPressed: bothActive
+                      ? () {
+                          final next = !pairAllWeather;
+                          widget.controller.updateAdvancedGrid(longG.id, longG.copyWith(keepActiveAfterClose: next));
+                          widget.controller.updateAdvancedGrid(shortG.id, shortG.copyWith(keepActiveAfterClose: next));
+                        }
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: pairAllWeather ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
+                    foregroundColor: bothActive ? (pairAllWeather ? Colors.white : pal.textPrimary) : pal.textSecondary.withOpacity(0.5),
+                    side: BorderSide(color: pairAllWeather ? const Color(0xFF60A5FA) : pal.border),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: Text(
+                    pairAllWeather ? '全天候 ✓' : '全天候',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                );
+              }),
               const SizedBox(width: 6),
               OutlinedButton(
                 onPressed: () => setState(() {
@@ -525,32 +550,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                InkWell(
-                  onTap: () => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(keepActiveAfterClose: !g.keepActiveAfterClose),
-                  ),
-                  borderRadius: BorderRadius.circular(5),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: g.keepActiveAfterClose ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        color: g.keepActiveAfterClose ? const Color(0xFF60A5FA) : const Color(0xFF475569),
-                      ),
-                    ),
-                    child: Text(
-                      g.keepActiveAfterClose ? '全天候' : '常规',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: g.keepActiveAfterClose ? Colors.white : pal.textSecondary,
-                      ),
-                    ),
-                  ),
-                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -567,7 +566,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 流速${g.flowDodgeTicks}t${g.keepActiveAfterClose ? ' · 全天候' : ''}',
+              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 流速${g.flowDodgeTicks}t',
               style: TextStyle(fontSize: 11, color: pal.textSecondary),
             ),
           ],
