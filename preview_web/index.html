@@ -36,6 +36,13 @@
     --acc: #0284c7;
     --warn: #d97706;
   }
+  body.theme-white .sym-chip.active { background: #dbeafe; border-color: #2563eb; }
+  body.theme-white .pair-summary { background: #f1f5f9 !important; color: #475569 !important; }
+  body.theme-white .pair-leg { background: #f8fafc !important; }
+  body.theme-white .allw-pill { background: #f1f5f9 !important; color: #475569 !important; border-color: #cbd5e1 !important; }
+  body.theme-white .allw-pill.on { background: #0284c7 !important; color: #ffffff !important; border-color: #38bdf8 !important; }
+  body.theme-white .theme-amber-box { background: #fef3c7 !important; color: #b45309 !important; }
+  body.theme-white .theme-blue-box { background: #dbeafe !important; color: #1d4ed8 !important; border-color: rgba(37,99,235,0.35) !important; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: #06080e;
@@ -2200,7 +2207,7 @@ function renderTradeTab(box, q) {
       : '<span style="color:var(--mut)">当前合约暂无持仓</span>';
     domBodyHtml = `
       <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:8px;align-items:start">
-        <div style="background:#0f1624;border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px">
+        <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px">
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px">
             ${[['Open','开仓'],['Close','平仓'],['Auto','自动']].map(([k,lbl]) =>
               `<button class="icon-btn" style="padding:5px 0;font-size:11px;${offsetMode===k?'background:var(--pri);border-color:var(--pri);color:#fff;font-weight:700':''}" onclick="state.domOffsetMode='${k}';render()">${lbl}</button>`
@@ -2208,7 +2215,7 @@ function renderTradeTab(box, q) {
           </div>
           <div style="display:flex;align-items:center;gap:4px">
             <button class="icon-btn" style="padding:7px 9px;font-weight:800" onclick="state.domSelectedPx=+((${selPx}-${tick}).toFixed(2));render()">-</button>
-            <div style="flex:1;text-align:center;padding:6px 4px;background:#1e293b;border-radius:6px;font-weight:800;font-size:13px;color:#fbbf24">${selPx}</div>
+            <div class="theme-amber-box" style="flex:1;text-align:center;padding:6px 4px;background:#1e293b;border-radius:6px;font-weight:800;font-size:13px;color:#fbbf24">${selPx}</div>
             <button class="icon-btn" style="padding:7px 9px;font-weight:800" onclick="state.domSelectedPx=+((${selPx}+${tick}).toFixed(2));render()">+</button>
           </div>
           <div style="display:flex;justify-content:space-between;gap:3px">
@@ -2223,19 +2230,19 @@ function renderTradeTab(box, q) {
             <button class="icon-btn" style="padding:6px 2px;font-size:10.5px;color:#fca5a5" onclick="cancelAllDom()">全撤(${workingOrders.length})</button>
           </div>
         </div>
-        <div style="background:#0f1624;border:1px solid var(--line);border-radius:8px;padding:6px">
+        <div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:9.5px;color:var(--mut);padding:0 4px 4px;border-bottom:1px solid var(--line)">
             <span>价格 · 网格(1)</span>
-            <button class="icon-btn" onclick="recenterSplitDom()" style="padding:1px 6px;font-size:9.5px;color:#93c5fd;border-color:rgba(59,130,246,0.45);background:#1f2b44">居中</button>
+            <button class="icon-btn theme-blue-box" onclick="recenterSplitDom()" style="padding:1px 6px;font-size:9.5px;color:#93c5fd;border-color:rgba(59,130,246,0.45);background:#1f2b44">居中</button>
           </div>
           <div id="splitDepthList" style="max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px">
             <div>${sellDepth.map(px => renderDepthRow(px, true)).join('')}</div>
-            <div id="splitLastRow" onclick="state.domSelectedPx=${q.last};render()" style="position:sticky;top:0;bottom:0;z-index:2;text-align:center;padding:5px 4px;margin:3px 0;border-radius:5px;background:#3b2108;border:1px solid #fbbf24;font-weight:800;font-size:13px;color:#fbbf24;cursor:pointer">● 现价 ${q.last}</div>
+            <div id="splitLastRow" class="theme-amber-box" onclick="state.domSelectedPx=${q.last};render()" style="position:sticky;top:0;bottom:0;z-index:2;text-align:center;padding:5px 4px;margin:3px 0;border-radius:5px;background:#3b2108;border:1px solid #fbbf24;font-weight:800;font-size:13px;color:#fbbf24;cursor:pointer">● 现价 ${q.last}</div>
             <div>${buyDepth.map(px => renderDepthRow(px, false)).join('')}</div>
           </div>
         </div>
       </div>
-      <div style="margin-top:8px;padding:6px 8px;background:#0f1624;border:1px solid var(--line);border-radius:6px;font-size:11px;display:flex;justify-content:space-between;align-items:center">
+      <div style="margin-top:8px;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font-size:11px;display:flex;justify-content:space-between;align-items:center">
         <span>${posStrip}</span>
         <span style="color:var(--mut);font-size:10px">点右侧盘口仅填价不发单</span>
       </div>`;
@@ -2512,18 +2519,18 @@ function renderNightAuctionTab(box) {
           const sSign = sOff >= 0 ? '+' : '';
           const bPx = pc != null ? ` @ ${Math.round(pc + bOff)}` : '';
           const sPx = pc != null ? ` @ ${Math.round(pc + sOff)}` : '';
-          return `<div style="background:#0e1420;border:1px solid #243047;border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
+          return `<div style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:6px;font-size:11px">
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">
               <input type="checkbox" id="naE_${idx}" ${it.enabled?'checked':''} style="width:15px;flex-shrink:0">
               <b style="font-size:12.5px;white-space:nowrap">${String(it.symbol||'').includes('.')?String(it.symbol).split('.').pop():it.symbol}</b>
-              <div style="display:flex;flex-direction:column;align-items:center;background:#1e293b;border-radius:5px;padding:2px 6px;line-height:1.1">
+              <div class="theme-amber-box" style="display:flex;flex-direction:column;align-items:center;background:#1e293b;border-radius:5px;padding:2px 6px;line-height:1.1">
                 <span style="font-size:9.5px;color:#fbbf24;font-weight:600">${sess==='morning'?'昨夜收':'昨收'}</span>
                 <b style="font-size:13.5px;color:#fbbf24;font-variant-numeric:tabular-nums">${pc ?? '-'}</b>
               </div>
               <input type="hidden" id="naStep_${idx}" value="${itStep}">
               <input type="hidden" id="naLv_${idx}" value="${itLevels}">
               <input type="hidden" id="naL_${idx}" value="${it.lots}">
-              <button class="icon-btn" onclick="openNaWheelModal(${idx})" style="margin-left:auto;background:#1f2b44;border-color:rgba(59,130,246,0.45);color:#93c5fd;font-weight:700;padding:4px 8px;font-size:11px">步${itStep} 档${itLevels} 手${it.lots}</button>
+              <button class="icon-btn theme-blue-box" onclick="openNaWheelModal(${idx})" style="margin-left:auto;background:#1f2b44;border-color:rgba(59,130,246,0.45);color:#93c5fd;font-weight:700;padding:4px 8px;font-size:11px">步${itStep} 档${itLevels} 手${it.lots}</button>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
               <div class="na-wheel-box" style="padding:6px">
@@ -2695,24 +2702,24 @@ function renderStrategyZone(box) {
         const heldS = shortS.entries.reduce((a, b) => a + b.vol, 0);
         const legCard = (s, isLong) => {
           const held = s.entries.reduce((a, b) => a + b.vol, 0);
-          return `<div style="background:rgba(15,23,42,0.55);border:1px solid ${s.active?'rgba(79,195,247,0.55)':'var(--line)'};border-radius:10px;padding:9px 10px;margin-top:8px;cursor:pointer" onclick="openStrategy('${s.id}')">
+          return `<div class="pair-leg" style="background:rgba(15,23,42,0.55);border:1px solid ${s.active?'rgba(79,195,247,0.55)':'var(--line)'};border-radius:10px;padding:9px 10px;margin-top:8px;cursor:pointer" onclick="openStrategy('${s.id}')">
             <div style="display:flex;align-items:center;gap:6px">
               <span style="background:${isLong?'#dc2626':'#10b981'};color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px">${isLong?'做多':'做空'}</span>
               <button class="icon-btn" style="padding:2px 7px;font-size:10.5px;background:${s.active?'#14532d':'#334155'};color:#fff;border:none;border-radius:5px" onclick="event.stopPropagation();togglePairActive('${s.id}','',${!s.active})">${s.active?'■ 停止':'▶ 启动'}</button>
               <b style="font-size:13px;flex:1">${shortSym} ${isLong?'多':'空'}</b>
-              <span class="small" style="color:#38bdf8;font-weight:600">改参 ›</span>
+              <span class="small" style="color:var(--acc);font-weight:600">改参 ›</span>
             </div>
-            <div class="small" style="color:#94a3b8;margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear}</div>
+            <div class="small" style="color:var(--dim);margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear}</div>
           </div>`;
         };
         return `<div class="card" style="border-color:${anyActive?'rgba(37,99,235,0.68)':'var(--line)'};border-radius:14px;padding:13px;margin-bottom:12px">
           <div style="display:flex;align-items:center;gap:5px">
             <b style="font-size:15.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${shortSym}</b>
             <button class="icon-btn" style="background:${bothActive?'#475569':'#2563eb'};color:#fff;border:none;height:28px;padding:0 10px;border-radius:8px;font-weight:700;font-size:11.5px;white-space:nowrap" onclick="togglePairActive('${longS.id}','${shortS.id}',${!bothActive})">${bothActive?'双向停止':'双向启动'}</button>
-            <button class="icon-btn" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#94a3b8'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.85'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'⚡全天候 ✓':'⚡全天候'}</button>
+            <button class="icon-btn allw-pill ${pairAllWeather?'on':''}" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#94a3b8'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.85'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'⚡全天候 ✓':'⚡全天候'}</button>
             <button class="icon-btn" style="height:28px;width:28px;padding:0;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;justify-content:center" onclick="togglePairCollapse('${k}')">${collapsed?'▾':'▴'}</button>
           </div>
-          <div class="small" style="color:#94a3b8;margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">现价 ${lastPx} (${bid1}/${ask1})  ·  持仓 多${heldL}/空${heldS}手  ·  计划 ${longS.plan}+${shortS.plan}</div>
+          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">现价 ${lastPx} (${bid1}/${ask1})  ·  持仓 多${heldL}/空${heldS}手  ·  计划 ${longS.plan}+${shortS.plan}</div>
           ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
         </div>`;
       }
