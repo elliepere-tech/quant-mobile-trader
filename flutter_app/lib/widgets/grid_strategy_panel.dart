@@ -1335,32 +1335,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: accent),
                   ),
                 ),
-                const SizedBox(width: 6),
-                InkWell(
-                  onTap: () => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(keepActiveAfterClose: !g.keepActiveAfterClose),
-                  ),
-                  borderRadius: BorderRadius.circular(5),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: g.keepActiveAfterClose ? const Color(0xFF1D4ED8) : const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        color: g.keepActiveAfterClose ? const Color(0xFF60A5FA) : const Color(0xFF475569),
-                      ),
-                    ),
-                    child: Text(
-                      g.keepActiveAfterClose ? '全天候' : '常规',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: g.keepActiveAfterClose ? Colors.white : pal.textSecondary,
-                      ),
-                    ),
-                  ),
-                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
