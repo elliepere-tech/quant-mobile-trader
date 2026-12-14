@@ -2251,7 +2251,7 @@ class DynamicGridManager(object):
                     g.next_open_price = self.next_empty_open_price(cand, is_long, step_pts, tick, g.entries)
                     changed = True
 
-                # 1. 90% 滚动移单（流速躲避期间冻结；扣除本次消耗 + 60秒冷却，退出时保留余额）
+                # 1. 90% 滚动移单（流速躲避期间冻结；双向同时运行则共用移单池两腿之和，单腿独立；扣除本次消耗 + 60秒冷却，退出保留余额）
                 occ = (held / g.plan_lots) if g.plan_lots > 0 else 0.0
                 if not flow_busy and g.roll_enable and g.plan_lots > 0:
                     if g.roll_side == "low" and (held <= 0 or occ >= 0.15):
@@ -2265,7 +2265,26 @@ class DynamicGridManager(object):
                         elif occ >= 0.90:
                             g.roll_side = "high"
 
+                    peer = next(
+                        (
+                            p
+                            for p in self.strategies
+                            if p.id != g.id and p.symbol == g.symbol and p.active and p.direction != g.direction
+                        ),
+                        None,
+                    )
+                    avail_pool_pts = g.roll_acc_pts + (max(0.0, peer.roll_acc_pts) if peer is not None else 0.0)
                     roll_ready = (now_ms - g.last_roll_ms) >= 60_000
+
+                    def _deduct_roll_pool(cost: float) -> float:
+                        if cost > 0:
+                            take_self = min(max(0.0, g.roll_acc_pts), cost)
+                            g.roll_acc_pts = max(0.0, g.roll_acc_pts - take_self)
+                            rem = cost - take_self
+                            if rem > 0 and peer is not None:
+                                peer.roll_acc_pts = max(0.0, peer.roll_acc_pts - rem)
+                        return g.roll_acc_pts + (max(0.0, peer.roll_acc_pts) if peer is not None else 0.0)
+
                     if not g.roll_side:
                         g.roll_need_pts = 0.0
                     elif g.roll_side == "high":
@@ -2279,7 +2298,7 @@ class DynamicGridManager(object):
                         if cand_ent is not None:
                             pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                             g.roll_need_pts = shallow_dist * cand_ent.volume * pct_factor
-                            if roll_ready and g.roll_acc_pts >= g.roll_need_pts:
+                            if roll_ready and avail_pool_pts >= g.roll_need_pts:
                                 close_gap = sg if is_long else bg
                                 raw_nt = round_to_tick(last_p + close_gap * tick if is_long else last_p - close_gap * tick, tick)
                                 others = [x for x in g.entries if x.id != cand_ent.id]
@@ -2294,11 +2313,10 @@ class DynamicGridManager(object):
                                             cand_ent.tp_price = None
                                         else:
                                             cand_ent.tp_cancelling = True
-                                    if g.roll_need_pts > 0:
-                                        g.roll_acc_pts = max(0.0, g.roll_acc_pts - g.roll_need_pts)
+                                    rem_pool = _deduct_roll_pool(g.roll_need_pts)
                                     g.last_roll_ms = now_ms
                                     g.roll_count += 1
-                                    g.last_event = f"[滚动移单] 满仓搬最浅套单 {old_tp:.1f}→{new_target:.1f} (耗{g.roll_need_pts:.0f}余{g.roll_acc_pts:.0f}点)"
+                                    g.last_event = f"[滚动移单] 满仓搬最浅套单 {old_tp:.1f}→{new_target:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
                                     changed = True
                         else:
                             g.roll_need_pts = 0.0
@@ -2306,7 +2324,7 @@ class DynamicGridManager(object):
                         give_up = abs(last_p - g.next_open_price)
                         pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                         g.roll_need_pts = give_up * g.lots_per_order * pct_factor
-                        if roll_ready and g.roll_acc_pts >= g.roll_need_pts and give_up >= tick:
+                        if roll_ready and avail_pool_pts >= g.roll_need_pts and give_up >= tick:
                             cand_px = round_to_tick(last_p, tick)
                             if self.count_entries_at_price(g.entries, cand_px, tick) >= 2:
                                 base_pts = self._base_step_pts(g, last_p, tick, tq_sym)
@@ -2318,11 +2336,10 @@ class DynamicGridManager(object):
                                     g.open_order_price = None
                                 else:
                                     g.open_cancelling = True
-                            if g.roll_need_pts > 0:
-                                g.roll_acc_pts = max(0.0, g.roll_acc_pts - g.roll_need_pts)
+                            rem_pool = _deduct_roll_pool(g.roll_need_pts)
                             g.last_roll_ms = now_ms
                             g.roll_count += 1
-                            g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (耗{g.roll_need_pts:.0f}余{g.roll_acc_pts:.0f}点)"
+                            g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
                             changed = True
                 else:
                     g.roll_side = ""
