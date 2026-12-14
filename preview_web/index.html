@@ -2833,14 +2833,20 @@ function renderStrategyZone(box) {
           ${[-5,-1,1,5].map(d => `<button class="icon-btn" style="padding:7px 0;font-size:12.5px;font-weight:700;color:${d<0?'#ef4444':'#10b981'}" onclick="updateStrat('${s.id}','plan',Math.max(1,Math.min(200,${s.plan}+(${d}))))">${d>0?'+'+d:d}</button>`).join('')}
         </div>
       </div>
-      <div class="slider-row">
-        <div class="top"><span>每笔手数 (lots_per_order)</span><span class="val">${s.lot} 手</span></div>
-        <input type="range" min="1" max="10" value="${s.lot}" oninput="updateStrat('${s.id}','lot',+this.value)">
-      </div>
-      <div class="slider-row">
-        <div class="top"><span>初始间距 (grid_step_points)</span><span class="val">${Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))} 点 (${Math.round(Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))/inst.tick)} tick)</span></div>
-        <input type="range" min="${inst.tick}" max="${inst.tick * 15}" step="${inst.tick}" value="${Math.max(inst.tick, roundTick(s.stepPoints, inst.tick))}" oninput="updateStrat('${s.id}','stepPoints',+this.value)">
-      </div>
+      ${(() => {
+        const stepper = (field, label, valText, curVal, minVal, maxVal, stepVal) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
+            <span style="font-size:12px;color:var(--dim)">${label}</span>
+            <div style="display:flex;align-items:center;gap:4px">
+              <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','${field}',Math.max(${minVal},Math.min(${maxVal},${curVal}-(${stepVal}))))">-</button>
+              <span style="min-width:68px;text-align:center;font-size:12.5px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${valText}</span>
+              <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','${field}',Math.max(${minVal},Math.min(${maxVal},${curVal}+(${stepVal}))))">+</button>
+            </div>
+          </div>`;
+        const effStep = Math.max(inst.tick, roundTick(s.stepPoints, inst.tick));
+        return stepper('lot', '每笔手数 (lots_per_order)', `${s.lot} 手`, s.lot, 1, 10, 1)
+          + stepper('stepPoints', '初始间距 (grid_step_points)', `${effStep} 点`, effStep, inst.tick, Math.max(50, inst.tick * 15), inst.tick);
+      })()}
 
       <div class="switch-row">
         <div>
@@ -2850,14 +2856,19 @@ function renderStrategyZone(box) {
         <input type="checkbox" ${s.gearOn?'checked':''} onchange="updateStrat('${s.id}','gearOn',this.checked)">
       </div>
 
-      <div class="slider-row">
-        <div class="top"><span>${s.gearOn?'起始多单距 sell_gap':'多单参数 sell_gap'}</span><span class="val">${s.sellGap} tick (${s.sellGap * inst.tick}点)</span></div>
-        <input type="range" min="1" max="20" value="${s.sellGap}" oninput="updateStrat('${s.id}','sellGap',+this.value)">
-      </div>
-      <div class="slider-row">
-        <div class="top"><span>${s.gearOn?'起始空单距 buy_gap':'空单参数 buy_gap'}</span><span class="val">${s.buyGap} tick (${s.buyGap * inst.tick}点)</span></div>
-        <input type="range" min="1" max="20" value="${s.buyGap}" oninput="updateStrat('${s.id}','buyGap',+this.value)">
-      </div>
+      ${(() => {
+        const stepper = (field, label, valText, curVal, minVal, maxVal, stepVal) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
+            <span style="font-size:12px;color:var(--dim)">${label}</span>
+            <div style="display:flex;align-items:center;gap:4px">
+              <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','${field}',Math.max(${minVal},Math.min(${maxVal},${curVal}-(${stepVal}))))">-</button>
+              <span style="min-width:68px;text-align:center;font-size:12.5px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${valText}</span>
+              <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','${field}',Math.max(${minVal},Math.min(${maxVal},${curVal}+(${stepVal}))))">+</button>
+            </div>
+          </div>`;
+        return stepper('sellGap', s.gearOn?'起始多单距 sell_gap':'多单参数 sell_gap', `${s.sellGap} tick`, s.sellGap, 1, 60, 1)
+          + stepper('buyGap', s.gearOn?'起始空单距 buy_gap':'空单参数 buy_gap', `${s.buyGap} tick`, s.buyGap, 1, 60, 1);
+      })()}
 
       <div class="switch-row">
         <div>
@@ -2876,9 +2887,13 @@ function renderStrategyZone(box) {
       </div>
 
       ${s.rollOn !== false ? `
-        <div class="slider-row">
-          <div class="top"><span>盈利池门槛比例 (0%=免盈利直接搬)</span><span class="val">${s.rollPoolPct ?? 100}%</span></div>
-          <input type="range" min="0" max="100" step="5" value="${s.rollPoolPct ?? 100}" oninput="updateStrat('${s.id}','rollPoolPct',+this.value)">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
+          <span style="font-size:12px;color:var(--dim)">盈利池门槛比例 (0%=免盈利)</span>
+          <div style="display:flex;align-items:center;gap:4px">
+            <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','rollPoolPct',Math.max(0,Math.min(100,${s.rollPoolPct ?? 100}-5)))">-</button>
+            <span style="min-width:68px;text-align:center;font-size:12.5px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${s.rollPoolPct ?? 100}%</span>
+            <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','rollPoolPct',Math.max(0,Math.min(100,${s.rollPoolPct ?? 100}+5)))">+</button>
+          </div>
         </div>
       ` : ''}
 

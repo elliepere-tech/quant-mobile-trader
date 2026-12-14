@@ -898,39 +898,27 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   ],
                 ),
               ),
-              _sliderRow(
+              _stepperRow(
                 label: '每笔手数 (lots_per_order)',
                 valueText: '${g.lotsPerOrder} 手',
-                value: g.lotsPerOrder.toDouble().clamp(1, 10),
+                value: g.lotsPerOrder.clamp(1, 10).toInt(),
                 min: 1,
                 max: 10,
-                divisions: 9,
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
-                  g.copyWith(lotsPerOrder: v.round()),
-                  commit: false,
-                ),
-                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(lotsPerOrder: v.round()),
+                  g.copyWith(lotsPerOrder: v),
                   commit: true,
                 ),
               ),
-              _sliderRow(
+              _stepperRow(
                 label: '初始间距 (grid_step_points)',
                 valueText: '${g.gridStepPoints} 点',
-                value: g.gridStepPoints.toDouble().clamp(1, 20),
+                value: g.gridStepPoints.clamp(1, 50).toInt(),
                 min: 1,
-                max: 20,
-                divisions: 19,
+                max: 50,
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
-                  g.copyWith(gridStepPoints: v.round()),
-                  commit: false,
-                ),
-                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(gridStepPoints: v.round()),
+                  g.copyWith(gridStepPoints: v),
                   commit: true,
                 ),
               ),
@@ -945,39 +933,27 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                   g.copyWith(gearEnable: v),
                 ),
               ),
-              _sliderRow(
+              _stepperRow(
                 label: g.gearEnable ? '起始多单距 sell_gap' : '多单参数 sell_gap',
                 valueText: '${g.sellGap} tick',
-                value: g.sellGap.toDouble().clamp(1, 20),
+                value: g.sellGap.clamp(1, 60).toInt(),
                 min: 1,
-                max: 20,
-                divisions: 19,
+                max: 60,
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
-                  g.copyWith(sellGap: v.round()),
-                  commit: false,
-                ),
-                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(sellGap: v.round()),
+                  g.copyWith(sellGap: v),
                   commit: true,
                 ),
               ),
-              _sliderRow(
+              _stepperRow(
                 label: g.gearEnable ? '起始空单距 buy_gap' : '空单参数 buy_gap',
                 valueText: '${g.buyGap} tick',
-                value: g.buyGap.toDouble().clamp(1, 20),
+                value: g.buyGap.clamp(1, 60).toInt(),
                 min: 1,
-                max: 20,
-                divisions: 19,
+                max: 60,
                 onChanged: (v) => widget.controller.updateAdvancedGrid(
                   g.id,
-                  g.copyWith(buyGap: v.round()),
-                  commit: false,
-                ),
-                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(buyGap: v.round()),
+                  g.copyWith(buyGap: v),
                   commit: true,
                 ),
               ),
@@ -1010,21 +986,16 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 ),
               ),
               if (g.rollEnable)
-                _sliderRow(
-                  label: '盈利池门槛比例 (0%=免盈利直接搬)',
+                _stepperRow(
+                  label: '盈利池门槛比例 (0%=免盈利)',
                   valueText: '${g.rollPoolPct}%',
-                  value: g.rollPoolPct.toDouble().clamp(0, 100),
+                  value: g.rollPoolPct.clamp(0, 100).toInt(),
                   min: 0,
                   max: 100,
-                  divisions: 20,
+                  step: 5,
                   onChanged: (v) => widget.controller.updateAdvancedGrid(
                     g.id,
-                    g.copyWith(rollPoolPct: v.round()),
-                    commit: false,
-                  ),
-                  onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(rollPoolPct: v.round()),
+                    g.copyWith(rollPoolPct: v),
                     commit: true,
                   ),
                 ),
@@ -1257,6 +1228,67 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _stepperRow({
+    required String label,
+    required String valueText,
+    required int value,
+    required int min,
+    required int max,
+    int step = 1,
+    required ValueChanged<int> onChanged,
+  }) {
+    final pal = widget.controller.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label, style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+          ),
+          OutlinedButton(
+            onPressed: value > min ? () => onChanged((value - step).clamp(min, max).toInt()) : null,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: pal.cardBg2,
+              foregroundColor: pal.textPrimary,
+              side: BorderSide(color: pal.border),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(34, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+            ),
+            child: const Text('-', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          ),
+          SizedBox(
+            width: 66,
+            child: Text(
+              valueText,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: pal.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          OutlinedButton(
+            onPressed: value < max ? () => onChanged((value + step).clamp(min, max).toInt()) : null,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: pal.cardBg2,
+              foregroundColor: pal.textPrimary,
+              side: BorderSide(color: pal.border),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(34, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+            ),
+            child: const Text('+', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
     );
   }
 
