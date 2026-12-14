@@ -366,7 +366,7 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     p_long = mgr.find("STR_P_LONG")
     y_long = mgr.find("STR_Y_LONG")
     assert p_long is not None and y_long is not None
-    check("默认 100手 + p/y 2t步长(4点)", p_long.plan_lots == 100 and p_long.grid_step_points == 4 and y_long.grid_step_points == 4)
+    check("默认 p2705 40/25手(6/10) + y2705 100手(4点)", p_long.plan_lots == 40 and p_long.grid_step_points == 6 and y_long.grid_step_points == 4)
 
     # Rule A: 开仓优先跳3格 + 单价硬上限 <= 2笔
     occupied = [
