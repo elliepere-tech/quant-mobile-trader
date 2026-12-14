@@ -567,9 +567,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
-              style: TextStyle(fontSize: 11, color: pal.textSecondary),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
+                maxLines: 1,
+                style: TextStyle(fontSize: 11, color: pal.textSecondary),
+              ),
             ),
           ],
         ),
@@ -670,9 +675,14 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              '${g.symbol} · 计划 ${g.heldLots}/${g.planLots}手 · 间距 ${g.effectiveStepTicks}点 · 档位 ${g.gearLabel} · 轮次 ${g.pairCount}',
-              style: TextStyle(fontSize: 11, color: pal.textSecondary),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${g.symbol} · 计划 ${g.heldLots}/${g.planLots}手 · 间距 ${g.effectiveStepTicks}点 · 档位 ${g.gearLabel} · 轮次 ${g.pairCount}',
+                maxLines: 1,
+                style: TextStyle(fontSize: 11, color: pal.textSecondary),
+              ),
             ),
             const SizedBox(height: 4),
             Row(

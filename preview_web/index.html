@@ -2709,7 +2709,7 @@ function renderStrategyZone(box) {
               <b style="font-size:13px;flex:1">${shortSym} ${isLong?'多':'空'}</b>
               <span class="small" style="color:var(--acc);font-weight:600">改参 ›</span>
             </div>
-            <div class="small" style="color:var(--dim);margin-top:6px">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear}</div>
+            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount}</div>
           </div>`;
         };
         return `<div class="card" style="border-color:${anyActive?'rgba(37,99,235,0.68)':'var(--line)'};border-radius:14px;padding:13px;margin-bottom:12px">
@@ -2733,7 +2733,7 @@ function renderStrategyZone(box) {
             <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
             <span class="small" style="color:var(--acc)">改参 ›</span>
           </div>
-          <div class="small" style="color:#c9d1d9">${meta}</div>
+          <div class="small" style="color:#c9d1d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${meta}</div>
           <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
         </div>`;
       }).join('');
