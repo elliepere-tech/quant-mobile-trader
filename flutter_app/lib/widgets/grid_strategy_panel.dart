@@ -571,7 +571,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
+                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 移单池${g.rollAccPts.toStringAsFixed(0)}点 · 轮次${g.pairCount}',
                 maxLines: 1,
                 style: TextStyle(fontSize: 11, color: pal.textSecondary),
               ),
@@ -679,7 +679,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                '${g.symbol} · 计划 ${g.heldLots}/${g.planLots}手 · 间距 ${g.effectiveStepTicks}点 · 档位 ${g.gearLabel} · 轮次 ${g.pairCount}',
+                '${g.symbol} · 计划 ${g.heldLots}/${g.planLots}手 · 间距 ${g.effectiveStepTicks}点 · 档位 ${g.gearLabel} · 移单池 ${g.rollAccPts.toStringAsFixed(0)}点 · 轮次 ${g.pairCount}',
                 maxLines: 1,
                 style: TextStyle(fontSize: 11, color: pal.textSecondary),
               ),
