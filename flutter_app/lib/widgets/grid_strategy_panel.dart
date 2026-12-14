@@ -236,7 +236,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               Expanded(
                 child: Text(
                   isCloud
-                      ? '云端双向同步 · DynamicGridManager'
+                      ? '云端同步 · 动态网格'
                       : '手机本地策略引擎（未上云）',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1718,9 +1718,9 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
 
     const phaseSteps = [
       ('idle', '待命'),
-      ('placed', '已挂单'),
-      ('opened', '21:00开盘'),
-      ('done', '60s已结'),
+      ('placed', '挂单'),
+      ('opened', '21:00'),
+      ('done', '60s结'),
     ];
 
     return Column(
@@ -1937,44 +1937,56 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final p in phaseSteps)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: live.phase == p.$1
-                                  ? const Color(0xFFF59E0B).withOpacity(0.22)
-                                  : pal.cardBg2,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: live.phase == p.$1 ? const Color(0xFFF59E0B) : pal.border,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          for (var idx = 0; idx < phaseSteps.length; idx++) ...[
+                            if (idx > 0) const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: live.phase == phaseSteps[idx].$1
+                                    ? const Color(0xFFF59E0B).withOpacity(0.22)
+                                    : pal.cardBg2,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: live.phase == phaseSteps[idx].$1 ? const Color(0xFFF59E0B) : pal.border,
+                                ),
+                              ),
+                              child: Text(
+                                phaseSteps[idx].$2,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: live.phase == phaseSteps[idx].$1 ? FontWeight.bold : FontWeight.normal,
+                                  color: live.phase == phaseSteps[idx].$1
+                                      ? (pal.isLight ? const Color(0xFFB45309) : const Color(0xFFF59E0B))
+                                      : pal.textSecondary,
+                                ),
                               ),
                             ),
-                            child: Text(
-                              p.$2,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: live.phase == p.$1 ? FontWeight.bold : FontWeight.normal,
-                                color: live.phase == p.$1 ? const Color(0xFFF59E0B) : pal.textSecondary,
+                          ],
+                          if (live.countdown != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF7F1D1D).withOpacity(0.35),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '清仓倒计时 ${live.countdown!.toStringAsFixed(1)}s',
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFFCA5A5)),
                               ),
                             ),
-                          ),
-                        if (live.countdown != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF7F1D1D).withOpacity(0.35),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '清仓倒计时 ${live.countdown!.toStringAsFixed(1)}s',
-                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: Color(0xFFFCA5A5)),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Row(

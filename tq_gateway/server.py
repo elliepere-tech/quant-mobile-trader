@@ -822,13 +822,13 @@ class TqGatewayCore:
         working_items = []
         other_items = []
         for oid, ord_obj in list(orders_map.items())[::-1]:
+            ins_ns = safe_int(getattr(ord_obj, "insert_date_time", 0))
+            if ins_ns > 0 and ins_ns < session_start_ns:
+                continue
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
             if status_raw == "ALIVE" and not getattr(ord_obj, "is_dead", False):
                 working_items.append((oid, ord_obj))
             else:
-                ins_ns = safe_int(getattr(ord_obj, "insert_date_time", 0))
-                if ins_ns > 0 and ins_ns < session_start_ns:
-                    continue
                 other_items.append((oid, ord_obj))
         other_items.sort(key=lambda kv: safe_int(getattr(kv[1], "insert_date_time", 0)), reverse=True)
         other_items = other_items[:200]

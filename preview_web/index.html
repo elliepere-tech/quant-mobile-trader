@@ -2423,7 +2423,7 @@ function renderNightAuctionTab(box) {
   const mNa = getAuctionModel('morning');
   const nNa = getAuctionModel('night');
   const na = sess === 'morning' ? mNa : nNa;
-  const phases = [['idle', '待命'], ['placed', '已挂单'], ['opened', '开盘'], ['done', '60s已结']];
+  const phases = [['idle', '待命'], ['placed', '挂单'], ['opened', '开盘'], ['done', '60s结']];
   const activeTag = sess === 'morning' ? '早盘 08:55 · 基准昨晚夜盘收盘价' : '夜盘 20:55 · 基准15:00日盘收盘价';
   box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
