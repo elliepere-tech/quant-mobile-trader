@@ -485,7 +485,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                '现价 $lastStr ($bidStr/$askStr)  ·  持仓 多${longG.heldLots}/空${shortG.heldLots}手  ·  计划 ${longG.planLots}+${shortG.planLots}',
+                '现价 $lastStr ($bidStr/$askStr) · 持仓 多${longG.heldLots}/空${shortG.heldLots}手 · 计划 ${longG.planLots}+${shortG.planLots} · 移单池${(longG.rollAccPts + shortG.rollAccPts).toStringAsFixed(0)}点',
                 maxLines: 1,
                 softWrap: false,
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
@@ -571,7 +571,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 移单池${g.rollAccPts.toStringAsFixed(0)}点 · 轮次${g.pairCount}',
+                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
                 maxLines: 1,
                 style: TextStyle(fontSize: 11, color: pal.textSecondary),
               ),

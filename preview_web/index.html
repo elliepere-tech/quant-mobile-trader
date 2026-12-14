@@ -2709,7 +2709,7 @@ function renderStrategyZone(box) {
               <b style="font-size:13px;flex:1">${shortSym} ${isLong?'多':'空'}</b>
               <span class="small" style="color:var(--acc);font-weight:600">改参 ›</span>
             </div>
-            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 移单池${(s.rollAccPts||0).toFixed(0)}点 · 轮次${s.pairCount}</div>
+            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount}</div>
           </div>`;
         };
         return `<div class="card" style="border-color:${anyActive?'rgba(37,99,235,0.68)':'var(--line)'};border-radius:14px;padding:13px;margin-bottom:12px">
@@ -2719,7 +2719,7 @@ function renderStrategyZone(box) {
             <button class="icon-btn allw-pill ${pairAllWeather?'on':''}" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#94a3b8'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.85'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'⚡全天候 ✓':'⚡全天候'}</button>
             <button class="icon-btn" style="height:28px;width:28px;padding:0;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;justify-content:center" onclick="togglePairCollapse('${k}')">${collapsed?'▾':'▴'}</button>
           </div>
-          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">现价 ${lastPx} (${bid1}/${ask1})  ·  持仓 多${heldL}/空${heldS}手  ·  计划 ${longS.plan}+${shortS.plan}</div>
+          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.7vw,11px)">现价 ${lastPx} (${bid1}/${ask1}) · 持仓 多${heldL}/空${heldS}手 · 计划 ${longS.plan}+${shortS.plan} · 移单池${((longS.rollAccPts||0)+(shortS.rollAccPts||0)).toFixed(0)}点</div>
           ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
         </div>`;
       }
