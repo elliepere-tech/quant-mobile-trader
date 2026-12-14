@@ -987,17 +987,59 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 ),
               ),
               if (g.rollEnable)
-                _stepperRow(
-                  label: '盈利池门槛比例 (0%=免盈利)',
-                  valueText: '${g.rollPoolPct}%',
-                  value: g.rollPoolPct.clamp(0, 100).toInt(),
-                  min: 0,
-                  max: 100,
-                  step: 5,
-                  onChanged: (v) => widget.controller.updateAdvancedGrid(
-                    g.id,
-                    g.copyWith(rollPoolPct: v),
-                    commit: true,
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('盈利池门槛比例 (0%=免盈利)', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+                          Text(
+                            '${g.rollPoolPct}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: pal.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          for (final pct in const [0, 25, 50, 75, 100])
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: pct == 100 ? 0 : 5),
+                                child: OutlinedButton(
+                                  onPressed: () => widget.controller.updateAdvancedGrid(
+                                    g.id,
+                                    g.copyWith(rollPoolPct: pct),
+                                    commit: true,
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: g.rollPoolPct == pct ? const Color(0xFF2563EB) : pal.cardBg2,
+                                    foregroundColor: g.rollPoolPct == pct ? Colors.white : pal.textPrimary,
+                                    side: BorderSide(
+                                      color: g.rollPoolPct == pct ? const Color(0xFF3B82F6) : pal.border,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                                  ),
+                                  child: Text(
+                                    '$pct%',
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               SwitchListTile(

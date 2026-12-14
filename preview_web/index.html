@@ -2887,12 +2887,14 @@ function renderStrategyZone(box) {
       </div>
 
       ${s.rollOn !== false ? `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
-          <span style="font-size:12px;color:var(--dim)">盈利池门槛比例 (0%=免盈利)</span>
-          <div style="display:flex;align-items:center;gap:4px">
-            <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','rollPoolPct',Math.max(0,Math.min(100,${s.rollPoolPct ?? 100}-5)))">-</button>
-            <span style="min-width:68px;text-align:center;font-size:12.5px;font-weight:700;color:var(--acc);font-variant-numeric:tabular-nums">${s.rollPoolPct ?? 100}%</span>
-            <button class="icon-btn" style="width:34px;height:30px;padding:0;font-size:15px;font-weight:700" onclick="updateStrat('${s.id}','rollPoolPct',Math.max(0,Math.min(100,${s.rollPoolPct ?? 100}+5)))">+</button>
+        <div class="slider-row">
+          <div class="top"><span>盈利池门槛比例 (0%=免盈利)</span><span class="val">${s.rollPoolPct ?? 100}%</span></div>
+          <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:6px">
+            ${[0,25,50,75,100].map(pct => {
+              const cur = s.rollPoolPct ?? 100;
+              const on = cur === pct;
+              return `<button class="icon-btn" style="padding:6px 0;font-size:11.5px;font-weight:700;${on?'background:#2563eb;border-color:#3b82f6;color:#fff':''}" onclick="updateStrat('${s.id}','rollPoolPct',${pct})">${pct}%</button>`;
+            }).join('')}
           </div>
         </div>
       ` : ''}
