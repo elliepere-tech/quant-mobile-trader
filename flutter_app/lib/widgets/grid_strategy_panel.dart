@@ -870,7 +870,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                               padding: EdgeInsets.only(right: delta == 5 ? 0 : 6),
                               child: OutlinedButton(
                                 onPressed: () {
-                                  final nextPlan = (g.planLots + delta).clamp(1, 200);
+                                  final nextPlan = (g.planLots + delta).clamp(1, 200).toInt();
                                   widget.controller.updateAdvancedGrid(
                                     g.id,
                                     g.copyWith(planLots: nextPlan),
