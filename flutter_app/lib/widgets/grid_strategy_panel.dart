@@ -734,6 +734,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
   }
 
   Widget _buildEditorView(AdvancedGridStrategy g) {
+    final pal = widget.controller.palette;
     final instruments = widget.controller.snapshot.instruments;
     final bs = max(1, g.sellGap);
     final bb = max(1, g.buyGap);
