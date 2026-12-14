@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
@@ -1332,38 +1333,6 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _sliderRow({
-    required String label,
-    required String valueText,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required ValueChanged<double> onChanged,
-    ValueChanged<double>? onChangeEnd,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 12)),
-            Text(valueText, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF4FC3F7))),
-          ],
-        ),
-        Slider(
-          value: value,
-          min: min,
-          max: max,
-          divisions: divisions,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd,
-        ),
-      ],
     );
   }
 
