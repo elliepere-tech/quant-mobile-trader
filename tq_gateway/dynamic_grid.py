@@ -2273,6 +2273,8 @@ class DynamicGridManager(object):
                         ),
                         None,
                     )
+                    peer_occ = (peer.held_lots / peer.plan_lots) if (peer is not None and peer.plan_lots > 0) else 0.0
+                    peer_full = peer is not None and (peer_occ >= 0.90 or peer.roll_side == "high")
                     avail_pool_pts = g.roll_acc_pts + (max(0.0, peer.roll_acc_pts) if peer is not None else 0.0)
                     roll_ready = (now_ms - g.last_roll_ms) >= 60_000
 
@@ -2323,8 +2325,8 @@ class DynamicGridManager(object):
                     elif g.roll_side == "low" and not chase_frozen:
                         give_up = abs(last_p - g.next_open_price)
                         pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
-                        g.roll_need_pts = give_up * g.lots_per_order * pct_factor
-                        if roll_ready and avail_pool_pts >= g.roll_need_pts and give_up >= tick:
+                        g.roll_need_pts = 0.0 if peer_full else (give_up * g.lots_per_order * pct_factor)
+                        if roll_ready and (peer_full or avail_pool_pts >= g.roll_need_pts) and give_up >= tick:
                             cand_px = round_to_tick(last_p, tick)
                             if self.count_entries_at_price(g.entries, cand_px, tick) >= 2:
                                 base_pts = self._base_step_pts(g, last_p, tick, tq_sym)
@@ -2336,10 +2338,14 @@ class DynamicGridManager(object):
                                     g.open_order_price = None
                                 else:
                                     g.open_cancelling = True
-                            rem_pool = _deduct_roll_pool(g.roll_need_pts)
-                            g.last_roll_ms = now_ms
-                            g.roll_count += 1
-                            g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
+                            if peer_full:
+                                g.last_roll_ms = now_ms
+                                g.last_event = f"[优先留池] 对向满套，轻仓自动移至盘口 {g.next_open_price:.1f} (不扣移单池)"
+                            else:
+                                rem_pool = _deduct_roll_pool(g.roll_need_pts)
+                                g.last_roll_ms = now_ms
+                                g.roll_count += 1
+                                g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
                             changed = True
                 else:
                     g.roll_side = ""
