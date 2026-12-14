@@ -2829,7 +2829,9 @@ function renderStrategyZone(box) {
 
       <div class="slider-row">
         <div class="top"><span>计划持仓 (plan_lots)</span><span class="val">${s.plan} 手 (当前 ${held}手)</span></div>
-        <input type="range" min="1" max="200" value="${s.plan}" oninput="updateStrat('${s.id}','plan',+this.value)">
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">
+          ${[-5,-1,1,5].map(d => `<button class="icon-btn" style="padding:7px 0;font-size:12.5px;font-weight:700;color:${d<0?'#ef4444':'#10b981'}" onclick="updateStrat('${s.id}','plan',Math.max(1,Math.min(200,${s.plan}+(${d}))))">${d>0?'+'+d:d}</button>`).join('')}
+        </div>
       </div>
       <div class="slider-row">
         <div class="top"><span>每笔手数 (lots_per_order)</span><span class="val">${s.lot} 手</span></div>

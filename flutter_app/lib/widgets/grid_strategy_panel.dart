@@ -842,22 +842,60 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 showSelectedIcon: false,
               ),
               const SizedBox(height: 10),
-              _sliderRow(
-                label: '计划持仓 (plan_lots)',
-                valueText: '${g.planLots} 手 (已持 ${g.heldLots}手)',
-                value: g.planLots.toDouble().clamp(1, 200),
-                min: 1,
-                max: 200,
-                divisions: 199,
-                onChanged: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(planLots: v.round()),
-                  commit: false,
-                ),
-                onChangeEnd: (v) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(planLots: v.round()),
-                  commit: true,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('计划持仓 (plan_lots)', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+                        Text(
+                          '${g.planLots} 手 (已持 ${g.heldLots}手)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: pal.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        for (final delta in const [-5, -1, 1, 5])
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.only(right: delta == 5 ? 0 : 6),
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  final nextPlan = (g.planLots + delta).clamp(1, 200);
+                                  widget.controller.updateAdvancedGrid(
+                                    g.id,
+                                    g.copyWith(planLots: nextPlan),
+                                    commit: true,
+                                  );
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: pal.cardBg2,
+                                  foregroundColor: delta < 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                                  side: BorderSide(color: pal.border),
+                                  padding: const EdgeInsets.symmetric(vertical: 7),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                                ),
+                                child: Text(
+                                  delta > 0 ? '+$delta' : '$delta',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               _sliderRow(
