@@ -203,6 +203,7 @@ class DynamicGridStrategy:
     rearrange_count: int = 0
     last_fill_ms: int = 0
     last_rearrange_ms: int = 0
+    last_roll_ms: int = 0
     last_event: str = ""
 
     # Gateway order tracking
@@ -295,6 +296,7 @@ class DynamicGridStrategy:
             "rearrange_count": self.rearrange_count,
             "last_fill_ms": self.last_fill_ms,
             "last_rearrange_ms": self.last_rearrange_ms,
+            "last_roll_ms": self.last_roll_ms,
             "last_event": self.last_event,
             "open_order_id": self.open_order_id,
             "open_order_price": self.open_order_price,
@@ -368,6 +370,7 @@ class DynamicGridStrategy:
             rearrange_count=safe_int(d.get("rearrange_count", d.get("rearrangeCount")), 0),
             last_fill_ms=safe_int(d.get("last_fill_ms", d.get("lastFillMs")), 0),
             last_rearrange_ms=safe_int(d.get("last_rearrange_ms", d.get("lastRearrangeMs")), 0),
+            last_roll_ms=safe_int(d.get("last_roll_ms", d.get("lastRollMs")), 0),
             last_event=str(d.get("last_event", d.get("lastEvent")) or ""),
             open_order_id=d.get("open_order_id"),
             open_order_price=opt_float(d.get("open_order_price")),
@@ -2248,17 +2251,13 @@ class DynamicGridManager(object):
                     g.next_open_price = self.next_empty_open_price(cand, is_long, step_pts, tick, g.entries)
                     changed = True
 
-                # 1. 90% 滚动移单（流速躲避期间冻结）
+                # 1. 90% 滚动移单（流速躲避期间冻结；扣除本次消耗 + 60秒冷却，退出时保留余额）
                 occ = (held / g.plan_lots) if g.plan_lots > 0 else 0.0
                 if not flow_busy and g.roll_enable and g.plan_lots > 0:
                     if g.roll_side == "low" and (held <= 0 or occ >= 0.15):
                         g.roll_side = ""
-                        if g.roll_acc_pts > 0:
-                            g.roll_acc_pts = 0.0
                     elif g.roll_side == "high" and occ <= 0.85:
                         g.roll_side = ""
-                        if g.roll_acc_pts > 0:
-                            g.roll_acc_pts = 0.0
 
                     if not g.roll_side:
                         if held > 0 and occ < 0.10:
@@ -2266,6 +2265,7 @@ class DynamicGridManager(object):
                         elif occ >= 0.90:
                             g.roll_side = "high"
 
+                    roll_ready = (now_ms - g.last_roll_ms) >= 60_000
                     if not g.roll_side:
                         g.roll_need_pts = 0.0
                     elif g.roll_side == "high":
@@ -2279,7 +2279,7 @@ class DynamicGridManager(object):
                         if cand_ent is not None:
                             pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                             g.roll_need_pts = shallow_dist * cand_ent.volume * pct_factor
-                            if g.roll_acc_pts >= g.roll_need_pts:
+                            if roll_ready and g.roll_acc_pts >= g.roll_need_pts:
                                 close_gap = sg if is_long else bg
                                 raw_nt = round_to_tick(last_p + close_gap * tick if is_long else last_p - close_gap * tick, tick)
                                 others = [x for x in g.entries if x.id != cand_ent.id]
@@ -2295,9 +2295,10 @@ class DynamicGridManager(object):
                                         else:
                                             cand_ent.tp_cancelling = True
                                     if g.roll_need_pts > 0:
-                                        g.roll_acc_pts = 0.0
+                                        g.roll_acc_pts = max(0.0, g.roll_acc_pts - g.roll_need_pts)
+                                    g.last_roll_ms = now_ms
                                     g.roll_count += 1
-                                    g.last_event = f"[滚动移单] 满仓搬最浅套单 {old_tp:.1f}→{new_target:.1f} (门槛{g.roll_pool_pct}%)"
+                                    g.last_event = f"[滚动移单] 满仓搬最浅套单 {old_tp:.1f}→{new_target:.1f} (耗{g.roll_need_pts:.0f}余{g.roll_acc_pts:.0f}点)"
                                     changed = True
                         else:
                             g.roll_need_pts = 0.0
@@ -2305,7 +2306,7 @@ class DynamicGridManager(object):
                         give_up = abs(last_p - g.next_open_price)
                         pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
                         g.roll_need_pts = give_up * g.lots_per_order * pct_factor
-                        if g.roll_acc_pts >= g.roll_need_pts and give_up >= tick:
+                        if roll_ready and g.roll_acc_pts >= g.roll_need_pts and give_up >= tick:
                             cand_px = round_to_tick(last_p, tick)
                             if self.count_entries_at_price(g.entries, cand_px, tick) >= 2:
                                 base_pts = self._base_step_pts(g, last_p, tick, tq_sym)
@@ -2318,9 +2319,10 @@ class DynamicGridManager(object):
                                 else:
                                     g.open_cancelling = True
                             if g.roll_need_pts > 0:
-                                g.roll_acc_pts = 0.0
+                                g.roll_acc_pts = max(0.0, g.roll_acc_pts - g.roll_need_pts)
+                            g.last_roll_ms = now_ms
                             g.roll_count += 1
-                            g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (门槛{g.roll_pool_pct}%)"
+                            g.last_event = f"[滚动移单] 低仓拉远单至盘口 {g.next_open_price:.1f} (耗{g.roll_need_pts:.0f}余{g.roll_acc_pts:.0f}点)"
                             changed = True
                 else:
                     g.roll_side = ""
