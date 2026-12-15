@@ -829,29 +829,24 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 },
               ),
               const SizedBox(height: 10),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'Long',
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('做多 (低吸高抛)', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
-                    ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: (g.direction == 'Long' ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: (g.direction == 'Long' ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.45),
                   ),
-                  ButtonSegment(
-                    value: 'Short',
-                    label: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('做空 (高抛低吸)', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                ],
-                selected: {g.direction},
-                onSelectionChanged: (s) => widget.controller.updateAdvancedGrid(
-                  g.id,
-                  g.copyWith(direction: s.first),
                 ),
-                showSelectedIcon: false,
+                child: Text(
+                  g.direction == 'Long' ? '策略方向：做多 (低吸高抛 · 固定)' : '策略方向：做空 (高抛低吸 · 固定)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: g.direction == 'Long' ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                  ),
+                ),
               ),
               const SizedBox(height: 10),
               Padding(

@@ -1234,12 +1234,11 @@ class DynamicGridManager(object):
             g = self.find(gid)
             if g is None:
                 return None
-            if "symbol" in payload and payload["symbol"]:
+            if "symbol" in payload and payload["symbol"] and not g.entries:
                 g.symbol = normalize_ui_symbol(str(payload["symbol"]))
             if "name" in payload and payload["name"]:
                 g.name = str(payload["name"])
-            if "direction" in payload and str(payload["direction"]) in ("Long", "Short"):
-                g.direction = str(payload["direction"])
+            # 策略方向创建后不可热更新修改，避免误触导致做多/做空腿方向错乱
             if "plan_lots" in payload or "planLots" in payload:
                 g.plan_lots = max(0, safe_int(payload.get("plan_lots", payload.get("planLots")), g.plan_lots))
             if "lots_per_order" in payload or "lotsPerOrder" in payload:
