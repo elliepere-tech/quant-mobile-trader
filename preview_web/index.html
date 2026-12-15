@@ -95,12 +95,13 @@
     background: var(--card);
     padding: 7px 12px;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
     border-bottom: 1px solid var(--line);
   }
+  .acct-bar > div { min-width: 0; }
   .acct-bar .k { font-size: 10px; color: var(--dim); }
-  .acct-bar .v { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .acct-bar .v { font-size: clamp(10.5px, 2.9vw, 11.5px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sym-strip {
     display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto;
     border-bottom: 1px solid var(--line);

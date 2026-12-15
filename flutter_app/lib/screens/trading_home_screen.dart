@@ -246,21 +246,27 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                     ),
                     const SizedBox(height: 6),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        _metric('动态权益', acct.equity.toStringAsFixed(0), pal.textPrimary, pal.textSecondary),
-                        _metric('可用资金', acct.available.toStringAsFixed(0), pal.textPrimary.withOpacity(0.82), pal.textSecondary),
-                        _metric(
-                          '持仓浮盈',
-                          '${acct.unrealizedPnl >= 0 ? '+' : ''}${acct.unrealizedPnl.toStringAsFixed(0)}',
-                          acct.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-                          pal.textSecondary,
+                        Expanded(child: Padding(padding: const EdgeInsets.only(right: 6), child: _metric('动态权益', acct.equity.toStringAsFixed(0), pal.textPrimary, pal.textSecondary))),
+                        Expanded(child: Padding(padding: const EdgeInsets.only(right: 6), child: _metric('可用资金', acct.available.toStringAsFixed(0), pal.textPrimary.withOpacity(0.82), pal.textSecondary))),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: _metric(
+                              '持仓浮盈',
+                              '${acct.unrealizedPnl >= 0 ? '+' : ''}${acct.unrealizedPnl.toStringAsFixed(0)}',
+                              acct.unrealizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                              pal.textSecondary,
+                            ),
+                          ),
                         ),
-                        _metric(
-                          '平仓盈亏',
-                          '${acct.realizedPnl >= 0 ? '+' : ''}${acct.realizedPnl.toStringAsFixed(0)}',
-                          acct.realizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
-                          pal.textSecondary,
+                        Expanded(
+                          child: _metric(
+                            '平仓盈亏',
+                            '${acct.realizedPnl >= 0 ? '+' : ''}${acct.realizedPnl.toStringAsFixed(0)}',
+                            acct.realizedPnl >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A),
+                            pal.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -1462,13 +1468,18 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
       children: [
         Text(label, style: TextStyle(fontSize: 10, color: labelColor)),
         const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: valueColor,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],
