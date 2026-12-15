@@ -265,46 +265,58 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             children: [
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                   decoration: BoxDecoration(
                     color: pal.cardBg2,
                     borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Text(
-                    '策略 多$stratLong / 空$stratShort',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
-                    overflow: TextOverflow.ellipsis,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '策略 多$stratLong/空$stratShort',
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                   decoration: BoxDecoration(
                     color: pal.cardBg2,
                     borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Text(
-                    '账户 多$acctLong / 空$acctShort',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
-                    overflow: TextOverflow.ellipsis,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '账户 多$acctLong/空$acctShort',
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.textPrimary),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                 decoration: BoxDecoration(
                   color: pal.cardBg2,
                   borderRadius: BorderRadius.circular(7),
                 ),
-                child: Text(
-                  '在途 $workingOrders笔',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isLive ? const Color(0xFFEF4444) : const Color(0xFF0EA5E9),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '在途$workingOrders笔',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: isLive ? const Color(0xFFEF4444) : const Color(0xFF0EA5E9),
+                    ),
                   ),
                 ),
               ),
