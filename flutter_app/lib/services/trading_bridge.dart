@@ -1481,8 +1481,8 @@ class TradingController extends ChangeNotifier {
     }
 
     advancedGrids.addAll([
-      mk('STR_P_LONG', 'DCE.p2705', 'LongP2705 做多动态网格', 'Long', 4, 'p2705 做多 · 40手 · 步长4点 · 6/8', planLots: 40, sellGap: 8, buyGap: 6),
-      mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 4, 'p2705 做空 · 25手 · 步长4点 · 10/12', planLots: 25, sellGap: 10, buyGap: 12),
+      mk('STR_P_LONG', 'DCE.p2705', 'LongP2705 做多动态网格', 'Long', 4, 'p2705 做多 · 40手 · 步长4点 · 7/8', planLots: 40, sellGap: 8, buyGap: 7),
+      mk('STR_P_SHORT', 'DCE.p2705', 'ShortP2705 做空动态网格', 'Short', 5, 'p2705 做空 · 25手 · 步长5点 · 10/10', planLots: 25, sellGap: 10, buyGap: 10),
       mk('STR_Y_LONG', 'DCE.y2705', 'LongY2705 做多动态网格', 'Long', 4, 'y2705 专属 · 2t默认步长'),
       mk('STR_Y_SHORT', 'DCE.y2705', 'ShortY2705 做空动态网格', 'Short', 4, 'y2705 专属 · 2t默认步长'),
       mk(
