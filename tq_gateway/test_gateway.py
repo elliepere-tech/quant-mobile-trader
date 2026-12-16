@@ -261,6 +261,8 @@ def test_night_auction(tmpdir: str) -> None:
     api = FakeApi()
     api.quotes["DCE.p2701"].pre_close = 9000.0
     api.quotes["DCE.p2701"].last_price = 8950.0
+    api.quotes["DCE.p2701"].bid_price1 = 8965.0
+    api.quotes["DCE.p2701"].ask_price1 = 8950.0
     cfg_path = os.path.join(tmpdir, "wallet.json")
     cfg = {
         "wallet": {
@@ -298,26 +300,35 @@ def test_night_auction(tmpdir: str) -> None:
     check("开盘瞬间未成交开仓单全撤", len(alive_entries) == 0)
 
     exits = [o for o in api.orders.values() if o.offset == "CLOSE"]
-    be = sorted((o.limit_price, o.volume_orign) for o in exits if o.direction == "SELL")
-    se = sorted((o.limit_price, o.volume_orign) for o in exits if o.direction == "BUY")
-    check("买成交三档平仓 7/10/13 × 2/2/1", be == [(8967, 2), (8970, 2), (8973, 1)], str(be))
-    check("卖成交对称三档 -7/-10/-13", se == [(9007, 1), (9010, 2), (9013, 2)], str(se))
+    be = [(o.limit_price, o.volume_orign) for o in exits if o.direction == "SELL"]
+    se = [(o.limit_price, o.volume_orign) for o in exits if o.direction == "BUY"]
+    # last_price=8950: BUY@8960 浮亏-10不平; SELL@9020 浮盈+70>7直接平(8950+5=8955)
+    check("买单未超7点盈利暂不挂止盈", be == [], str(be))
+    check("卖单盈利>7点按现价+5点直接平出", se == [(8955.0, 5)], str(se))
+
+    # 现价涨至 8968 (BUY@8960 浮盈 +8 > 7), 应直接以 8968-5=8963 卖出平仓
+    api.quotes["DCE.p2701"].last_price = 8968.0
+    api.quotes["DCE.p2701"].bid_price1 = 8968.0
+    eng._process_fills()
+    exits2 = [o for o in api.orders.values() if o.offset == "CLOSE"]
+    be2 = [(o.limit_price, o.volume_orign) for o in exits2 if o.direction == "SELL"]
+    check("买单盈利>7点按现价-5点直接平出", be2 == [(8963.0, 5)], str(be2))
 
     # Simulate an existing unrelated grid position on p2701 (2 lots long) to verify isolation!
     api.positions["DCE.p2701"].pos_long += 2
     api.positions["DCE.p2701"].pos_long_today += 2
 
-    x7 = next(o for o in exits if o.direction == "SELL" and o.limit_price == 8967)
-    api.fill(x7, 2, 8967.0)
+    x_buy = next(o for o in exits2 if o.direction == "SELL" and o.limit_price == 8963.0)
+    api.fill(x_buy, 2, 8963.0)
     eng._scan_trades()
-    check("平仓成交计入 pnl (+14)", abs(eng.pnl_points - 14.0) < 1e-6)
+    check("平仓成交计入 pnl (+6)", abs(eng.pnl_points - 6.0) < 1e-6, str(eng.pnl_points))
 
     eng.open_ts = time.time() - 61
     eng.step()
     check("夜盘60s到点 phase=done", eng.phase == "done")
     p = api.get_position("DCE.p2701")
     check("只平今晚自身开仓量，不动网格老仓2手", p.pos_long == 2 and p.pos_short == 0, f"long={p.pos_long} short={p.pos_short}")
-    check("pnl 合计 334 点×手", abs(eng.pnl_points - 334.0) < 1e-6, str(eng.pnl_points))
+    check("pnl 合计 290 点×手", abs(eng.pnl_points - 290.0) < 1e-6, str(eng.pnl_points))
 
     # Market rejected -> limit-band fallback
     api2 = FakeApi(reject_market=True)
@@ -343,7 +354,22 @@ def test_night_auction(tmpdir: str) -> None:
     mgr.bind_api(api, broker_label="G广金/12001103", mode="live")
     ok, _ = mgr.start()
     snap = mgr.snapshot()
-    check("默认导入6个夜盘竞价品种 y/p 01/05/09", ok and len(snap["items"]) == 6, str([i["symbol"] for i in snap["items"]]))
+    check("默认导入8个夜盘竞价品种含 y2703/p2702", ok and len(snap["items"]) == 8, str([i["symbol"] for i in snap["items"]]))
+
+    # Pre-delivery cutoff test: y2701 -> 2026-12-29, p2702 -> 2027-01-27, y2703 -> 2027-02-24
+    check("y2701 交割前月最后3天截止日=2026-12-29", str(NA.item_cutoff_date("DCE.y2701")) == "2026-12-29")
+    check("p2702 交割前月最后3天截止日=2027-01-27", str(NA.item_cutoff_date("DCE.p2702")) == "2027-01-27")
+    check("y2703 交割前月最后3天截止日=2027-02-24", str(NA.item_cutoff_date("DCE.y2703")) == "2027-02-24")
+    # 2026-12-28 20:55 夜盘属于 2026-12-29 交易日，应自动撤出 y2701
+    api3 = FakeApi()
+    api3.quotes["DCE.y2701"].pre_close = 8400.0
+    cfg3_path = os.path.join(tmpdir, "wallet_cutoff.json")
+    cfg3 = {"wallet": {"symbols": [{"symbol": "y2701", "buy_offset": -20, "sell_offset": 20, "lots": 5, "enabled": True}]}}
+    NA.save_cfg(cfg3_path, cfg3)
+    eng3 = NA.WalletEngine(api3, cfg3, cfg3_path, session_mode="night")
+    ts_dec28_night = datetime(2026, 12, 28, 20, 55, 5).timestamp()
+    eng3.place_ladders(now_ts=ts_dec28_night)
+    check("交割前月最后3天前夜盘自动停用 y2701 且不挂单", not eng3.items["DCE.y2701"]["enabled"] and len(api3.orders) == 0)
     ts_in_auction = datetime(2026, 12, 7, 20, 56, 0).timestamp()
     ts_after_auction = datetime(2026, 12, 7, 21, 2, 0).timestamp()
     ts_morning_auction = datetime(2026, 12, 7, 8, 56, 0).timestamp()
@@ -743,11 +769,11 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
     check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
-    check("Snapshot 包含 advanced_grids(12) 与 night_auction(6)", len(snap["advanced_grids"]) == 12 and len(snap["night_auction"]["items"]) == 6)
+    check("Snapshot 包含 advanced_grids(12) 与 night_auction(8)", len(snap["advanced_grids"]) == 12 and len(snap["night_auction"]["items"]) == 8)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 12 and len(hub["advanced_grids"]) == 12 and len(hub["night_auction"]["items"]) == 6)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 12 and len(hub["advanced_grids"]) == 12 and len(hub["night_auction"]["items"]) == 8)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)

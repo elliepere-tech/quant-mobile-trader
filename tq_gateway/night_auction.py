@@ -18,9 +18,12 @@
 from __future__ import annotations
 
 import argparse
+import calendar
+import datetime
 import json
 import math
 import os
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -38,12 +41,16 @@ DEF_LEVELS = 5
 DEF_LOTS = 5
 DEF_EXITS = [7, 10, 13]
 DEF_SPLIT = [2, 2, 1]
+DEF_TP_PTS = 7.0
+DEF_TP_SLIP = 5.0
 
 DEFAULT_WALLET_SYMBOLS = [
     {"symbol": "y2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
+    {"symbol": "y2703", "buy_offset": -22, "sell_offset": 22, "lots": 5, "step": 1, "levels": 14, "enabled": True},
     {"symbol": "y2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
     {"symbol": "y2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
     {"symbol": "p2701", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
+    {"symbol": "p2702", "buy_offset": -27, "sell_offset": 22, "lots": 5, "step": 1, "levels": 14, "enabled": True},
     {"symbol": "p2705", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
     {"symbol": "p2709", "buy_offset": -40, "sell_offset": 20, "lots": 5, "enabled": True},
 ]
@@ -128,6 +135,69 @@ def norm_symbol(s: Any) -> str:
     return "DCE." + low
 
 
+def parse_contract_ym(symbol: Any, ref_year: Optional[int] = None) -> Optional[tuple[int, int]]:
+    """从合约代码提取交割 (year, month)，如 DCE.y2703 -> (2027, 3)，CZCE.OI705 -> (2027, 5)。"""
+    s = str(symbol or "").strip()
+    if "." in s:
+        s = s.split(".", 1)[1]
+    m = re.search(r"(\d{3,4})$", s)
+    if not m:
+        return None
+    digits = m.group(1)
+    if len(digits) == 4:
+        yr = 2000 + int(digits[:2])
+        mo = int(digits[2:])
+    else:
+        base_y = ref_year if ref_year is not None else datetime.date.today().year
+        decade = (base_y // 10) * 10
+        yr = decade + int(digits[0])
+        if yr < base_y - 2:
+            yr += 10
+        mo = int(digits[1:])
+    if not (1 <= mo <= 12):
+        return None
+    return yr, mo
+
+
+def calc_pre_delivery_cutoff(year: int, month: int, last_n_weekdays: int = 3) -> datetime.date:
+    """计算交割月前一个月最后 N 个工作日（默认3天）的首日，即自该日（含）起应撤出竞价。"""
+    py, pm = (year - 1, 12) if month == 1 else (year, month - 1)
+    last_day = calendar.monthrange(py, pm)[1]
+    d = datetime.date(py, pm, last_day)
+    cnt = 0
+    while True:
+        if d.weekday() < 5:
+            cnt += 1
+            if cnt >= max(1, int(last_n_weekdays)):
+                return d
+        d -= datetime.timedelta(days=1)
+
+
+def effective_trading_date(session_mode: str, now_ts: Optional[float] = None) -> datetime.date:
+    """夜盘(>=18:00)对应下一交易日，早盘对应当日。"""
+    ts = now_ts if now_ts is not None else time.time()
+    dt = datetime.datetime.fromtimestamp(ts)
+    d = dt.date()
+    if session_mode == "night" and dt.hour >= 18:
+        d += datetime.timedelta(days=1)
+        while d.weekday() >= 5:
+            d += datetime.timedelta(days=1)
+    return d
+
+
+def item_cutoff_date(sym: str, cfg_row: Optional[Dict[str, Any]] = None) -> Optional[datetime.date]:
+    """优先读取显式 cutoff_date(YYYY-MM-DD)，否则按合约交割月自动推算。"""
+    if isinstance(cfg_row, dict) and cfg_row.get("cutoff_date"):
+        try:
+            return datetime.date.fromisoformat(str(cfg_row["cutoff_date"]).strip()[:10])
+        except Exception:
+            pass
+    ym = parse_contract_ym(sym)
+    if ym is None:
+        return None
+    return calc_pre_delivery_cutoff(ym[0], ym[1], last_n_weekdays=3)
+
+
 class WalletEngine(object):
     """竞价核心引擎：一个账户、一组品种，按 cfg_key（wallet / wallet_morning）独立参数与验单。"""
 
@@ -155,6 +225,8 @@ class WalletEngine(object):
         self.lots = int(w.get("lots_per_level", DEF_LOTS))
         self.exits = [float(x) for x in (w.get("exit_offsets") or DEF_EXITS)]
         self.split = [int(x) for x in (w.get("exit_split") or DEF_SPLIT)]
+        self.tp_pts = float(w.get("take_profit_pts", DEF_TP_PTS))
+        self.tp_slip = float(w.get("take_profit_slip", DEF_TP_SLIP))
         self.stop_file = os.path.join(HERE, "logs", "stop_wallet")
         self.lock = threading.RLock()
         self.items: Dict[str, Dict[str, Any]] = {}
@@ -197,6 +269,7 @@ class WalletEngine(object):
                     "step": int(row.get("step", row.get("step_points", self.step_points))),
                     "levels": int(row.get("levels", self.levels)),
                     "enabled": bool(row.get("enabled", True)),
+                    "cutoff_date": str(row.get("cutoff_date") or "").strip() or None,
                     "manual_pre_close": self._num(row.get("manual_pre_close")),
                     "quote": None, "pre_close": None, "tick": 1.0,
                     "mult": 1.0, "upper": None, "lower": None, "last": None,
@@ -234,6 +307,8 @@ class WalletEngine(object):
         self.lots = int(w.get("lots_per_level", DEF_LOTS))
         self.exits = [float(x) for x in (w.get("exit_offsets") or DEF_EXITS)]
         self.split = [int(x) for x in (w.get("exit_split") or DEF_SPLIT)]
+        self.tp_pts = float(w.get("take_profit_pts", DEF_TP_PTS))
+        self.tp_slip = float(w.get("take_profit_slip", DEF_TP_SLIP))
         self._load_items()
         rows = {norm_symbol(r.get("symbol")): r for r in (w.get("symbols") or [])}
         with self.lock:
@@ -254,6 +329,7 @@ class WalletEngine(object):
                 else:
                     self._refresh_quote(it)
                 it["enabled"] = bool(r.get("enabled", True))
+                it["cutoff_date"] = str(r.get("cutoff_date") or "").strip() or None
         return True
 
     # ------------------------------------------------------------ 工具
@@ -323,6 +399,8 @@ class WalletEngine(object):
         it["upper"] = self._num(getattr(q, "upper_limit", None))
         it["lower"] = self._num(getattr(q, "lower_limit", None))
         it["last"] = last_px
+        it["bid1"] = self._num(getattr(q, "bid_price1", None))
+        it["ask1"] = self._num(getattr(q, "ask_price1", None))
 
     def _clamp(self, it: Dict[str, Any], px: float) -> float:
         """钳到涨跌停板内（B5 教训：超板连拒会熔断）。"""
@@ -436,15 +514,43 @@ class WalletEngine(object):
         return "CLOSETODAY" if bk["today"] > 0 else "CLOSE"
 
     # ------------------------------------------------------------ 阶段1：挂单
-    def place_ladders(self) -> None:
+    def _persist_item_disabled(self, sym: str) -> None:
+        """临近交割自动撤出时，将配置中的 enabled 置为 False 并持久化。"""
+        try:
+            cfg = load_cfg(self.cfg_path)
+            sec = cfg.get(self.cfg_key)
+            if isinstance(sec, dict) and isinstance(sec.get("symbols"), list):
+                changed = False
+                for r in sec["symbols"]:
+                    if norm_symbol(r.get("symbol")) == sym and r.get("enabled", True):
+                        r["enabled"] = False
+                        changed = True
+                if changed:
+                    save_cfg(self.cfg_path, cfg)
+                    self.cfg = cfg
+        except Exception as exc:
+            log("[自动撤出] 持久化停用状态失败 %s: %s" % (sym, exc))
+
+    def place_ladders(self, now_ts: Optional[float] = None) -> None:
         now = time.time()
         if now - self._last_place_try < 2.0:
             return
         self._last_place_try = now
+        eff_date = effective_trading_date(self.session_mode, now_ts)
         all_done = True
         with self.lock:
             for sym, it in self.items.items():
                 if not it["enabled"] or it["placed"]:
+                    continue
+                cutoff = item_cutoff_date(sym, it)
+                if cutoff is not None and eff_date >= cutoff:
+                    c_str = cutoff.strftime("%Y-%m-%d")
+                    it["enabled"] = False
+                    it["placed"] = True
+                    it["giveup"] = True
+                    it["msg"] = "临近交割(%s起自动撤出)" % c_str
+                    log("[自动撤出] %s 已达交割月前1月最后3天截止日(%s)，自动停用并跳过挂单" % (sym, c_str))
+                    self._persist_item_disabled(sym)
                     continue
                 self._refresh_quote(it)
                 pc = it["pre_close"]
@@ -518,46 +624,51 @@ class WalletEngine(object):
                     continue
                 for oid in self._alive_entry_oids(sym):
                     self._cancel(oid)
+                self._refresh_quote(it)
                 for ent in it["entries"]:
-                    if ent["exit_placed"] or ent["filled"] <= 0:
+                    if ent["filled"] <= 0 or ent["filled"] <= ent["closed"]:
+                        continue
+                    has_alive_exit = any(
+                        oid in self.orders and not getattr(self.orders[oid]["order"], "is_dead", False)
+                        for oid in ent.get("exit_oids", [])
+                    )
+                    if has_alive_exit:
                         continue
                     self._place_exits(it, ent)
 
     def _place_exits(self, it: Dict[str, Any], ent: Dict[str, Any]) -> None:
-        """一笔成交拆三档平仓：+7/+10/+13（买单）或 -7/-10/-13（卖单）。"""
+        """盈利大于 take_profit_pts (默认7点) 时直接平仓，按盘口/现价让 take_profit_slip (默认5点) 稳妥成交。"""
         sym = it["symbol"]
         close_dir = "SELL" if ent["dir"] == "BUY" else "BUY"
-        sign = 1.0 if ent["dir"] == "BUY" else -1.0
-        remain = int(ent["filled"])
-        parts = list(self.split)
-        placed_any = False
-        for idx, off in enumerate(self.exits):
-            if remain <= 0:
-                break
-            want = parts[idx] if idx < len(parts) else remain
-            if idx == len(self.exits) - 1:
-                want = remain
-            vol = min(want, remain)
-            if vol <= 0:
-                continue
-            avail = self._close_avail(sym, close_dir)
-            if avail < vol:
-                log("[跳过平仓] %s %s %s手：可平不足(%s)" % (sym, close_dir, vol, avail))
-                break
-            px = self._clamp(it, ent["price"] + sign * off)
-            close_offset = self._pick_close_offset(sym, close_dir, vol)
-            oid = self._insert(it, close_dir, close_offset, vol, px, "exit", idx)
-            if oid is None:
-                break
-            self.orders[oid]["entry"] = ent
-            ent.setdefault("exit_oids", []).append(oid)
-            remain -= vol
-            placed_any = True
+        if ent["dir"] == "BUY":
+            ref_px = it.get("bid1") or it.get("last")
+            profit = (ref_px - ent["price"]) if ref_px is not None else None
+            raw_px = (ref_px - self.tp_slip) if ref_px is not None else None
+        else:
+            ref_px = it.get("ask1") or it.get("last")
+            profit = (ent["price"] - ref_px) if ref_px is not None else None
+            raw_px = (ref_px + self.tp_slip) if ref_px is not None else None
+        if profit is None or profit <= self.tp_pts or raw_px is None:
+            return
+        remain = int(ent["filled"]) - int(ent["closed"])
+        if remain <= 0:
+            return
+        avail = self._close_avail(sym, close_dir)
+        vol = min(remain, avail)
+        if vol <= 0:
+            log("[跳过平仓] %s %s %s手：可平不足(%s)" % (sym, close_dir, remain, avail))
+            return
+        px = self._clamp(it, raw_px)
+        close_offset = self._pick_close_offset(sym, close_dir, vol)
+        oid = self._insert(it, close_dir, close_offset, vol, px, "exit", 0)
+        if oid is None:
+            return
+        self.orders[oid]["entry"] = ent
+        ent.setdefault("exit_oids", []).append(oid)
         ent["exit_placed"] = True
-        ent["exit_remain"] = remain
-        if placed_any:
-            log("[三档平仓] %s %s开@%s %s手 → %s 挂出，剩%s手待兜底"
-                % (sym, ent["dir"], ent["price"], ent["filled"], close_dir, remain))
+        ent["exit_remain"] = max(0, remain - vol)
+        log("[止盈平仓] %s %s开@%s 现价%s(浮盈%.1f>%.1f) → %s %s手 @ %s（让%.0f点）"
+            % (sym, ent["dir"], ent["price"], ref_px, profit, self.tp_pts, close_dir, vol, px, self.tp_slip))
 
     # ------------------------------------------------------------ 阶段3：到点清仓
     def force_stop_loss(self) -> None:
@@ -871,12 +982,12 @@ class WalletEngine(object):
                     self.round_date = today
                     self.round_key = cur_key
                     self.pnl_points = 0.0
-                self.place_ladders()
+                self.place_ladders(now_ts=now_ts)
         elif self.phase == "placed":
             if sod >= self.open_at or sod < self.place_at - 3600:
                 self.on_open()
             else:
-                self.place_ladders()
+                self.place_ladders(now_ts=now_ts)
         elif self.phase == "opened":
             self._process_fills()
             if self.open_ts and time.time() - self.open_ts >= self.deadline_sec:
@@ -1028,9 +1139,11 @@ class WalletEngine(object):
                         })
                 ladders.extend(exit_ladders)
 
+                cutoff_d = item_cutoff_date(sym, it)
                 items.append({
                     "symbol": sym,
                     "enabled": it["enabled"],
+                    "cutoff_date": cutoff_d.strftime("%Y-%m-%d") if cutoff_d else None,
                     "buy_off": it["buy_off"],
                     "sell_off": it["sell_off"],
                     "lots": it["lots"],
@@ -1265,6 +1378,8 @@ class NightAuctionManager(object):
                         item_cfg["step"] = max(1, int(r["step"]))
                     if r.get("levels") is not None:
                         item_cfg["levels"] = max(1, int(r["levels"]))
+                    if r.get("cutoff_date"):
+                        item_cfg["cutoff_date"] = str(r["cutoff_date"]).strip()[:10]
                     clean.append(item_cfg)
                 w["symbols"] = clean
             save_cfg(self.cfg_path, cfg)
@@ -1315,9 +1430,12 @@ class NightAuctionManager(object):
         def_o = DEF_MORNING_OPEN if session_mode == "morning" else DEF_OPEN
         items = []
         for r in (sec.get("symbols") or []):
+            sym_n = norm_symbol(r.get("symbol"))
+            cutoff_d = item_cutoff_date(sym_n, r)
             items.append({
-                "symbol": norm_symbol(r.get("symbol")),
+                "symbol": sym_n,
                 "enabled": bool(r.get("enabled", True)),
+                "cutoff_date": cutoff_d.strftime("%Y-%m-%d") if cutoff_d else None,
                 "buy_off": float(r.get("buy_offset", -40)),
                 "sell_off": float(r.get("sell_offset", 20)),
                 "lots": int(r.get("lots", 5)),
