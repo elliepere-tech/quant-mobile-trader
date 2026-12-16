@@ -5,7 +5,7 @@
   "wallet": {
     "place_time": "20:55:01",
     "open_time": "21:00:00",
-    "deadline_sec": 60,
+    "deadline_sec": 20,
     "step_points": 1,
     "levels": 5,
     "lots_per_level": 5,

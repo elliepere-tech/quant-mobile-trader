@@ -370,6 +370,44 @@ def test_night_auction(tmpdir: str) -> None:
     ts_dec28_night = datetime(2026, 12, 28, 20, 55, 5).timestamp()
     eng3.place_ladders(now_ts=ts_dec28_night)
     check("交割前月最后3天前夜盘自动停用 y2701 且不挂单", not eng3.items["DCE.y2701"]["enabled"] and len(api3.orders) == 0)
+
+    # Edge-case tests for >7pt TP + 5pt slip + tick rounding + partial fill + boundary == 7.0
+    api4 = FakeApi()
+    api4.quotes["DCE.y2705"].pre_close = 8200.0
+    api4.quotes["DCE.y2705"].close = 8200.0
+    api4.quotes["DCE.y2705"].price_tick = 2.0
+    api4.quotes["DCE.y2705"].last_price = 8187.0
+    api4.quotes["DCE.y2705"].bid_price1 = float("nan")  # force fallback to last_price
+    cfg4 = {"wallet": {"step_points": 2, "levels": 2, "lots_per_level": 4, "symbols": [{"symbol": "y2705", "buy_offset": -20, "sell_offset": 20, "lots": 4, "step": 2, "levels": 2, "enabled": True}]}}
+    cfg4_path = os.path.join(tmpdir, "wallet_edge.json")
+    NA.save_cfg(cfg4_path, cfg4)
+    eng4 = NA.WalletEngine(api4, cfg4, cfg4_path)
+    eng4.stop_file = os.path.join(tmpdir, "stop_wallet4")
+    eng4._scan_trades()
+    eng4.place_ladders()
+    b4 = next(o for o in api4.orders.values() if o.direction == "BUY" and o.limit_price == 8180.0)
+    api4.fill(b4, 2, 8180.0)  # partial fill 2 lots
+    eng4._scan_trades()
+    eng4.on_open()
+    # profit = 8187 - 8180 = 7.0 (not > 7.0), should NOT close yet
+    check("浮盈刚好等于7.0时不触发平仓", not any(o.offset == "CLOSE" for o in api4.orders.values()))
+    # price rises to 8188.0 (profit = 8.0 > 7.0), bid1=NaN falls back to last=8188.0 -> 8188-5=8183 -> tick=2 rounds to 8184.0
+    api4.quotes["DCE.y2705"].last_price = 8188.0
+    eng4._process_fills()
+    c4 = [o for o in api4.orders.values() if o.offset == "CLOSE"]
+    check("浮盈>7且bid1缺失时回退last并按tick=2对齐让5点平仓", len(c4) == 1 and c4[0].volume_orign == 2 and c4[0].limit_price == 8184.0, str([(o.limit_price, o.volume_orign) for o in c4]))
+    # simulate exit order resting > 2s unfilled -> cancel and re-chase at new price 8192 (8192-5=8187 -> tick=2 rounds to 8188.0)
+    oid_c4 = next(oid for oid, inf in eng4.orders.items() if inf["order"] is c4[0])
+    eng4.orders[oid_c4]["ts"] = time.time() - 3.0
+    api4.quotes["DCE.y2705"].last_price = 8192.0
+    eng4._process_fills()  # cancels c4
+    check("止盈挂单超2秒未成交自动撤单", c4[0].is_dead is True)
+    eng4._process_fills()  # re-places at new price 8188.0
+    c4_new = [o for o in api4.orders.values() if o.offset == "CLOSE" and not o.is_dead]
+    check("撤单后按最新盘口让5点追价重挂", len(c4_new) == 1 and c4_new[0].limit_price == 8188.0, str([(o.limit_price, o.volume_orign) for o in c4_new]))
+    api4.fill(c4_new[0], 2, 8188.0)
+    eng4._scan_trades()
+    check("平仓全部成交后净持仓归零", api4.get_position("DCE.y2705").pos_long == 0)
     ts_in_auction = datetime(2026, 12, 7, 20, 56, 0).timestamp()
     ts_after_auction = datetime(2026, 12, 7, 21, 2, 0).timestamp()
     ts_morning_auction = datetime(2026, 12, 7, 8, 56, 0).timestamp()

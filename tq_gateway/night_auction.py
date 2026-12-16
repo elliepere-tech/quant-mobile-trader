@@ -35,7 +35,7 @@ DEF_PLACE = "20:55:01"
 DEF_OPEN = "21:00:00"
 DEF_MORNING_PLACE = "08:55:01"
 DEF_MORNING_OPEN = "09:00:00"
-DEF_DEADLINE_SEC = 60
+DEF_DEADLINE_SEC = 20
 DEF_STEP = 1
 DEF_LEVELS = 5
 DEF_LOTS = 5
@@ -447,6 +447,7 @@ class WalletEngine(object):
             "direction": direction,
             "offset": offset,
             "order": order,
+            "ts": time.time(),
         }
         log("[报单] %s %s/%s %s手 @%s (%s档%s) oid=%s" % (sym, direction, offset, vol, price, kind, level, oid))
         return oid
@@ -625,14 +626,19 @@ class WalletEngine(object):
                 for oid in self._alive_entry_oids(sym):
                     self._cancel(oid)
                 self._refresh_quote(it)
+                now_t = time.time()
                 for ent in it["entries"]:
                     if ent["filled"] <= 0 or ent["filled"] <= ent["closed"]:
                         continue
-                    has_alive_exit = any(
-                        oid in self.orders and not getattr(self.orders[oid]["order"], "is_dead", False)
-                        for oid in ent.get("exit_oids", [])
-                    )
-                    if has_alive_exit:
+                    alive_exits = [
+                        oid for oid in ent.get("exit_oids", [])
+                        if oid in self.orders and not getattr(self.orders[oid]["order"], "is_dead", False)
+                    ]
+                    if alive_exits:
+                        for oid in alive_exits:
+                            if now_t - float(self.orders[oid].get("ts", now_t)) >= 2.0:
+                                log("[止盈撤追] %s oid=%s 超2秒未成交，撤单按最新盘口追价" % (sym, oid))
+                                self._cancel(oid)
                         continue
                     self._place_exits(it, ent)
 
