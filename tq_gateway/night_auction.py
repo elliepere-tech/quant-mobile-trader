@@ -572,13 +572,17 @@ class WalletEngine(object):
                         self._cancel(oid)
                 it["finished"] = True
                 it["msg"] = "到点清仓中…"
-        deadline = time.time() + 3.0
+        deadline = time.time() + 4.0
         while time.time() < deadline:
             try:
                 self.api.wait_update(deadline=time.time() + 0.2)
             except Exception:
                 time.sleep(0.2)
             self._scan_trades()
+            with self.lock:
+                for oid, info in list(self.orders.items()):
+                    if not getattr(info["order"], "is_dead", False):
+                        self._cancel(oid)
             if not any(not getattr(i["order"], "is_dead", False) for i in self.orders.values()):
                 break
         with self.lock:
@@ -587,7 +591,9 @@ class WalletEngine(object):
                     continue
                 self._market_flatten(it)
         t0 = time.time()
-        while time.time() - t0 < 8.0:
+        last_chase_ts = t0
+        chase_round = 0
+        while time.time() - t0 < 20.0:
             try:
                 self.api.wait_update(deadline=time.time() + 0.2)
             except Exception:
@@ -598,6 +604,10 @@ class WalletEngine(object):
             alive = any(not getattr(i["order"], "is_dead", False) for i in self.orders.values())
             if left <= 0 and not alive:
                 break
+            if left > 0 and time.time() - last_chase_ts >= 2.0:
+                last_chase_ts = time.time()
+                chase_round += 1
+                self._chase_flatten_remaining(chase_round)
         self._write_handover()
         self.phase = "done"
         left = sum(e["filled"] - e["closed"] for it in self.items.values() for e in it["entries"])
@@ -606,6 +616,59 @@ class WalletEngine(object):
         else:
             self.last_msg = "本轮结束：盈亏 %.1f 点×手，已清仓让位网格" % self.pnl_points
         log("=== 本轮结束：%s ===" % self.last_msg)
+
+    def _chase_flatten_remaining(self, chase_round: int) -> None:
+        """对未成交完或被拒的清仓单持续撤旧单并按盘口+激进滑点追价重挂。"""
+        with self.lock:
+            for oid, info in list(self.orders.items()):
+                if info["kind"] == "stop" and not getattr(info["order"], "is_dead", False):
+                    self._cancel(oid)
+        wait_end = time.time() + 0.5
+        while time.time() < wait_end:
+            try:
+                self.api.wait_update(deadline=time.time() + 0.1)
+            except Exception:
+                time.sleep(0.1)
+            self._scan_trades()
+            if not any(i["kind"] == "stop" and not getattr(i["order"], "is_dead", False) for i in self.orders.values()):
+                break
+        with self.lock:
+            for sym, it in self.items.items():
+                if not it["placed"]:
+                    continue
+                tonight_long = sum(e["filled"] - e["closed"] for e in it["entries"] if e["dir"] == "BUY")
+                tonight_short = sum(e["filled"] - e["closed"] for e in it["entries"] if e["dir"] == "SELL")
+                if tonight_long <= 0 and tonight_short <= 0:
+                    continue
+                try:
+                    p = self.api.get_position(sym)
+                except Exception:
+                    continue
+                long_pos = int(getattr(p, "pos_long", 0) or 0)
+                short_pos = int(getattr(p, "pos_short", 0) or 0)
+                lv = min(tonight_long, long_pos)
+                sv = min(tonight_short, short_pos)
+                if lv <= 0 and sv <= 0:
+                    continue
+                self._refresh_quote(it)
+                tick = it.get("tick") or 1.0
+                buf_ticks = 10 * (2 ** min(3, chase_round - 1))
+                for direction, vol in (("SELL", lv), ("BUY", sv)):
+                    if vol <= 0:
+                        continue
+                    if chase_round >= 4:
+                        px = it["lower"] if direction == "SELL" else it["upper"]
+                    else:
+                        base = it.get("last") or it.get("pre_close") or 0.0
+                        px = (base - buf_ticks * tick) if direction == "SELL" else (base + buf_ticks * tick)
+                    if px is None or px <= 0:
+                        px = it["lower"] if direction == "SELL" else it["upper"]
+                    if px is None:
+                        continue
+                    px = self._clamp(it, px)
+                    close_offset = self._pick_close_offset(sym, direction, vol)
+                    log("[追价清仓] %s %s %s手 @ %s (第%d轮追价)" % (sym, direction, vol, px, chase_round))
+                    self._insert(it, direction, close_offset, vol, px, "stop")
 
     def _write_handover(self) -> None:
         try:
