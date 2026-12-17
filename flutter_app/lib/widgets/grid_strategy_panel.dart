@@ -2345,8 +2345,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                           final pc = it.placedPc ?? it.preClose;
                           final itStep = it.step ?? draft.step;
                           final itLevels = it.levels ?? draft.levels;
-                          final buyVal = it.buyOff.clamp(-100.0, 100.0);
-                          final sellVal = it.sellOff.clamp(-100.0, 100.0);
+                          final buyVal = it.buyOff.clamp(-500.0, 500.0);
+                          final sellVal = it.sellOff.clamp(-500.0, 500.0);
                           final buyTxt = '${it.buyOff >= 0 ? "+" : ""}${it.buyOff.toStringAsFixed(0)}';
                           final sellTxt = '${it.sellOff >= 0 ? "+" : ""}${it.sellOff.toStringAsFixed(0)}';
                           final buyPxTxt = pc != null ? ' @ ${(pc + it.buyOff).toStringAsFixed(0)}' : '';
@@ -2592,8 +2592,8 @@ class _VerticalOffsetWheel extends StatefulWidget {
 }
 
 class _VerticalOffsetWheelState extends State<_VerticalOffsetWheel> {
-  static const int _minVal = -100;
-  static const int _maxVal = 100;
+  static const int _minVal = -500;
+  static const int _maxVal = 500;
 
   void _step(int delta) {
     final next = (widget.value + delta).clamp(_minVal, _maxVal);
