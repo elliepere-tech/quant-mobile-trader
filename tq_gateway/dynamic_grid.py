@@ -1080,10 +1080,10 @@ class DynamicGridManager(object):
         tick: float,
         occupied: List[DynamicGridEntry],
     ) -> float:
-        """止盈同价合并排队上限 <= 3 笔，满 3 笔才向外推 1 tick。"""
+        """止盈同价合并排队上限 <= 2 笔，满 2 笔才向外推 1 tick。"""
         px = round_to_tick(candidate, tick)
         for _ in range(20):
-            if cls.count_tp_at_price(occupied, px, tick) < 3:
+            if cls.count_tp_at_price(occupied, px, tick) < 2:
                 return px
             px = round_to_tick(px + tick if is_long else px - tick, tick)
         return px
@@ -2394,24 +2394,28 @@ class DynamicGridManager(object):
                 close_dir = "SELL" if is_long else "BUY"
                 entries_for_tp = sorted(
                     g.entries,
-                    key=lambda ent: ent.target_close_price if is_long else -ent.target_close_price,
+                    key=lambda ent: (ent.target_close_price, ent.id) if is_long else (-ent.target_close_price, ent.id),
                 )
+                tol = tick * 0.4
+                assigned_tps: List[float] = [
+                    round_to_tick(ent.tp_price, tick)
+                    for ent in entries_for_tp
+                    if ent.tp_cancelling and ent.tp_price is not None
+                ]
                 for e in entries_for_tp:
                     if e.tp_cancelling:
                         continue
                     raw_tp = round_to_tick(e.target_close_price, tick)
                     tp_px = max(raw_tp, round_to_tick(ask1 + tick, tick)) if is_long else min(raw_tp, round_to_tick(bid1 - tick, tick))
+                    for _ in range(40):
+                        if sum(1 for ap in assigned_tps if abs(ap - tp_px) <= tol) < 2:
+                            break
+                        tp_px = round_to_tick(tp_px + tick if is_long else tp_px - tick, tick)
+                    assigned_tps.append(tp_px)
                     if e.tp_order_id:
                         if e.tp_price is not None:
-                            # 仅在目标止盈位变化，或此前因防吃单被外推且现可向目标位回拉时撤单重挂；
-                            # 已在目标位排队的止盈挂单不因盘口逼近而推飞。
-                            tol = tick * 0.4
-                            need_reprice = (
-                                (e.tp_price < raw_tp - tol or tp_px < e.tp_price - tol)
-                                if is_long
-                                else (e.tp_price > raw_tp + tol or tp_px > e.tp_price + tol)
-                            )
-                            if need_reprice:
+                            # 目标位变化、盘口回撤可回拉、或同价超过2笔需外推拆分时撤单重挂
+                            if abs(e.tp_price - tp_px) > tol:
                                 if self._cancel_oid(api, e.tp_order_id):
                                     e.tp_order_id = None
                                     e.tp_price = None

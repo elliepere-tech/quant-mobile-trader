@@ -458,10 +458,10 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
         DG.DynamicGridEntry(id=2, entry_price=8946.0, target_close_price=8960.0, volume=1),
         DG.DynamicGridEntry(id=3, entry_price=8946.0, target_close_price=8960.0, volume=1),
     ]
-    tp_merge_ok = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries[:2])
-    tp_push_out = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries)
-    check("止盈<=3笔同价合并排队", tp_merge_ok == 8960.0, str(tp_merge_ok))
-    check("止盈满3笔才向外推1tick (8960->8962)", tp_push_out == 8962.0, str(tp_push_out))
+    tp_merge_ok = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries[:1])
+    tp_push_out = DG.DynamicGridManager.next_empty_close_price(8960.0, True, 2.0, tp_entries[:2])
+    check("止盈<=2笔同价合并排队", tp_merge_ok == 8960.0, str(tp_merge_ok))
+    check("止盈满2笔才向外推1tick (8960->8962)", tp_push_out == 8962.0, str(tp_push_out))
 
     # Rule C: 实盘挂单 + 成交挂止盈 + 收盘前1分钟自动撤单 + 真空重排 + 90%滚动移单
     api = FakeApi()
