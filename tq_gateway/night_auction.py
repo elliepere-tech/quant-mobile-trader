@@ -456,9 +456,13 @@ class WalletEngine(object):
         info = self.orders.get(oid)
         if info is None:
             return
+        now_t = time.time()
+        if now_t - float(info.get("cancel_ts") or 0.0) < 2.0:
+            return
         o = info["order"]
         try:
             if not getattr(o, "is_dead", False):
+                info["cancel_ts"] = now_t
                 self.api.cancel_order(o)
         except Exception as exc:
             log("[撤单异常] oid=%s：%s" % (oid, exc))
@@ -676,6 +680,39 @@ class WalletEngine(object):
         log("[止盈平仓] %s %s开@%s 现价%s(浮盈%.1f>%.1f) → %s %s手 @ %s（让%.0f点）"
             % (sym, ent["dir"], ent["price"], ref_px, profit, self.tp_pts, close_dir, vol, px, self.tp_slip))
 
+    def _reconcile_zero_positions(self) -> None:
+        """若交易所实际持仓已归零（如开盘瞬间平仓成交回报延迟），核销对应条目避免重复追价与误报。"""
+        with self.lock:
+            for sym, it in self.items.items():
+                if not it["placed"] or not it["entries"]:
+                    continue
+                need_l = any(e["dir"] == "BUY" and e["filled"] > e["closed"] for e in it["entries"])
+                need_s = any(e["dir"] == "SELL" and e["filled"] > e["closed"] for e in it["entries"])
+                if not need_l and not need_s:
+                    continue
+                try:
+                    p = self.api.get_position(sym)
+                except Exception:
+                    continue
+                long_pos = int(getattr(p, "pos_long", 0) or 0)
+                short_pos = int(getattr(p, "pos_short", 0) or 0)
+                if need_l and long_pos <= 0:
+                    reconciled = 0
+                    for e in it["entries"]:
+                        if e["dir"] == "BUY" and e["filled"] > e["closed"]:
+                            reconciled += e["filled"] - e["closed"]
+                            e["closed"] = e["filled"]
+                    if reconciled > 0:
+                        log("[持仓核销] %s 多头交易所持仓已归零，核销 %d 手" % (sym, reconciled))
+                if need_s and short_pos <= 0:
+                    reconciled = 0
+                    for e in it["entries"]:
+                        if e["dir"] == "SELL" and e["filled"] > e["closed"]:
+                            reconciled += e["filled"] - e["closed"]
+                            e["closed"] = e["filled"]
+                    if reconciled > 0:
+                        log("[持仓核销] %s 空头交易所持仓已归零，核销 %d 手" % (sym, reconciled))
+
     # ------------------------------------------------------------ 阶段3：到点清仓
     def force_stop_loss(self) -> None:
         """开盘满 deadline_sec：撤剩余挂单，只把【今晚本策略开的量】全部清掉。"""
@@ -717,6 +754,7 @@ class WalletEngine(object):
                 time.sleep(0.2)
             self._scan_trades()
             self._check_stop_orders()
+            self._reconcile_zero_positions()
             left = sum(e["filled"] - e["closed"] for it in self.items.values() for e in it["entries"])
             alive = any(not getattr(i["order"], "is_dead", False) for i in self.orders.values())
             if left <= 0 and not alive:
@@ -725,6 +763,7 @@ class WalletEngine(object):
                 last_chase_ts = time.time()
                 chase_round += 1
                 self._chase_flatten_remaining(chase_round)
+        self._reconcile_zero_positions()
         self._write_handover()
         self.phase = "done"
         left = sum(e["filled"] - e["closed"] for it in self.items.values() for e in it["entries"])
