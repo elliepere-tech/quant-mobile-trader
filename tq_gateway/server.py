@@ -59,6 +59,7 @@ DEFAULT_SYMBOLS = [
     "DCE.y2705",
     "SHFE.ag2703",
     "CZCE.OI705",
+    "GFEX.lc2705",
 ]
 
 

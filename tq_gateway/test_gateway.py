@@ -115,6 +115,7 @@ class FakeApi:
             "DCE.SPC y2705&p2705": (-592.0, -590.0, 2.0, 10.0, 0.0, 0.0),
             "SHFE.ag2703": (10954.0, 10950.0, 1.0, 15.0, 12000.0, 9900.0),
             "CZCE.OI705": (9778.0, 9839.0, 1.0, 10.0, 10430.0, 9248.0),
+            "GFEX.lc2705": (91100.0, 90840.0, 20.0, 1.0, 98000.0, 84000.0),
         }
         for sym, (last_p, pc, tick, mult, up, lo) in specs.items():
             self.quotes[sym] = types.SimpleNamespace(
@@ -431,6 +432,9 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     y_long = mgr.find("STR_Y_LONG")
     assert p_long is not None and y_long is not None
     check("默认 p2705 40/25手(步长4点) + y2705 100手(4点)", p_long.plan_lots == 40 and p_long.grid_step_points == 4 and y_long.grid_step_points == 4)
+    lc_long = mgr.find("STR_LC_LONG")
+    lc_short = mgr.find("STR_LC_SHORT")
+    check("补齐 GFEX.lc2705 10手双向预设(无夜盘)", lc_long is not None and lc_short is not None and lc_long.plan_lots == 10 and not lc_long.rearrange_enable and DG.is_in_trading_session("GFEX.lc2705", datetime(2026, 12, 7, 14, 0, 0)) and not DG.is_in_trading_session("GFEX.lc2705", datetime(2026, 12, 7, 21, 30, 0)))
 
     # Rule A: 开仓优先跳3格 + 单价硬上限 <= 2笔
     occupied = [
@@ -807,11 +811,11 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
     check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
-    check("Snapshot 包含 advanced_grids(12) 与 night_auction(8)", len(snap["advanced_grids"]) == 12 and len(snap["night_auction"]["items"]) == 8)
+    check("Snapshot 包含 advanced_grids(14) 与 night_auction(8)", len(snap["advanced_grids"]) == 14 and len(snap["night_auction"]["items"]) == 8)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 12 and len(hub["advanced_grids"]) == 12 and len(hub["night_auction"]["items"]) == 8)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 14 and len(hub["advanced_grids"]) == 14 and len(hub["night_auction"]["items"]) == 8)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)

@@ -96,6 +96,8 @@ def is_in_trading_session(symbol: str, dt: Optional[datetime] = None) -> bool:
         return True
 
     # Night session
+    if ("gfex." in low) or ("cffex." in low):
+        return False
     if is_metal:
         # Tue..Fri 00:00-02:29 (Mon 00:00-02:29 is closed because Sun has no night session)
         if wd >= 1 and 0 <= hm < 229:
@@ -811,6 +813,98 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "keepActiveAfterClose": True,
         "lastEvent": "OI705 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤",
     },
+    {
+        "id": "STR_LC_LONG",
+        "symbol": "GFEX.lc2705",
+        "name": "碳酸锂 lc2705 做多(10手)",
+        "direction": "Long",
+        "planLots": 10,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 10,
+        "sellGap": 18,
+        "buyGap": 14,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": False,
+        "rearrangeFullEnable": False,
+        "noFillRearrangeSec": 180,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 12,
+        "symmetricShortGear": True,
+        "wideGearScale": 2.0,
+        "stepBps": 45.0,
+        "tpGapBps": 80.0,
+        "refillGapBps": 60.0,
+        "atrStepMult": 0.45,
+        "atrTpMult": 0.80,
+        "atrRfMult": 0.60,
+        "atrFlowMult": 0.20,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 12,
+        "emaSlow15m": 36,
+        "trendBandBps": 25.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.02,
+        "portStopBps": 800.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 120.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 15,
+        "keepActiveAfterClose": False,
+        "lastEvent": "lc2705 10手稳健预设 · 45/80/60bp+ATR+8%熔断 · 禁用重排+尾盘15m只平",
+    },
+    {
+        "id": "STR_LC_SHORT",
+        "symbol": "GFEX.lc2705",
+        "name": "碳酸锂 lc2705 做空(10手)",
+        "direction": "Short",
+        "planLots": 10,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 10,
+        "sellGap": 18,
+        "buyGap": 14,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": False,
+        "rearrangeFullEnable": False,
+        "noFillRearrangeSec": 180,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 12,
+        "symmetricShortGear": True,
+        "wideGearScale": 2.0,
+        "stepBps": 45.0,
+        "tpGapBps": 80.0,
+        "refillGapBps": 60.0,
+        "atrStepMult": 0.45,
+        "atrTpMult": 0.80,
+        "atrRfMult": 0.60,
+        "atrFlowMult": 0.20,
+        "rearrangeMaxOcc": 0.20,
+        "recenterWithStep": True,
+        "emaFast15m": 12,
+        "emaSlow15m": 36,
+        "trendBandBps": 25.0,
+        "trendOpenFilter": True,
+        "bubbleCapPct": 0.02,
+        "portStopBps": 800.0,
+        "stopCooldownMin": 120,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 120.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 15,
+        "keepActiveAfterClose": False,
+        "lastEvent": "lc2705 10手稳健预设 · 45/80/60bp+ATR+8%熔断 · 禁用重排+尾盘15m只平",
+    },
 ]
 
 
@@ -1144,6 +1238,15 @@ class DynamicGridManager(object):
                 g.active_buy_gap = bg
                 g.effective_step_ticks = self.resolve_step_ticks(g, g.held_lots)
                 self.strategies.append(g)
+            existing_ids = {g.id for g in self.strategies}
+            for r in DEFAULT_DYNAMIC_STRATEGIES:
+                if r["id"] not in existing_ids:
+                    g = DynamicGridStrategy.from_dict(r)
+                    sg, bg = self.resolve_gear(g, 0)
+                    g.active_sell_gap = sg
+                    g.active_buy_gap = bg
+                    g.effective_step_ticks = self.resolve_step_ticks(g, 0)
+                    self.strategies.append(g)
         else:
             # 补齐新定型策略（例如新增 DCE.y2705、移除空仓停用的 rb2705）
             existing_ids = {g.id for g in self.strategies}
