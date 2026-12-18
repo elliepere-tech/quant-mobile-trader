@@ -1966,12 +1966,15 @@ function render() {
   rpEl.textContent = (state.realizedPnl >= 0 ? '+' : '') + state.realizedPnl.toFixed(0);
   rpEl.className = 'v ' + (state.realizedPnl >= 0 ? 'up' : 'dn');
 
-  document.getElementById('symStrip').innerHTML = INSTRUMENTS.map(i => {
+  const strip = document.getElementById('symStrip');
+  const prevStripLeft = strip ? strip.scrollLeft : 0;
+  strip.innerHTML = INSTRUMENTS.map(i => {
     const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
     const sName = i.symbol.includes('.') ? i.symbol.split('.').pop() : i.symbol;
     return `<div class="sym-chip ${i.symbol === state.symbol ? 'active' : ''}" onclick="selectSym('${i.symbol}')">
       <b>${sName}</b><span class="${q.chg >= 0 ? 'up' : 'dn'}">${q.last}</span></div>`;
   }).join('') + `<div class="sym-chip" style="border-color:var(--pri);color:var(--acc);flex-shrink:0" onclick="openContractModal()"><b>+ 合约</b></div>`;
+  if (strip) strip.scrollLeft = prevStripLeft;
 
   const inst = getInst(state.symbol);
   const q = state.quotes[state.symbol] || { last: 0, chg: 0, pct: 0, asks: [], bids: [] };
@@ -1991,10 +1994,22 @@ function render() {
   const nb = document.getElementById('naBadge'); if (nb) nb.style.display = state.nightAuction?.running ? 'block' : 'none';
 
   const box = document.getElementById('content');
+  if (!box._scrollHooked) {
+    box._scrollHooked = true;
+    const markScroll = () => { window._lastContentScrollTs = Date.now(); };
+    box.addEventListener('scroll', markScroll, { passive: true });
+    box.addEventListener('touchstart', markScroll, { passive: true });
+    box.addEventListener('touchmove', markScroll, { passive: true });
+  }
   const activeEl = document.activeElement;
   if (activeEl && box.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
     return;
   }
+  if (window._lastContentScrollTs && (Date.now() - window._lastContentScrollTs) < 450 && box._lastTab === state.tab) {
+    return;
+  }
+  const prevBoxTop = box._lastTab === state.tab ? box.scrollTop : 0;
+  box._lastTab = state.tab;
   if (state.tab === 0) {
     renderTradeTab(box, q);
   } else if (state.tab === 1) {
@@ -2004,6 +2019,7 @@ function render() {
   } else {
     renderStrategyZone(box);
   }
+  box.scrollTop = prevBoxTop;
 }
 
 function domOrder(side, px) {
