@@ -1205,6 +1205,7 @@ class TradingController extends ChangeNotifier {
   }
 
   String strategyVersion = '2026.12.06.2';
+  static const String _cnStrategyUrl = 'http://111.229.101.39/quant-mobile/release/strategies.json';
   static const String _lanStrategyUrl = 'http://10.0.0.40:8790/release/strategies.json';
   static const String _rawStrategyUrl =
       'https://raw.githubusercontent.com/elliepere-tech/quant-mobile-trader/main/preview_web/release/strategies.json';
@@ -1326,6 +1327,7 @@ class TradingController extends ChangeNotifier {
   Future<String> hotUpdateStrategies({String? customUrl}) async {
     final urls = [
       if (customUrl != null && customUrl.trim().isNotEmpty) customUrl.trim(),
+      _cnStrategyUrl,
       _lanStrategyUrl,
       _rawStrategyUrl,
     ];
