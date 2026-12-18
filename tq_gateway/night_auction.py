@@ -469,7 +469,7 @@ class WalletEngine(object):
             log("[撤单异常] oid=%s：%s" % (oid, exc))
         return False
 
-    def _cancel_entry_batch(self, max_new: int = 15) -> None:
+    def _cancel_entry_batch(self, max_new: int = 15, max_level: Optional[int] = None) -> None:
         """按档位由近及远分批撤掉未成交开仓单，避免开盘瞬间百笔撤单挤爆报单流控。"""
         cands = []
         for sym, it in self.items.items():
@@ -478,7 +478,10 @@ class WalletEngine(object):
             for oid in self._alive_entry_oids(sym):
                 info = self.orders.get(oid)
                 if info is not None:
-                    cands.append((int(info.get("level", 99)), oid))
+                    lv = int(info.get("level", 99))
+                    if max_level is not None and lv > max_level:
+                        continue
+                    cands.append((lv, oid))
         cands.sort(key=lambda x: x[0])
         sent = 0
         for _, oid in cands:
@@ -632,11 +635,12 @@ class WalletEngine(object):
     def on_open(self) -> None:
         self.open_ts = time.time()
         self.phase = "opened"
-        log("=== 开盘：优先处理平仓，并分批撤除未成交开仓单 ===")
+        log("=== 开盘：先撤近端第0~1档开仓单 → 优先发平仓单 → 分批撤远端开仓单 ===")
         with self.lock:
             for sym, it in self.items.items():
                 if it["placed"]:
                     it["opened"] = True
+            self._cancel_entry_batch(max_new=20, max_level=1)
         self._process_fills()
 
     def _process_fills(self) -> None:
