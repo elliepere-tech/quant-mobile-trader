@@ -790,6 +790,8 @@ class TqGatewayCore:
 
         positions_out = []
         for sym, pos in positions.items():
+            if ".SP " in sym or sym.startswith("SP "):
+                continue
             q = quotes.get(sym)
             ui_sym = normalize_ui_symbol(sym)
             last_p = safe_float(getattr(q, "last_price", 0.0)) if q is not None else safe_float(getattr(pos, "last_price", 0.0))
