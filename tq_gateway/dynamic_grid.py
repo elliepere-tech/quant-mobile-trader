@@ -843,6 +843,9 @@ class DynamicGridManager(object):
         self._sym_last_quote: Dict[str, Tuple[float, float]] = {}
         self._strat_ema_state: Dict[str, Dict[str, Any]] = {}
         self._strat_last_15m_bucket: Dict[str, int] = {}
+        self._info_day_key: str = ""
+        self._sym_info_vol: Dict[str, int] = {}
+        self._info_warn_bucket: Dict[str, int] = {}
         self._bars_15m_seed: Dict[str, List[List[float]]] = {}
         self._load_or_seed()
 
@@ -1465,6 +1468,43 @@ class DynamicGridManager(object):
             return ("CLOSETODAY", bk["today"])
         return ("CLOSE", bk["his"])
 
+    @staticmethod
+    def _trading_day_key(now_sec: Optional[float] = None) -> str:
+        ts = now_sec if now_sec is not None else time.time()
+        dt = datetime.fromtimestamp(ts)
+        if dt.hour >= 18:
+            dt = datetime.fromtimestamp(ts + 86400.0)
+        return dt.strftime("%Y%m%d")
+
+    def _roll_info_day(self, now_sec: Optional[float] = None) -> None:
+        dk = self._trading_day_key(now_sec)
+        if dk != self._info_day_key:
+            self._info_day_key = dk
+            self._sym_info_vol.clear()
+            self._info_warn_bucket.clear()
+
+    def _bump_info_vol(self, sym: str, delta: int = 1, now_sec: Optional[float] = None) -> int:
+        self._roll_info_day(now_sec)
+        key = str(sym or "").strip()
+        if not key:
+            return 0
+        nv = self._sym_info_vol.get(key, 0) + delta
+        self._sym_info_vol[key] = nv
+        if nv >= 3500:
+            b = nv // 500
+            if b > self._info_warn_bucket.get(key, 0):
+                self._info_warn_bucket[key] = b
+                print(f"[申报费保护] {key} 今日信息量已达 {nv} (>=3500)，自动降频非必要撤改单以死守4000红线", flush=True)
+        return nv
+
+    def _get_info_vol(self, sym: str, now_sec: Optional[float] = None) -> int:
+        self._roll_info_day(now_sec)
+        return self._sym_info_vol.get(str(sym or "").strip(), 0)
+
+    def daily_info_stats(self) -> Dict[str, int]:
+        self._roll_info_day()
+        return dict(self._sym_info_vol)
+
     def _cancel_oid(self, api: Any, oid: Optional[str]) -> bool:
         if not oid:
             return True
@@ -1476,6 +1516,15 @@ class DynamicGridManager(object):
             if getattr(ord_obj, "is_dead", False) or str(getattr(ord_obj, "status", "")) != "ALIVE":
                 return True
             api.cancel_order(ord_obj)
+            sym = ""
+            ex = getattr(ord_obj, "exchange_id", "")
+            ins = getattr(ord_obj, "instrument_id", "")
+            if ex and ins:
+                sym = f"{ex}.{ins}"
+            elif oid in self._order_meta:
+                sym = str(self._order_meta[oid].get("sym") or "")
+            if sym:
+                self._bump_info_vol(sym, 1)
             return bool(getattr(ord_obj, "is_dead", False) or str(getattr(ord_obj, "status", "")) != "ALIVE")
         except Exception:
             return False
@@ -1561,7 +1610,10 @@ class DynamicGridManager(object):
             if ord_obj is None:
                 return None
             oid = str(getattr(ord_obj, "order_id", "") or id(ord_obj))
-            self._order_meta[oid] = meta
+            meta_copy = dict(meta)
+            meta_copy.setdefault("sym", trade_sym)
+            self._order_meta[oid] = meta_copy
+            self._bump_info_vol(trade_sym, 1)
             if oid not in self._known_oids:
                 self._known_oids.append(oid)
                 if len(self._known_oids) > 500:
@@ -2350,10 +2402,13 @@ class DynamicGridManager(object):
                     g.roll_side = ""
                     g.roll_need_pts = 0.0
 
-                # 2. 真空重排（受 rearrange_max_occ 上限约束；支持 recenter_with_step 按步长外拉接链）
+                # 2. 真空重排（受 rearrange_max_occ 上限与每日3500信息量红线保护约束）
+                info_cnt = self._get_info_vol(tq_sym, now_sec)
+                info_guard = info_cnt >= 3500
                 in_band_now = (g.px_ceil is None or last_p <= g.px_ceil) if is_long else (g.px_floor is None or last_p >= g.px_floor)
                 if (
                     not chase_frozen
+                    and not info_guard
                     and g.rearrange_enable
                     and g.plan_lots > 0
                     and occ <= g.rearrange_max_occ + 1e-9
@@ -2414,8 +2469,12 @@ class DynamicGridManager(object):
                     assigned_tps.append(tp_px)
                     if e.tp_order_id:
                         if e.tp_price is not None:
-                            # 目标位变化、盘口回撤可回拉、或同价超过2笔需外推拆分时撤单重挂
-                            if abs(e.tp_price - tp_px) > tol:
+                            # 止盈重挂防抖：1) 低于 raw_tp 必须立即上调；2) 同价 >=2 笔必须外推；
+                            # 3) 盘口偏离需 >= buf_ticks (正常2t / 信息量>=3500为4t / >=3900为8t) 才撤改，避免1tick抖动刷信息量
+                            buf_ticks = 8 if info_cnt >= 3900 else (4 if info_guard else 2)
+                            worse_than_raw = (e.tp_price < raw_tp - tol) if is_long else (e.tp_price > raw_tp + tol)
+                            at_same_cnt = sum(1 for ap in assigned_tps[:-1] if abs(ap - e.tp_price) <= tol)
+                            if worse_than_raw or (at_same_cnt >= 2) or (abs(e.tp_price - tp_px) >= (buf_ticks * tick - tol)):
                                 if self._cancel_oid(api, e.tp_order_id):
                                     e.tp_order_id = None
                                     e.tp_price = None
