@@ -469,7 +469,7 @@ class WalletEngine(object):
             log("[撤单异常] oid=%s：%s" % (oid, exc))
         return False
 
-    def _cancel_entry_batch(self, max_new: int = 40) -> None:
+    def _cancel_entry_batch(self, max_new: int = 15) -> None:
         """按档位由近及远分批撤掉未成交开仓单，避免开盘瞬间百笔撤单挤爆报单流控。"""
         cands = []
         for sym, it in self.items.items():
@@ -660,7 +660,7 @@ class WalletEngine(object):
                                 self._cancel(oid)
                         continue
                     self._place_exits(it, ent)
-            self._cancel_entry_batch(max_new=40)
+            self._cancel_entry_batch(max_new=15)
 
     def _place_exits(self, it: Dict[str, Any], ent: Dict[str, Any]) -> None:
         """盈利大于 take_profit_pts (默认7点) 时直接平仓，按盘口/现价让 take_profit_slip (默认5点) 稳妥成交。"""
