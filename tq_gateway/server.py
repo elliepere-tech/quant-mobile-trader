@@ -365,7 +365,13 @@ class TqGatewayCore:
                         if last_p != 0 or "SPC" in sym:
                             self._evaluate_grids(api, sym, q, last_p)
 
-                    snap = self._build_snapshot(quotes, klines, account, positions, orders_map, trades_map)
+                    all_pos = api.get_position() if hasattr(api, "get_position") else {}
+                    merged_positions = dict(positions)
+                    if isinstance(all_pos, dict):
+                        for psym, pobj in all_pos.items():
+                            if psym not in merged_positions:
+                                merged_positions[psym] = pobj
+                    snap = self._build_snapshot(quotes, klines, account, merged_positions, orders_map, trades_map)
                     with self._lock:
                         self._latest_snapshot = snap
                         self._error = None
@@ -783,9 +789,9 @@ class TqGatewayCore:
 
         positions_out = []
         for sym, pos in positions.items():
-            q = quotes[sym]
+            q = quotes.get(sym)
             ui_sym = normalize_ui_symbol(sym)
-            last_p = safe_float(getattr(q, "last_price", 0.0))
+            last_p = safe_float(getattr(q, "last_price", 0.0)) if q is not None else safe_float(getattr(pos, "last_price", 0.0))
             if safe_int(getattr(pos, "pos_long", 0)) > 0:
                 positions_out.append(
                     {
