@@ -452,20 +452,40 @@ class WalletEngine(object):
         log("[报单] %s %s/%s %s手 @%s (%s档%s) oid=%s" % (sym, direction, offset, vol, price, kind, level, oid))
         return oid
 
-    def _cancel(self, oid: str) -> None:
+    def _cancel(self, oid: str) -> bool:
         info = self.orders.get(oid)
         if info is None:
-            return
+            return False
         now_t = time.time()
         if now_t - float(info.get("cancel_ts") or 0.0) < 2.0:
-            return
+            return False
         o = info["order"]
         try:
             if not getattr(o, "is_dead", False):
                 info["cancel_ts"] = now_t
                 self.api.cancel_order(o)
+                return True
         except Exception as exc:
             log("[撤单异常] oid=%s：%s" % (oid, exc))
+        return False
+
+    def _cancel_entry_batch(self, max_new: int = 40) -> None:
+        """按档位由近及远分批撤掉未成交开仓单，避免开盘瞬间百笔撤单挤爆报单流控。"""
+        cands = []
+        for sym, it in self.items.items():
+            if not it.get("opened"):
+                continue
+            for oid in self._alive_entry_oids(sym):
+                info = self.orders.get(oid)
+                if info is not None:
+                    cands.append((int(info.get("level", 99)), oid))
+        cands.sort(key=lambda x: x[0])
+        sent = 0
+        for _, oid in cands:
+            if self._cancel(oid):
+                sent += 1
+                if sent >= max_new:
+                    break
 
     def _alive_entry_oids(self, sym: str) -> List[str]:
         return [
@@ -612,14 +632,11 @@ class WalletEngine(object):
     def on_open(self) -> None:
         self.open_ts = time.time()
         self.phase = "opened"
-        log("=== 开盘：撤全部未成交开仓单，处理今晚成交 ===")
+        log("=== 开盘：优先处理平仓，并分批撤除未成交开仓单 ===")
         with self.lock:
             for sym, it in self.items.items():
-                if not it["placed"]:
-                    continue
-                for oid in self._alive_entry_oids(sym):
-                    self._cancel(oid)
-                it["opened"] = True
+                if it["placed"]:
+                    it["opened"] = True
         self._process_fills()
 
     def _process_fills(self) -> None:
@@ -627,8 +644,6 @@ class WalletEngine(object):
             for sym, it in self.items.items():
                 if not it["opened"] or it["finished"]:
                     continue
-                for oid in self._alive_entry_oids(sym):
-                    self._cancel(oid)
                 self._refresh_quote(it)
                 now_t = time.time()
                 for ent in it["entries"]:
@@ -645,6 +660,7 @@ class WalletEngine(object):
                                 self._cancel(oid)
                         continue
                     self._place_exits(it, ent)
+            self._cancel_entry_batch(max_new=40)
 
     def _place_exits(self, it: Dict[str, Any], ent: Dict[str, Any]) -> None:
         """盈利大于 take_profit_pts (默认7点) 时直接平仓，按盘口/现价让 take_profit_slip (默认5点) 稳妥成交。"""
