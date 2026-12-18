@@ -827,15 +827,32 @@ class TqGatewayCore:
         orders_out = []
         working_items = []
         other_items = []
+        daily_order_stats: Dict[str, Dict[str, int]] = {}
         for oid, ord_obj in list(orders_map.items())[::-1]:
             ins_ns = safe_int(getattr(ord_obj, "insert_date_time", 0))
             if ins_ns > 0 and ins_ns < session_start_ns:
                 continue
+            raw_sym_stat = normalize_ui_symbol(
+                f"{getattr(ord_obj, 'exchange_id', '')}.{getattr(ord_obj, 'instrument_id', '')}"
+            )
+            st_stat = daily_order_stats.setdefault(
+                raw_sym_stat, {"orders": 0, "cancels": 0, "filled": 0, "info_vol": 0}
+            )
+            st_stat["orders"] += 1
+            st_stat["info_vol"] += 1
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
+            vol_orig_s = safe_int(getattr(ord_obj, "volume_orign", 0))
+            vol_left_s = safe_int(getattr(ord_obj, "volume_left", 0))
+            filled_s = max(0, vol_orig_s - vol_left_s)
             if status_raw == "ALIVE" and not getattr(ord_obj, "is_dead", False):
                 working_items.append((oid, ord_obj))
             else:
                 other_items.append((oid, ord_obj))
+                if filled_s > 0:
+                    st_stat["filled"] += 1
+                else:
+                    st_stat["cancels"] += 1
+                    st_stat["info_vol"] += 1
         other_items.sort(key=lambda kv: safe_int(getattr(kv[1], "insert_date_time", 0)), reverse=True)
         other_items = other_items[:200]
         for oid, ord_obj in working_items + other_items:
@@ -924,6 +941,7 @@ class TqGatewayCore:
             },
             "positions": positions_out,
             "orders": orders_out,
+            "daily_order_stats": daily_order_stats,
             "trades": trades_out,
             "grids": [g.to_dict() for g in self._grids],
             "advanced_grids": adv_list,
@@ -1031,6 +1049,7 @@ class TqGatewayCore:
             "account": snap["account"],
             "positions": snap["positions"],
             "orders": snap["orders"],
+            "daily_order_stats": snap.get("daily_order_stats", {}),
             "trades": snap.get("trades", []),
             "grids": snap["grids"],
             "advanced_grids": snap["advanced_grids"],
