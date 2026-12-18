@@ -367,7 +367,7 @@ class TqGatewayCore:
 
                     all_pos = api.get_position() if hasattr(api, "get_position") else {}
                     merged_positions = dict(positions)
-                    if isinstance(all_pos, dict):
+                    if all_pos is not None and hasattr(all_pos, "items"):
                         for psym, pobj in all_pos.items():
                             if psym not in merged_positions:
                                 merged_positions[psym] = pobj
