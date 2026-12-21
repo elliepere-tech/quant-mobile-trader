@@ -881,6 +881,12 @@ function onTapCloudToggle() {
   }
 }
 function openTqModal() {
+  const savedUrl = localStorage.getItem('qm_tq_url') || state.tqHubUrl || '';
+  const savedTok = localStorage.getItem('qm_tq_token') || state.tqHubToken || '';
+  const urlEl = document.getElementById('tqUrl');
+  const tokEl = document.getElementById('tqToken');
+  if (urlEl && savedUrl) urlEl.value = savedUrl;
+  if (tokEl && savedTok) tokEl.value = savedTok;
   document.getElementById('tqMsg').textContent = state.tqStatus || '';
   document.getElementById('tqModal').classList.add('open');
 }
@@ -897,6 +903,10 @@ function connectTq() {
   disconnectTq(true);
 
   if (!rawUrl.includes('://')) rawUrl = rawUrl.includes('8766') ? `http://${rawUrl}` : `ws://${rawUrl}`;
+  try {
+    localStorage.setItem('qm_tq_url', rawUrl);
+    if (tokInput) localStorage.setItem('qm_tq_token', tokInput);
+  } catch (_) {}
   const isHttp = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
   if (isHttp) {
     let parsedTok = tokInput;
@@ -908,6 +918,7 @@ function connectTq() {
       state.tqHubUrl = rawUrl.replace(/\?.*$/, '').replace(/\/+$/, '');
     }
     state.tqHubToken = parsedTok;
+    try { if (parsedTok) localStorage.setItem('qm_tq_token', parsedTok); } catch (_) {}
     document.getElementById('tqMsg').textContent = `正在连接 HTTP Hub ${state.tqHubUrl} ...`;
     pollHttpHub(true);
     state.tqHubTimer = setInterval(() => pollHttpHub(false), 700);
@@ -3080,9 +3091,23 @@ initMarket();
 render();
 setInterval(() => { if (state.running && !state.tqLive) stepMarket(); }, 900);
 (() => {
-  const tok = new URLSearchParams(location.search).get('token');
+  const urlTok = new URLSearchParams(location.search).get('token');
+  let savedTok = '';
+  let savedUrl = '';
+  try {
+    savedTok = localStorage.getItem('qm_tq_token') || '';
+    savedUrl = localStorage.getItem('qm_tq_url') || '';
+  } catch (_) {}
+  const tok = urlTok || savedTok;
   if (tok) {
-    state.tqHubUrl = location.port === '8766' ? location.origin : 'http://106.15.124.217:8766';
+    const hubUrl = savedUrl && (savedUrl.startsWith('http://') || savedUrl.startsWith('https://'))
+      ? savedUrl.replace(/\?.*$/, '').replace(/\/+$/, '')
+      : (location.port === '8766' ? location.origin : 'http://106.15.124.217:8766');
+    try {
+      localStorage.setItem('qm_tq_token', tok);
+      localStorage.setItem('qm_tq_url', hubUrl);
+    } catch (_) {}
+    state.tqHubUrl = hubUrl;
     state.tqHubToken = tok;
     state.tqLive = true;
     pollHttpHub(true);
