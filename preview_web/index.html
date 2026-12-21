@@ -2005,7 +2005,7 @@ function render() {
   if (activeEl && box.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) {
     return;
   }
-  if (window._lastContentScrollTs && (Date.now() - window._lastContentScrollTs) < 450 && box._lastTab === state.tab) {
+  if ((window._lastContentScrollTs && (Date.now() - window._lastContentScrollTs) < 450 || window._lastSplitScrollTs && (Date.now() - window._lastSplitScrollTs) < 450) && box._lastTab === state.tab) {
     return;
   }
   const prevBoxTop = box._lastTab === state.tab ? box.scrollTop : 0;
@@ -2034,23 +2034,37 @@ function domOrder(side, px) {
   render();
 }
 
+function _centerSplitListEl() {
+  const list = document.getElementById('splitDepthList');
+  if (!list) return;
+  const sellBox = list.firstElementChild;
+  const row = document.getElementById('splitLastRow');
+  const sellH = sellBox ? sellBox.offsetHeight : 0;
+  const rowH = row ? row.offsetHeight : 28;
+  const target = Math.max(0, sellH + rowH / 2 - list.clientHeight / 2);
+  list.scrollTop = target;
+  state._splitScrollTop = list.scrollTop;
+  state._splitScrollSym = state.symbol;
+}
 function recenterDom() {
   const q = state.quotes[state.symbol];
   const inst = getInst(state.symbol);
   state.domAutoCenter = true;
-  if (q && q.last) state.domCenter = Math.round(q.last / inst.tick) * inst.tick;
+  if (q && q.last) {
+    const snapped = +(Math.round(q.last / inst.tick) * inst.tick).toFixed(2);
+    state.domCenter = snapped;
+    state.domSelectedPx = snapped;
+  }
+  state._wantSplitCenter = true;
   render();
 }
 function recenterSplitDom() {
   const q = state.quotes[state.symbol];
   const inst = getInst(state.symbol);
-  if (q && q.last) state.domSelectedPx = Math.round(q.last / inst.tick) * inst.tick;
+  state.domAutoCenter = true;
+  if (q && q.last) state.domSelectedPx = +(Math.round(q.last / inst.tick) * inst.tick).toFixed(2);
+  state._wantSplitCenter = true;
   render();
-  const list = document.getElementById('splitDepthList');
-  const row = document.getElementById('splitLastRow');
-  if (list && row) {
-    list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 2 + row.clientHeight / 2);
-  }
 }
 
 function shiftDomCenter(stepCount) {
@@ -2252,7 +2266,7 @@ function renderTradeTab(box, q) {
             <span>价格 · 网格(1)</span>
             <button class="icon-btn theme-blue-box" onclick="recenterSplitDom()" style="padding:1px 6px;font-size:9.5px;color:#93c5fd;border-color:rgba(59,130,246,0.45);background:#1f2b44">居中</button>
           </div>
-          <div id="splitDepthList" style="max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px">
+          <div id="splitDepthList" onscroll="if(!state._suppressSplitScroll){window._lastSplitScrollTs=Date.now();state._splitScrollTop=this.scrollTop;state._splitScrollSym=state.symbol;state.domAutoCenter=false;}" style="position:relative;max-height:285px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:4px">
             <div>${sellDepth.map(px => renderDepthRow(px, true)).join('')}</div>
             <div id="splitLastRow" class="theme-amber-box" onclick="state.domSelectedPx=${q.last};render()" style="position:sticky;top:0;bottom:0;z-index:2;text-align:center;padding:5px 4px;margin:3px 0;border-radius:5px;background:#3b2108;border:1px solid #fbbf24;font-weight:800;font-size:13px;color:#fbbf24;cursor:pointer">● 现价 ${q.last}</div>
             <div>${buyDepth.map(px => renderDepthRow(px, false)).join('')}</div>
@@ -2321,6 +2335,10 @@ function renderTradeTab(box, q) {
       </div>`;
   }
 
+  const prevSplitEl = document.getElementById('splitDepthList');
+  if (prevSplitEl && state._splitScrollSym === state.symbol && !state._wantSplitCenter) {
+    state._splitScrollTop = prevSplitEl.scrollTop;
+  }
   box.innerHTML = `
     <div style="display:flex;gap:5px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
       ${layoutTabs}
@@ -2336,6 +2354,19 @@ function renderTradeTab(box, q) {
       </div>
       ${domBodyHtml}
     </div>`;
+  if (domLayout === 'E') {
+    const splitEl = document.getElementById('splitDepthList');
+    if (splitEl) {
+      state._suppressSplitScroll = true;
+      if (state._wantSplitCenter || state.domAutoCenter !== false || state._splitScrollSym !== state.symbol || state._splitScrollTop == null) {
+        _centerSplitListEl();
+      } else {
+        splitEl.scrollTop = state._splitScrollTop;
+      }
+      state._wantSplitCenter = false;
+      setTimeout(() => { state._suppressSplitScroll = false; }, 0);
+    }
+  }
   if (state.showKline) drawKline();
 }
 
