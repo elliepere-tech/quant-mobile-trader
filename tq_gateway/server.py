@@ -60,6 +60,8 @@ DEFAULT_SYMBOLS = [
     "SHFE.ag2703",
     "CZCE.OI705",
     "GFEX.lc2705",
+    "CFFEX.IM2703",
+    "CFFEX.IC2703",
 ]
 
 

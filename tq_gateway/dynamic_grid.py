@@ -91,12 +91,14 @@ def is_in_trading_session(symbol: str, dt: Optional[datetime] = None) -> bool:
         return is_metal and (0 <= hm < 229)
 
     # Mon..Fri daytime
+    if "cffex." in low:
+        return (930 <= hm < 1129) or (1300 <= hm < 1459)
     is_day = (900 <= hm < 1014) or (1030 <= hm < 1129) or (1330 <= hm < 1459)
     if is_day:
         return True
 
     # Night session
-    if ("gfex." in low) or ("cffex." in low):
+    if "gfex." in low:
         return False
     if is_metal:
         # Tue..Fri 00:00-02:29 (Mon 00:00-02:29 is closed because Sun has no night session)
@@ -189,6 +191,10 @@ class DynamicGridStrategy:
     gap_freeze_min: int = 20
     pre_close_no_open_min: int = 0
     keep_active_after_close: bool = False
+    step_widen_scale: float = 1.0
+    vac_pts: float = 0.0
+    trend_mode: str = "pause"
+    position_mode: str = "normal"
 
     # Runtime state
     next_open_price: float = 0.0
@@ -281,6 +287,10 @@ class DynamicGridStrategy:
             "gap_freeze_min": self.gap_freeze_min,
             "pre_close_no_open_min": self.pre_close_no_open_min,
             "keep_active_after_close": self.keep_active_after_close,
+            "step_widen_scale": self.step_widen_scale,
+            "vac_pts": self.vac_pts,
+            "trend_mode": self.trend_mode,
+            "position_mode": self.position_mode,
             "trend_paused": self.trend_paused,
             "bubble_paused": self.bubble_paused,
             "port_stop_count": self.port_stop_count,
@@ -357,6 +367,10 @@ class DynamicGridStrategy:
             gap_freeze_min=max(0, safe_int(d.get("gap_freeze_min", d.get("gapFreezeMin")), 20)),
             pre_close_no_open_min=max(0, safe_int(d.get("pre_close_no_open_min", d.get("preCloseNoOpenMin")), 0)),
             keep_active_after_close=bool(d.get("keep_active_after_close", d.get("keepActiveAfterClose", False))),
+            step_widen_scale=max(0.0, safe_float(d.get("step_widen_scale", d.get("stepWidenScale")), 1.0)),
+            vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
+            trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
+            position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
             port_stop_count=max(0, safe_int(d.get("port_stop_count", d.get("portStopCount")), 0)),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
@@ -905,6 +919,294 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "keepActiveAfterClose": False,
         "lastEvent": "lc2705 10手稳健预设 · 45/80/60bp+ATR+8%熔断 · 禁用重排+尾盘15m只平",
     },
+    {
+        "id": "STR_IM_C1_LONG",
+        "symbol": "CFFEX.IM2703",
+        "name": "组合1 IM多(10手·日内)",
+        "direction": "Long",
+        "planLots": 10,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 10,
+        "sellGap": 175,
+        "buyGap": 125,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 25.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 30.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 50,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 80.0,
+        "atrStepMult": 1.40,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.75,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 35.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 0.0,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": False,
+        "positionMode": "intraday",
+        "lastEvent": "组合1 IM多10手(intraday) · 80bp+1.4ATR · 35bp均线过滤",
+    },
+    {
+        "id": "STR_IC_C1_SHORT",
+        "symbol": "CFFEX.IC2703",
+        "name": "组合1 IC空(4手·零平今)",
+        "direction": "Short",
+        "planLots": 4,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 11,
+        "sellGap": 175,
+        "buyGap": 120,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 25.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 30.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 45,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 90.0,
+        "atrStepMult": 1.50,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.75,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 90.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 350.0,
+        "stopCooldownMin": 240,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": True,
+        "positionMode": "zero_ct",
+        "lastEvent": "组合1 IC空4手(zero_ct零平今) · 90bp+3.5%熔断",
+    },
+    {
+        "id": "STR_IM_C2_LONG",
+        "symbol": "CFFEX.IM2703",
+        "name": "组合2 IM平衡多(10手·日内)",
+        "direction": "Long",
+        "planLots": 10,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 10,
+        "sellGap": 175,
+        "buyGap": 125,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 25.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 30.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 50,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 80.0,
+        "atrStepMult": 1.40,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.75,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 35.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 0.0,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": False,
+        "positionMode": "intraday",
+        "lastEvent": "组合2 IM平衡多10手(intraday)",
+    },
+    {
+        "id": "STR_IM_C2_SHORT",
+        "symbol": "CFFEX.IM2703",
+        "name": "组合2 IM平衡空(6手·日内)",
+        "direction": "Short",
+        "planLots": 6,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 12,
+        "sellGap": 200,
+        "buyGap": 140,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 25.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 36.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 50,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 85.0,
+        "atrStepMult": 1.50,
+        "atrTpMult": 1.15,
+        "atrRfMult": 0.80,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 90.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 350.0,
+        "stopCooldownMin": 240,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": False,
+        "positionMode": "intraday",
+        "lastEvent": "组合2 IM平衡空6手(intraday) · 85bp+3.5%熔断",
+    },
+    {
+        "id": "STR_IM_C3_LONG",
+        "symbol": "CFFEX.IM2703",
+        "name": "组合3 IM低回撤多(10手·日内)",
+        "direction": "Long",
+        "planLots": 10,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 11,
+        "sellGap": 190,
+        "buyGap": 130,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 35.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 33.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 50,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 100.0,
+        "atrStepMult": 1.60,
+        "atrTpMult": 1.10,
+        "atrRfMult": 0.75,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 35.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 0.0,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": False,
+        "positionMode": "intraday",
+        "lastEvent": "组合3 IM低回撤多10手(intraday) · 100bp+1.6ATR+W35",
+    },
+    {
+        "id": "STR_IM_C3_SHORT",
+        "symbol": "CFFEX.IM2703",
+        "name": "组合3 IM低回撤空(6手·日内)",
+        "direction": "Short",
+        "planLots": 6,
+        "lotsPerOrder": 1,
+        "gridStepPoints": 12,
+        "sellGap": 200,
+        "buyGap": 140,
+        "active": False,
+        "stealthOpen": True,
+        "gearEnable": True,
+        "stepWidenEnable": True,
+        "stepWidenScale": 25.0,
+        "wideGearScale": 10.0,
+        "symmetricShortGear": True,
+        "rollEnable": True,
+        "rollPoolPct": 100,
+        "rearrangeEnable": True,
+        "rearrangeFullEnable": False,
+        "rearrangeMaxOcc": 0.0,
+        "noFillRearrangeSec": 90,
+        "recenterWithStep": True,
+        "vacPts": 36.0,
+        "autoSessionEnable": True,
+        "flowDodgeTicks": 50,
+        "atrFlowMult": 0.40,
+        "overboughtGuardEnable": True,
+        "breakdownPauseEnable": False,
+        "stepBps": 85.0,
+        "atrStepMult": 1.50,
+        "atrTpMult": 1.15,
+        "atrRfMult": 0.80,
+        "emaFast15m": 80,
+        "emaSlow15m": 400,
+        "trendBandBps": 90.0,
+        "trendOpenFilter": True,
+        "trendMode": "pause",
+        "portStopBps": 350.0,
+        "stopCooldownMin": 240,
+        "stopWaitTrend": True,
+        "gapFreezeBps": 80.0,
+        "gapFreezeMin": 20,
+        "preCloseNoOpenMin": 3,
+        "keepActiveAfterClose": False,
+        "positionMode": "intraday",
+        "lastEvent": "组合3 IM低回撤空6手(intraday) · 85bp+3.5%熔断",
+    },
 ]
 
 
@@ -993,6 +1295,8 @@ class DynamicGridManager(object):
             extra = 2
         elif ratio >= 0.50:
             extra = 1
+        if g.step_widen_scale != 1.0 and extra > 0:
+            extra = max(1, int(round(extra * max(0.0, g.step_widen_scale))))
         return g.grid_step_points + extra
 
     def _base_step_pts(
@@ -1395,10 +1699,20 @@ class DynamicGridManager(object):
                 ("bubble_cap_pct", "bubbleCapPct", 0.0, 2.0),
                 ("port_stop_bps", "portStopBps", 0.0, 5000.0),
                 ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
+                ("step_widen_scale", "stepWidenScale", 0.0, 5.0),
+                ("vac_pts", "vacPts", 0.0, 10000.0),
             ):
                 if py_f in payload or js_f in payload:
                     val_f = safe_float(payload.get(py_f, payload.get(js_f)), getattr(g, py_f))
                     setattr(g, py_f, max(lo_v, min(hi_v, val_f)))
+            for py_s, js_s in (
+                ("trend_mode", "trendMode"),
+                ("position_mode", "positionMode"),
+            ):
+                if py_s in payload or js_s in payload:
+                    val_s = str(payload.get(py_s, payload.get(js_s)) or "").strip()
+                    if val_s:
+                        setattr(g, py_s, val_s)
             for py_i, js_i, lo_i in (
                 ("ema_fast_15m", "emaFast15m", 0),
                 ("ema_slow_15m", "emaSlow15m", 0),
@@ -2209,6 +2523,13 @@ class DynamicGridManager(object):
                         )
                         changed = True
 
+                # 股指日内模式：14:58 收盘前自动市价/板价全平，避免隔夜跳空与平今高费
+                if g.position_mode == "intraday" and tq_sym.startswith("CFFEX.") and 898 <= sod_min < 900 and g.entries and not g.emergency_flattening:
+                    self._cancel_open_and_tp_orders(api, g)
+                    g.emergency_flattening = True
+                    g.last_event = "[日内尾盘清仓] 14:58 触发 CFFEX 日内全平"
+                    changed = True
+
                 # 已闭包 15m K 线策略级处理：双均线更新 + 破位停开检测（同一根闭合 K 线每个策略各处理一次）
                 ema_st = self._ensure_strategy_ema_seeded(g, tq_sym)
                 closed_bars = sym_bars[:-1] if len(sym_bars) >= 2 else []
@@ -2520,7 +2841,7 @@ class DynamicGridManager(object):
                 ):
                     no_fill_sec = (now_ms - g.last_fill_ms) / 1000.0
                     cool_sec = (now_ms - g.last_rearrange_ms) / 1000.0
-                    vac = 8.0 * tick
+                    vac = g.vac_pts if g.vac_pts > 0 else (8.0 * tick)
                     has_near_close = any(abs(e.target_close_price - last_p) <= vac for e in g.entries)
                     if (
                         not has_near_close
@@ -2589,6 +2910,9 @@ class DynamicGridManager(object):
                     if not self._within_limit_band(tp_px, q):
                         continue
                     close_off, avail = self._pick_close_offset(api, tq_sym, close_dir, e.volume)
+                    if g.position_mode == "zero_ct" and tq_sym.startswith("CFFEX."):
+                        bk = self._close_buckets(api, tq_sym, close_dir)
+                        avail = min(avail, bk["his"])
                     if avail < e.volume:
                         # 若可用平仓额度被更远端的止盈单占用，先撤掉最远端1笔，把额度让给当前近端止盈单
                         far_cands = [

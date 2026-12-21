@@ -116,6 +116,8 @@ class FakeApi:
             "SHFE.ag2703": (10954.0, 10950.0, 1.0, 15.0, 12000.0, 9900.0),
             "CZCE.OI705": (9778.0, 9839.0, 1.0, 10.0, 10430.0, 9248.0),
             "GFEX.lc2705": (91100.0, 90840.0, 20.0, 1.0, 98000.0, 84000.0),
+            "CFFEX.IM2703": (7200.0, 7200.0, 0.2, 200.0, 7920.0, 6480.0),
+            "CFFEX.IC2703": (6800.0, 6800.0, 0.2, 200.0, 7480.0, 6120.0),
         }
         for sym, (last_p, pc, tick, mult, up, lo) in specs.items():
             self.quotes[sym] = types.SimpleNamespace(
@@ -435,6 +437,16 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     lc_long = mgr.find("STR_LC_LONG")
     lc_short = mgr.find("STR_LC_SHORT")
     check("补齐 GFEX.lc2705 10手双向预设(无夜盘)", lc_long is not None and lc_short is not None and lc_long.plan_lots == 10 and not lc_long.rearrange_enable and DG.is_in_trading_session("GFEX.lc2705", datetime(2026, 12, 7, 14, 0, 0)) and not DG.is_in_trading_session("GFEX.lc2705", datetime(2026, 12, 7, 21, 30, 0)))
+    im_c1 = mgr.find("STR_IM_C1_LONG")
+    ic_c1 = mgr.find("STR_IC_C1_SHORT")
+    check(
+        "补齐 CFFEX IM/IC 股指6条预设(日盘09:30-15:00/无夜盘)",
+        im_c1 is not None and ic_c1 is not None
+        and im_c1.position_mode == "intraday" and ic_c1.position_mode == "zero_ct"
+        and DG.is_in_trading_session("CFFEX.IM2703", datetime(2026, 12, 7, 9, 30, 0))
+        and not DG.is_in_trading_session("CFFEX.IM2703", datetime(2026, 12, 7, 9, 15, 0))
+        and not DG.is_in_trading_session("CFFEX.IM2703", datetime(2026, 12, 7, 21, 30, 0)),
+    )
 
     # Rule A: 开仓优先跳3格 + 单价硬上限 <= 2笔
     occupied = [
@@ -811,11 +823,11 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
 
     p_q = next(q for q in snap["quotes"] if q["symbol"] == "DCE.p2705")
     check("单边合约五档盘口与现价完整保留", p_q["last_price"] > 0 and len(p_q["asks"]) > 0, str(p_q))
-    check("Snapshot 包含 advanced_grids(14) 与 night_auction(8)", len(snap["advanced_grids"]) == 14 and len(snap["night_auction"]["items"]) == 8)
+    check("Snapshot 包含 advanced_grids(20) 与 night_auction(8)", len(snap["advanced_grids"]) == 20 and len(snap["night_auction"]["items"]) == 8)
 
     holder = {"core": core}
     hub = core.build_hub_state()
-    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 14 and len(hub["advanced_grids"]) == 14 and len(hub["night_auction"]["items"]) == 8)
+    check("8766 /hubstate 含 peers + advanced_grids + night_auction", len(hub["peers"]) == 20 and len(hub["advanced_grids"]) == 20 and len(hub["night_auction"]["items"]) == 8)
 
     res = SRV.dispatch_hub_command(core, "/planup", "10", target="STR_Y_LONG")
     check("8766 /hubcmd 同步计划手数热调", res["ok"] is True and dm.find("STR_Y_LONG").plan_lots == 110)
@@ -869,7 +881,7 @@ def test_gateway_http_and_spc(tmpdir: str) -> None:
                 got_401 = e.code == 401
             check("8766 Hub 错误/缺口令返回 401", got_401)
             hub_http = json.loads(urllib.request.urlopen("http://127.0.0.1:18766/hubstate?token=tok_test").read())
-            check("8766 HTTP 实测返回 6 个策略", len(hub_http["advanced_grids"]) == 6)
+            check("8766 HTTP 实测返回 20 个策略", len(hub_http["advanced_grids"]) == 20)
             html = urllib.request.urlopen("http://127.0.0.1:18766/wallet?token=tok_test").read().decode()
             check("8766 /wallet 夜盘竞价看板网页可用", "夜盘竞价" in html and "设置区" in html)
         finally:
