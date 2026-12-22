@@ -797,24 +797,30 @@ class TqGatewayCore:
             q = quotes.get(sym)
             ui_sym = normalize_ui_symbol(sym)
             last_p = safe_float(getattr(q, "last_price", 0.0)) if q is not None else safe_float(getattr(pos, "last_price", 0.0))
-            if safe_int(getattr(pos, "pos_long", 0)) > 0:
+            long_v = safe_int(getattr(pos, "pos_long", 0)) or (
+                safe_int(getattr(pos, "pos_long_today", 0)) + safe_int(getattr(pos, "pos_long_his", 0))
+            )
+            short_v = safe_int(getattr(pos, "pos_short", 0)) or (
+                safe_int(getattr(pos, "pos_short_today", 0)) + safe_int(getattr(pos, "pos_short_his", 0))
+            )
+            if long_v > 0:
                 positions_out.append(
                     {
                         "symbol": ui_sym,
                         "direction": "Long",
-                        "volume": safe_int(pos.pos_long),
+                        "volume": long_v,
                         "avg_price": safe_float(getattr(pos, "open_price_long", last_p)),
                         "last_price": last_p,
                         "unrealized_pnl": safe_float(getattr(pos, "float_profit_long", 0.0)),
                         "margin_used": safe_float(getattr(pos, "margin_long", 0.0)),
                     }
                 )
-            if safe_int(getattr(pos, "pos_short", 0)) > 0:
+            if short_v > 0:
                 positions_out.append(
                     {
                         "symbol": ui_sym,
                         "direction": "Short",
-                        "volume": safe_int(pos.pos_short),
+                        "volume": short_v,
                         "avg_price": safe_float(getattr(pos, "open_price_short", last_p)),
                         "last_price": last_p,
                         "unrealized_pnl": safe_float(getattr(pos, "float_profit_short", 0.0)),

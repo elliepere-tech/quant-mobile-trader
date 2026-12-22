@@ -1232,6 +1232,7 @@ class DynamicGridManager(object):
         self._last_trades_ref: Any = None
         self._last_trades_len: int = -1
         self._flow_windows: Dict[str, List[Tuple[float, float]]] = {}
+        self._flow_windows_60s: Dict[str, List[Tuple[float, float]]] = {}
         self._bars_15m: Dict[str, List[List[float]]] = {}
         self._sym_atr_15m: Dict[str, float] = {}
         self._sym_atr_prev_close: Dict[str, float] = {}
@@ -2299,6 +2300,8 @@ class DynamicGridManager(object):
             changed = self._scan_trades(api, quotes, now_ms)
             if not hasattr(self, "_flow_windows"):
                 self._flow_windows: Dict[str, List[Tuple[float, float]]] = {}
+            if not hasattr(self, "_flow_windows_60s"):
+                self._flow_windows_60s: Dict[str, List[Tuple[float, float]]] = {}
             if not hasattr(self, "_bars_15m"):
                 self._bars_15m: Dict[str, List[List[float]]] = {}  # [bucket_id, o, h, l, c]
 
@@ -2607,27 +2610,57 @@ class DynamicGridManager(object):
                                 changed = True
                     continue
 
-                # 流速躲避（2秒内单向移动 >= 阈值 -> 撤开仓挂单并静默20秒，隐身等着不买）
+                # 流速躲避（仓位阶梯敏感度 + 2秒脉冲 & 60秒逆势单边急冲双窗口；非滑动冷却避免死锁）
+                occ_flow = (g.held_lots / g.plan_lots) if g.plan_lots > 0 else 0.0
+                if occ_flow >= 0.50:
+                    tier_mult, hold_2s, hold_60s = 0.50, 60.0, 90.0
+                elif occ_flow >= 0.20:
+                    tier_mult, hold_2s, hold_60s = 0.65, 45.0, 60.0
+                else:
+                    tier_mult, hold_2s, hold_60s = 1.00, 20.0, 60.0
+
                 fw = self._flow_windows.setdefault(g.id, [])
                 fw.append((now_sec, last_p))
                 while fw and now_sec - fw[0][0] > 2.0:
                     fw.pop(0)
-                if len(fw) >= 2:
+                if not hasattr(self, "_flow_windows_60s"):
+                    self._flow_windows_60s: Dict[str, List[Tuple[float, float]]] = {}
+                fw60 = self._flow_windows_60s.setdefault(g.id, [])
+                fw60.append((now_sec, last_p))
+                while fw60 and now_sec - fw60[0][0] > 60.0:
+                    fw60.pop(0)
+
+                atr_now = self._sym_atr_15m.get(tq_sym)
+                flow_thr_base = float(max(1, g.flow_dodge_ticks)) * tick
+                if g.atr_flow_mult > 0 and atr_now is not None:
+                    flow_thr_base = max(flow_thr_base, atr_now * g.atr_flow_mult)
+                flow_thr = max(tick, flow_thr_base * tier_mult)
+
+                triggered_flow_reason = ""
+                triggered_hold_sec = 0.0
+                if len(fw) >= 2 and now_sec >= g.flow_hold_until:
                     span = max(x[1] for x in fw) - min(x[1] for x in fw)
-                    flow_thr = float(max(1, g.flow_dodge_ticks)) * tick
-                    atr_now = self._sym_atr_15m.get(tq_sym)
-                    if g.atr_flow_mult > 0 and atr_now is not None:
-                        flow_thr = max(flow_thr, atr_now * g.atr_flow_mult)
-                    if span >= flow_thr and now_sec >= g.flow_hold_until:
-                        g.flow_hold_until = now_sec + 20.0
-                        if g.open_order_id and not g.open_cancelling:
-                            if self._cancel_oid(api, g.open_order_id):
-                                g.open_order_id = None
-                                g.open_order_price = None
-                            else:
-                                g.open_cancelling = True
-                        g.last_event = f"[流速躲避] 2秒急变{span:.1f}点≥{flow_thr:.1f}点，静默20s等着不开仓"
-                        changed = True
+                    if span >= flow_thr:
+                        triggered_flow_reason = f"[流速躲避] 2秒急变{span:.1f}点≥{flow_thr:.1f}点(仓{occ_flow*100:.0f}%)，静默{int(hold_2s)}s"
+                        triggered_hold_sec = hold_2s
+
+                if not triggered_flow_reason and len(fw60) >= 2 and now_sec >= g.flow_hold_until:
+                    drop_60s = (max(x[1] for x in fw60) - last_p) if is_long else (last_p - min(x[1] for x in fw60))
+                    mid_thr = max(tick * 6.0, flow_thr_base * 0.80 * tier_mult, step_pts * 0.50 * tier_mult)
+                    if drop_60s >= mid_thr:
+                        triggered_flow_reason = f"[波段急冲躲避] 60秒逆势{drop_60s:.1f}点≥{mid_thr:.1f}点(仓{occ_flow*100:.0f}%)，静默{int(hold_60s)}s"
+                        triggered_hold_sec = hold_60s
+
+                if triggered_flow_reason:
+                    g.flow_hold_until = now_sec + triggered_hold_sec
+                    if g.open_order_id and not g.open_cancelling:
+                        if self._cancel_oid(api, g.open_order_id):
+                            g.open_order_id = None
+                            g.open_order_price = None
+                        else:
+                            g.open_cancelling = True
+                    g.last_event = triggered_flow_reason
+                    changed = True
                 flow_busy = now_sec < g.flow_hold_until
 
                 # 5d/25d 15m 双均线体制过滤与 25% 估值泡沫帽（只限制新开仓，止盈照常）

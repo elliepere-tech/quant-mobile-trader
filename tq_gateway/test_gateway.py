@@ -541,7 +541,7 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     y_long.roll_acc_pts = 500.0
     y_long.roll_side = ""
     api.quotes["DCE.y2705"].last_price = 8356.0
-    mgr.evaluate_all(api, api.quotes, now_dt=dt_next_sess)
+    mgr.evaluate_all(api, api.quotes, now_dt=datetime(2026, 12, 8, 9, 5, 20))
     check("90%满仓滚动移单搬最浅套单止盈价", y_long.roll_count >= 1 and y_long.entries[0].target_close_price < 8420.0, f"roll={y_long.roll_count} tp0={y_long.entries[0].target_close_price}")
 
     # Rule G: SHFE.ag2703 CLOSETODAY + 02:29 close cancel
@@ -686,6 +686,9 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     check("持仓24% > rearrange_max_occ(20%) 时禁止真空重排", ag_l.rearrange_count == rearr_blocked and ag_l.next_open_price == 10900.0)
 
     # Clear entries -> 0% occ -> recenter_with_step pulls next_open_price to last_p - step_pts (not ask1!)
+    ag_l.flow_hold_until = 0.0
+    ag_mgr._flow_windows.pop(ag_l.id, None)
+    ag_mgr._flow_windows_60s.pop(ag_l.id, None)
     ag_l.entries = []
     ag_api.get_position("SHFE.ag2703").pos_long = 0
     ag_api.get_position("SHFE.ag2703").pos_long_today = 0
@@ -787,6 +790,34 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     oi_g.keep_active_after_close = False
     oi_mgr.evaluate_all(oi_api, oi_api.quotes, now_dt=datetime(2026, 12, 15, 14, 59, 5))
     check("关闭全天候(keepActiveAfterClose=False)14:59按原规则自动停机", oi_g.active is False)
+
+    # 低转中仓阶梯敏感度 + 60秒波段急冲躲避
+    fd_mgr = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "fd_60s.json"))
+    fd_api = FakeApi()
+    fd_g = fd_mgr.find("STR_IM_C3_LONG")
+    assert fd_g is not None
+    fd_g.step_bps = 35.0
+    fd_g.atr_step_mult = 0.0
+    fd_g.overbought_guard_enable = False
+    fd_g.trend_open_filter = False
+    fd_mgr.toggle("STR_IM_C3_LONG", api=fd_api, quotes=fd_api.quotes, desired_active=True)
+    fd_g.entries = [
+        DG.DynamicGridEntry(id=2001 + i, entry_price=6100.0 + i * 20.0, target_close_price=6130.0 + i * 20.0, volume=1)
+        for i in range(3)  # occ = 3/10 = 30% -> tier_mult=0.65, hold_60s=60s
+    ]
+    fd_api.get_position("CFFEX.IM2703").pos_long = 3
+    fd_api.get_position("CFFEX.IM2703").pos_long_today = 3
+    fd_api.get_position("CFFEX.IM2703").open_price_long = 6120.0
+    q_im = fd_api.quotes["CFFEX.IM2703"]
+    q_im.last_price = 7200.0
+    q_im.bid_price1 = 7199.8
+    q_im.ask_price1 = 7200.2
+    fd_mgr.evaluate_all(fd_api, fd_api.quotes, now_dt=datetime(2026, 12, 22, 10, 10, 0))
+    q_im.last_price = 7190.0  # 60s 内跌 10.0 点 >= mid_thr (~8.2点)
+    q_im.bid_price1 = 7189.8
+    q_im.ask_price1 = 7190.2
+    fd_mgr.evaluate_all(fd_api, fd_api.quotes, now_dt=datetime(2026, 12, 22, 10, 10, 35))
+    check("中仓位(30%) 60s 逆势急跌触发波段急冲躲避", "波段急冲躲避" in fd_g.last_event and fd_g.flow_hold_until > datetime(2026, 12, 22, 10, 10, 35).timestamp() + 50, fd_g.last_event)
 
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:
