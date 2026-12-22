@@ -195,6 +195,7 @@ class DynamicGridStrategy:
     vac_pts: float = 0.0
     trend_mode: str = "pause"
     position_mode: str = "normal"
+    max_margin_cny: float = 0.0
 
     # Runtime state
     next_open_price: float = 0.0
@@ -291,6 +292,7 @@ class DynamicGridStrategy:
             "vac_pts": self.vac_pts,
             "trend_mode": self.trend_mode,
             "position_mode": self.position_mode,
+            "max_margin_cny": self.max_margin_cny,
             "trend_paused": self.trend_paused,
             "bubble_paused": self.bubble_paused,
             "port_stop_count": self.port_stop_count,
@@ -371,6 +373,7 @@ class DynamicGridStrategy:
             vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
             trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
             position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
+            max_margin_cny=max(0.0, safe_float(d.get("max_margin_cny", d.get("maxMarginCny")), 0.0)),
             port_stop_count=max(0, safe_int(d.get("port_stop_count", d.get("portStopCount")), 0)),
             next_open_price=safe_float(d.get("next_open_price", d.get("nextOpenPrice")), 0.0),
             active_sell_gap=safe_int(d.get("active_sell_gap", d.get("activeSellGap")), 7 if direction == "Long" else 6),
@@ -1156,6 +1159,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "preCloseNoOpenMin": 3,
         "keepActiveAfterClose": False,
         "positionMode": "zero_ct",
+        "maxMarginCny": 1500000.0,
         "lastEvent": "组合3 IM低回撤多10手(zero_ct) · 100bp+1.6ATR+W35",
     },
     {
@@ -1205,6 +1209,7 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "preCloseNoOpenMin": 3,
         "keepActiveAfterClose": False,
         "positionMode": "zero_ct",
+        "maxMarginCny": 1500000.0,
         "lastEvent": "组合3 IM低回撤空6手(zero_ct) · 85bp+3.5%熔断",
     },
 ]
@@ -1702,6 +1707,7 @@ class DynamicGridManager(object):
                 ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
                 ("step_widen_scale", "stepWidenScale", 0.0, 5.0),
                 ("vac_pts", "vacPts", 0.0, 10000.0),
+                ("max_margin_cny", "maxMarginCny", 0.0, 50000000.0),
             ):
                 if py_f in payload or js_f in payload:
                     val_f = safe_float(payload.get(py_f, payload.get(js_f)), getattr(g, py_f))
@@ -1870,6 +1876,12 @@ class DynamicGridManager(object):
         if tq_sym.startswith(("SHFE.", "INE.")):
             av_his = max(0, his - inflight_his)
             av_today = max(0, today - inflight_today)
+            return {"his": av_his, "today": av_today, "total": av_his + av_today}
+        if tq_sym.startswith("CFFEX."):
+            inflight_all = inflight_his + inflight_today
+            av_his = max(0, his - inflight_all)
+            rem_inflight = max(0, inflight_all - his)
+            av_today = max(0, today - rem_inflight)
             return {"his": av_his, "today": av_today, "total": av_his + av_today}
         total = max(0, today + his - inflight_his - inflight_today)
         return {"his": total, "today": 0, "total": total}
@@ -2945,7 +2957,20 @@ class DynamicGridManager(object):
                     close_off, avail = self._pick_close_offset(api, tq_sym, close_dir, e.volume)
                     if g.position_mode == "zero_ct" and tq_sym.startswith("CFFEX."):
                         bk = self._close_buckets(api, tq_sym, close_dir)
-                        avail = min(avail, bk["his"])
+                        unlock_ct = False
+                        if g.max_margin_cny > 0:
+                            try:
+                                p_m = api.get_position(tq_sym)
+                                pos_margin = safe_float(getattr(p_m, "margin", 0.0)) or max(
+                                    safe_float(getattr(p_m, "margin_long", 0.0)),
+                                    safe_float(getattr(p_m, "margin_short", 0.0)),
+                                )
+                                if pos_margin >= g.max_margin_cny:
+                                    unlock_ct = True
+                            except Exception:
+                                pass
+                        if not unlock_ct:
+                            avail = min(avail, bk["his"])
                     if avail < e.volume:
                         # 若可用平仓额度被更远端的止盈单占用，先撤掉最远端1笔，把额度让给当前近端止盈单
                         far_cands = [

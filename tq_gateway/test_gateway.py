@@ -819,6 +819,27 @@ def test_dynamic_grid_rules(tmpdir: str) -> None:
     fd_mgr.evaluate_all(fd_api, fd_api.quotes, now_dt=datetime(2026, 12, 22, 10, 10, 35))
     check("中仓位(30%) 60s 逆势急跌触发波段急冲躲避", "波段急冲躲避" in fd_g.last_event and fd_g.flow_hold_until > datetime(2026, 12, 22, 10, 10, 35).timestamp() + 50, fd_g.last_event)
 
+    # CFFEX zero_ct + max_margin_cny=150万：低于150万只平昨不平今，>=150万解锁日内平今
+    mc_mgr = DG.DynamicGridManager(state_path=os.path.join(tmpdir, "mc_cffex.json"))
+    mc_api = FakeApi()
+    mc_g = mc_mgr.find("STR_IM_C3_LONG")
+    assert mc_g is not None
+    mc_g.position_mode = "zero_ct"
+    mc_g.max_margin_cny = 1500000.0
+    mc_mgr.toggle("STR_IM_C3_LONG", api=mc_api, quotes=mc_api.quotes, desired_active=True)
+    mc_g.entries = [DG.DynamicGridEntry(id=3001, entry_price=7150.0, target_close_price=7220.0, volume=1)]
+    mc_pos = mc_api.get_position("CFFEX.IM2703")
+    mc_pos.pos_long = 1
+    mc_pos.pos_long_today = 1
+    mc_pos.pos_long_his = 0
+    mc_pos.open_price_long = 7150.0
+    mc_pos.margin_long = 360000.0  # < 150万
+    mc_mgr.evaluate_all(mc_api, mc_api.quotes, now_dt=datetime(2026, 12, 22, 10, 20, 0))
+    check("股指保证金<150万时仅平昨不挂今仓止盈", mc_g.entries[0].tp_order_id is None)
+    mc_pos.margin_long = 1550000.0  # >= 150万
+    mc_mgr.evaluate_all(mc_api, mc_api.quotes, now_dt=datetime(2026, 12, 22, 10, 20, 2))
+    check("股指保证金>=150万时自动解锁日内平今挂单", mc_g.entries[0].tp_order_id is not None)
+
 
 def test_gateway_http_and_spc(tmpdir: str) -> None:
     print("\n--- 3. 网关双通道 (8766 Hub + SPC负价差 + tq_config读取) 测试 ---")
