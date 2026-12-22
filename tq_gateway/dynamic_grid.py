@@ -1155,8 +1155,8 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
         "keepActiveAfterClose": False,
-        "positionMode": "intraday",
-        "lastEvent": "组合3 IM低回撤多10手(intraday) · 100bp+1.6ATR+W35",
+        "positionMode": "zero_ct",
+        "lastEvent": "组合3 IM低回撤多10手(zero_ct) · 100bp+1.6ATR+W35",
     },
     {
         "id": "STR_IM_C3_SHORT",
@@ -1204,8 +1204,8 @@ DEFAULT_DYNAMIC_STRATEGIES: List[Dict[str, Any]] = [
         "gapFreezeMin": 20,
         "preCloseNoOpenMin": 3,
         "keepActiveAfterClose": False,
-        "positionMode": "intraday",
-        "lastEvent": "组合3 IM低回撤空6手(intraday) · 85bp+3.5%熔断",
+        "positionMode": "zero_ct",
+        "lastEvent": "组合3 IM低回撤空6手(zero_ct) · 85bp+3.5%熔断",
     },
 ]
 
