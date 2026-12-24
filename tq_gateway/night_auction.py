@@ -1037,7 +1037,9 @@ class WalletEngine(object):
         sod = sec_of_day(now_ts)
         today = time.strftime("%Y%m%d", time.localtime(now_ts)) if now_ts is not None else time.strftime("%Y%m%d")
 
-        if self.phase == "done" and sod < self.place_at - 3600 and self.round_date and self.round_date != today:
+        if self.phase == "done" and self.round_date != today and (
+            sod < self.place_at or (sod < self.open_at and bool(self.round_date))
+        ):
             self._reset_round()
 
         if self.phase == "idle":
@@ -1091,6 +1093,13 @@ class WalletEngine(object):
     # ------------------------------------------------------------ 看板数据
     def snapshot(self) -> Dict[str, Any]:
         with self.lock:
+            now_ts = time.time()
+            sod = sec_of_day(now_ts)
+            today = time.strftime("%Y%m%d", time.localtime(now_ts))
+            if self.phase == "done" and self.round_date != today and (
+                sod < self.place_at or (sod < self.open_at and bool(self.round_date))
+            ):
+                self._reset_round()
             items = []
             for sym, it in self.items.items():
                 self._refresh_quote(it)
