@@ -1887,7 +1887,18 @@ function render() {
   if (strip) strip.style.display = state.symStripCollapsed ? 'none' : 'flex';
   if (symBtn) symBtn.textContent = state.symStripCollapsed ? `▸ 品种(${INSTRUMENTS.length})` : '▾ 收起';
   const prevStripLeft = strip ? strip.scrollLeft : 0;
-  strip.innerHTML = INSTRUMENTS.map(i => {
+  const activeSyms = new Set([
+    ...state.strategies.filter(s => s.active).map(s => s.symbol),
+    ...Object.values(state.positions || {}).filter(p => (p.vol || 0) > 0).map(p => p.sym),
+    ...(state.orders || []).filter(o => o.status === 'Working').map(o => o.sym),
+  ]);
+  const tradedSyms = new Set((state.trades || []).map(t => t.sym));
+  const sortedInsts = [...INSTRUMENTS].sort((a, b) => {
+    const sa = activeSyms.has(a.symbol) ? 2 : (tradedSyms.has(a.symbol) ? 1 : 0);
+    const sb = activeSyms.has(b.symbol) ? 2 : (tradedSyms.has(b.symbol) ? 1 : 0);
+    return sb - sa;
+  });
+  strip.innerHTML = sortedInsts.map(i => {
     const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
     const sName = i.symbol.includes('.') ? i.symbol.split('.').pop() : i.symbol;
     return `<div class="sym-chip ${i.symbol === state.symbol ? 'active' : ''}" onclick="selectSym('${i.symbol}')">
