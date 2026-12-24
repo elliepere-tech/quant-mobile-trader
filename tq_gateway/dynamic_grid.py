@@ -312,6 +312,7 @@ class DynamicGridStrategy:
             "last_rearrange_ms": self.last_rearrange_ms,
             "last_roll_ms": self.last_roll_ms,
             "last_event": self.last_event,
+            "flow_hold_rem_sec": max(0, int(round(self.flow_hold_until - time.time()))),
             "open_order_id": self.open_order_id,
             "open_order_price": self.open_order_price,
         }
