@@ -245,7 +245,10 @@
   <div class="sym-strip" id="symStrip"></div>
 
   <div class="quote-hdr">
-    <span class="name" id="qName">棕榈油2705 (DCE.p2705)</span>
+    <span style="display:flex;align-items:center;gap:6px;min-width:0">
+      <span class="name" id="qName">棕榈油2705 (DCE.p2705)</span>
+      <button class="icon-btn" id="symToggleBtn" onclick="toggleSymStrip()" style="padding:2px 6px;font-size:10.5px;flex-shrink:0">▾ 收起</button>
+    </span>
     <span><span class="px" id="qLast">--</span> <span id="qPct" style="font-size:12px">+0.00%</span></span>
   </div>
 
@@ -1877,6 +1880,12 @@ function render() {
   rpEl.className = 'v ' + (state.realizedPnl >= 0 ? 'up' : 'dn');
 
   const strip = document.getElementById('symStrip');
+  const symBtn = document.getElementById('symToggleBtn');
+  if (state.symStripCollapsed == null) {
+    try { state.symStripCollapsed = localStorage.getItem('qm_sym_collapsed') === '1'; } catch (_) { state.symStripCollapsed = false; }
+  }
+  if (strip) strip.style.display = state.symStripCollapsed ? 'none' : 'flex';
+  if (symBtn) symBtn.textContent = state.symStripCollapsed ? `▸ 品种(${INSTRUMENTS.length})` : '▾ 收起';
   const prevStripLeft = strip ? strip.scrollLeft : 0;
   strip.innerHTML = INSTRUMENTS.map(i => {
     const q = state.quotes[i.symbol] || { last: '--', chg: 0 };
@@ -2608,6 +2617,12 @@ function togglePairActive(longId, shortId, targetActive) {
 function togglePairCollapse(key) {
   if (_collapsedPairKeys.has(key)) _collapsedPairKeys.delete(key);
   else _collapsedPairKeys.add(key);
+  render();
+}
+
+function toggleSymStrip() {
+  state.symStripCollapsed = !state.symStripCollapsed;
+  try { localStorage.setItem('qm_sym_collapsed', state.symStripCollapsed ? '1' : '0'); } catch (_) {}
   render();
 }
 
