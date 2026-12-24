@@ -1497,6 +1497,7 @@ class DynamicGridManager(object):
                 ("rearrange_full_enable", "rearrangeFullEnable"),
                 ("auto_session_enable", "autoSessionEnable"),
                 ("overbought_guard_enable", "overboughtGuardEnable"),
+                ("breakdown_pause_enable", "breakdownPauseEnable"),
                 ("symmetric_short_gear", "symmetricShortGear"),
                 ("recenter_with_step", "recenterWithStep"),
                 ("trend_open_filter", "trendOpenFilter"),
