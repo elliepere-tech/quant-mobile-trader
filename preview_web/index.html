@@ -2268,7 +2268,35 @@ function renderTradeTab(box, q) {
         <button class="icon-btn" onclick="recenterDom()" style="margin-left:auto;font-size:10.5px;padding:2px 8px;color:${state.domAutoCenter===false?'#fbbf24':'#93c5fd'}">${state.domAutoCenter===false?'回中(已手动滑动)':'价格居中(自动)'}</button>
       </div>
       ${domBodyHtml}
-    </div>`;
+    </div>
+    ${(() => {
+      const nearestBuys = workingOrders
+        .filter(o => o.side === 'Buy')
+        .sort((a, b) => (b.px || 0) - (a.px || 0))
+        .slice(0, 3);
+      const nearestSells = workingOrders
+        .filter(o => o.side === 'Sell')
+        .sort((a, b) => (a.px || 0) - (b.px || 0))
+        .slice(0, 3);
+      if (!nearestBuys.length && !nearestSells.length) return '';
+      const rowHtml = (o, isBuy) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:3px 0;border-top:1px dashed #1e293b;font-size:11px">
+        <span class="${isBuy?'up':'dn'}" style="font-weight:700;font-variant-numeric:tabular-nums">${o.px}</span>
+        <span style="color:var(--mut);font-size:10px">${o.offset==='Open'?'开':'平'}·${o.vol-(o.filledVol||0)}手</span>
+        <button class="icon-btn" style="padding:1px 5px;font-size:9.5px;color:#fca5a5" onclick="cancelOrderById('${o.id||''}')">撤</button>
+      </div>`;
+      return `<div class="card" style="padding:8px;margin-top:6px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div>
+            <div class="small up" style="font-weight:700;margin-bottom:3px">待买入 · 最近3笔</div>
+            ${nearestBuys.length ? nearestBuys.map(o => rowHtml(o, true)).join('') : '<div class="small" style="color:var(--mut)">无买单</div>'}
+          </div>
+          <div>
+            <div class="small dn" style="font-weight:700;margin-bottom:3px">待卖出 · 最近3笔</div>
+            ${nearestSells.length ? nearestSells.map(o => rowHtml(o, false)).join('') : '<div class="small" style="color:var(--mut)">无卖单</div>'}
+          </div>
+        </div>
+      </div>`;
+    })()}`;
   if (domLayout === 'E') {
     const splitEl = document.getElementById('splitDepthList');
     if (splitEl) {
@@ -2671,6 +2699,14 @@ function renderStrategyZone(box) {
         const heldS = shortS.entries.reduce((a, b) => a + b.vol, 0);
         const legCard = (s, isLong) => {
           const held = s.entries.reduce((a, b) => a + b.vol, 0);
+          const nextPx = s.nextOpen > 0 ? (Math.abs(s.nextOpen % 1) < 1e-6 ? Math.round(s.nextOpen) : s.nextOpen.toFixed(1)) : '--';
+          const tpList = (s.entries || [])
+            .map(e => Number(e.targetClose))
+            .filter(x => Number.isFinite(x) && x > 0)
+            .sort((a, b) => (isLong ? a - b : b - a))
+            .slice(0, 3)
+            .map(x => Math.abs(x % 1) < 1e-6 ? String(Math.round(x)) : x.toFixed(1));
+          const tpStr = tpList.length ? tpList.join(' / ') : '--';
           return `<div class="pair-leg" style="background:rgba(15,23,42,0.55);border:1px solid ${s.active?'rgba(79,195,247,0.55)':'var(--line)'};border-radius:10px;padding:9px 10px;margin-top:8px;cursor:pointer" onclick="openStrategy('${s.id}')">
             <div style="display:flex;align-items:center;gap:6px">
               <span style="background:${isLong?'#dc2626':'#10b981'};color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px">${isLong?'做多':'做空'}</span>
@@ -2679,6 +2715,7 @@ function renderStrategyZone(box) {
               <span class="small" style="color:var(--acc);font-weight:600">改参 ›</span>
             </div>
             <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount}</div>
+            <div class="small" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px);color:var(--dim)">待开: <b style="color:var(--txt)">${nextPx}</b> · 待平(${held}手): <b style="color:${isLong?'#10b981':'#ef4444'}">${tpStr}</b></div>
           </div>`;
         };
         return `<div class="card" style="border-color:${anyActive?'rgba(37,99,235,0.68)':'var(--line)'};border-radius:14px;padding:13px;margin-bottom:12px">
