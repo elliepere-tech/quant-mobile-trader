@@ -328,15 +328,6 @@ class LocalDartFallbackBackend implements TradingBackend {
       marginRate: 0.12,
       commissionPerLot: 6.0,
     ),
-    const Instrument(
-      symbol: 'CZCE.OI705',
-      name: '菜籽油2705',
-      exchange: 'CZCE',
-      tickSize: 1.0,
-      multiplier: 10.0,
-      marginRate: 0.10,
-      commissionPerLot: 2.0,
-    ),
   ];
 
   final Map<String, QuoteTick> _quotes = {};
@@ -358,7 +349,6 @@ class LocalDartFallbackBackend implements TradingBackend {
       'DCE.p2705': 8948.0,
       'DCE.y2705': 8356.0,
       'SHFE.ag2703': 10954.0,
-      'CZCE.OI705': 9778.0,
     };
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final inst in _instruments) {
@@ -1530,54 +1520,6 @@ class TradingController extends ChangeNotifier {
         planLots: 15,
         sellGap: 20,
         buyGap: 14,
-      ),
-      mk(
-        'STR_OI_LONG',
-        'CZCE.OI705',
-        'OI705 菜籽油20手做多(紧凑活跃)',
-        'Long',
-        12,
-        'OI705 20手紧凑活跃 · 12t/12.5bp+ATR · 5d/25d均线150bp过滤',
-        planLots: 20,
-        sellGap: 20,
-        buyGap: 14,
-        keepActiveAfterClose: true,
-      ),
-      mk(
-        'STR_OI_SHORT',
-        'CZCE.OI705',
-        'OI705 菜籽油20手做空(紧凑活跃)',
-        'Short',
-        12,
-        'OI705 20手紧凑活跃 · 对称档位20/14t+ATR · 5d/25d均线150bp过滤',
-        planLots: 20,
-        sellGap: 20,
-        buyGap: 14,
-        keepActiveAfterClose: true,
-      ),
-      mk(
-        'STR_OI15_LONG',
-        'CZCE.OI705',
-        'OI705 菜籽油15手做多(超宽低回撤)',
-        'Long',
-        20,
-        'OI705 15手低回撤 · 20t/21bp+ATR · 5d/25d均线150bp过滤',
-        planLots: 15,
-        sellGap: 40,
-        buyGap: 28,
-        keepActiveAfterClose: true,
-      ),
-      mk(
-        'STR_OI15_SHORT',
-        'CZCE.OI705',
-        'OI705 菜籽油15手做空(超宽低回撤)',
-        'Short',
-        20,
-        'OI705 15手低回撤 · 对称档位40/28t+ATR · 5d/25d均线150bp过滤',
-        planLots: 15,
-        sellGap: 40,
-        buyGap: 28,
-        keepActiveAfterClose: true,
       ),
     ]);
     _advGridSeq = 10;
