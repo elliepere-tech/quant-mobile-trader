@@ -350,6 +350,7 @@ class AdvancedGridStrategy {
   final bool stepWidenEnable;
   final bool rollEnable; // 满套/低仓滚动移单（盈利池达标搬最浅套单）
   final int rollPoolPct; // 盈利池门槛比例 0~100%（0%=不用盈利直接搬，50%=攒够一半就搬）
+  final int rollDepositPct; // 盈利入池比例 0~100%（只拿多少%已实现盈利进移单池）
   final bool rearrangeEnable; // 无成交重排（60秒无成交+上下8tick真空）
   final bool rearrangeFullEnable; // 是否允许满套对手价重排（默认false，可通过strategies.json热更新）
   final int noFillRearrangeSec; // 无成交重排超时秒数（默认60s）
@@ -377,6 +378,7 @@ class AdvancedGridStrategy {
   final int lastFillMs; // 最近一次成交时间戳
   final int lastRearrangeMs; // 最近一次重排时间戳（60s 节流）
   final String lastEvent;
+  final int? flowHoldRemSec;
 
   const AdvancedGridStrategy({
     required this.id,
@@ -392,6 +394,7 @@ class AdvancedGridStrategy {
     required this.stepWidenEnable,
     this.rollEnable = true,
     this.rollPoolPct = 100,
+    this.rollDepositPct = 100,
     this.rearrangeEnable = true,
     this.rearrangeFullEnable = false,
     this.noFillRearrangeSec = 60,
@@ -417,6 +420,7 @@ class AdvancedGridStrategy {
     this.lastFillMs = 0,
     this.lastRearrangeMs = 0,
     required this.lastEvent,
+    this.flowHoldRemSec,
   });
 
   int get heldLots => entries.fold(0, (s, e) => s + e.volume);
@@ -440,6 +444,7 @@ class AdvancedGridStrategy {
       stepWidenEnable: (j['step_widen_enable'] ?? j['stepWidenEnable']) as bool? ?? true,
       rollEnable: (j['roll_enable'] ?? j['rollEnable']) as bool? ?? true,
       rollPoolPct: (j['roll_pool_pct'] as num? ?? j['rollPoolPct'] as num?)?.toInt() ?? 100,
+      rollDepositPct: (j['roll_deposit_pct'] as num? ?? j['rollDepositPct'] as num?)?.toInt() ?? 100,
       rearrangeEnable: (j['rearrange_enable'] ?? j['rearrangeEnable']) as bool? ?? true,
       rearrangeFullEnable: (j['rearrange_full_enable'] ?? j['rearrangeFullEnable']) as bool? ?? false,
       noFillRearrangeSec: (j['no_fill_rearrange_sec'] as num? ?? j['noFillRearrangeSec'] as num?)?.toInt() ?? 60,
@@ -468,6 +473,7 @@ class AdvancedGridStrategy {
       lastFillMs: (j['last_fill_ms'] as num? ?? j['lastFillMs'] as num?)?.toInt() ?? 0,
       lastRearrangeMs: (j['last_rearrange_ms'] as num? ?? j['lastRearrangeMs'] as num?)?.toInt() ?? 0,
       lastEvent: '${j['last_event'] ?? j['lastEvent'] ?? ''}',
+      flowHoldRemSec: (j['flow_hold_rem_sec'] as num? ?? j['flowHoldRemSec'] as num?)?.toInt(),
     );
   }
 
@@ -485,6 +491,7 @@ class AdvancedGridStrategy {
         'step_widen_enable': stepWidenEnable,
         'roll_enable': rollEnable,
         'roll_pool_pct': rollPoolPct,
+        'roll_deposit_pct': rollDepositPct,
         'rearrange_enable': rearrangeEnable,
         'rearrange_full_enable': rearrangeFullEnable,
         'no_fill_rearrange_sec': noFillRearrangeSec,
@@ -509,6 +516,7 @@ class AdvancedGridStrategy {
     bool? stepWidenEnable,
     bool? rollEnable,
     int? rollPoolPct,
+    int? rollDepositPct,
     bool? rearrangeEnable,
     bool? rearrangeFullEnable,
     int? noFillRearrangeSec,
@@ -536,6 +544,7 @@ class AdvancedGridStrategy {
     int? lastFillMs,
     int? lastRearrangeMs,
     String? lastEvent,
+    int? flowHoldRemSec,
   }) =>
       AdvancedGridStrategy(
         id: id,
@@ -551,6 +560,7 @@ class AdvancedGridStrategy {
         stepWidenEnable: stepWidenEnable ?? this.stepWidenEnable,
         rollEnable: rollEnable ?? this.rollEnable,
         rollPoolPct: rollPoolPct ?? this.rollPoolPct,
+        rollDepositPct: rollDepositPct ?? this.rollDepositPct,
         rearrangeEnable: rearrangeEnable ?? this.rearrangeEnable,
         rearrangeFullEnable: rearrangeFullEnable ?? this.rearrangeFullEnable,
         noFillRearrangeSec: noFillRearrangeSec ?? this.noFillRearrangeSec,
@@ -576,6 +586,7 @@ class AdvancedGridStrategy {
         lastFillMs: lastFillMs ?? this.lastFillMs,
         lastRearrangeMs: lastRearrangeMs ?? this.lastRearrangeMs,
         lastEvent: lastEvent ?? this.lastEvent,
+        flowHoldRemSec: flowHoldRemSec ?? this.flowHoldRemSec,
       );
 }
 

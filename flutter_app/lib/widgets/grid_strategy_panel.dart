@@ -496,11 +496,21 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                '现价 $lastStr ($bidStr/$askStr) · 持仓 多${longG.heldLots}/空${shortG.heldLots}手 · 计划 ${longG.planLots}+${shortG.planLots} · 移单池${(longG.rollAccPts + shortG.rollAccPts).toStringAsFixed(0)}点',
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
+              child: Builder(
+                builder: (ctx) {
+                  final mult = widget.controller.instruments
+                      .where((i) => i.symbol == longG.symbol)
+                      .map((i) => i.multiplier)
+                      .fold<double>(1.0, (_, m) => m);
+                  final totCny = ((longG.realizedPoints + shortG.realizedPoints) * mult).round();
+                  final totSign = totCny >= 0 ? '+' : '';
+                  return Text(
+                    '现价 $lastStr ($bidStr/$askStr) · 持仓 多${longG.heldLots}/空${shortG.heldLots}手 · 移单池${(longG.rollAccPts + shortG.rollAccPts).toStringAsFixed(0)}点 · 总实现 $totSign¥$totCny',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
+                  );
+                },
               ),
             ),
           ),
@@ -572,6 +582,21 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (g.active && (g.flowHoldRemSec != null ? g.flowHoldRemSec! > 0 : (g.lastEvent.contains('躲避') || g.lastEvent.contains('躲单')))) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.65)),
+                    ),
+                    child: Text(
+                      '🛡 躲单中${(g.flowHoldRemSec ?? 0) > 0 ? ' ${g.flowHoldRemSec}s' : ''}',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFFFBBF24)),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 const Text(
                   '改参 ›',
                   style: TextStyle(fontSize: 12, color: Color(0xFF38BDF8), fontWeight: FontWeight.w600),
@@ -582,10 +607,20 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount}',
-                maxLines: 1,
-                style: TextStyle(fontSize: 11, color: pal.textSecondary),
+              child: Builder(
+                builder: (ctx) {
+                  final mult = widget.controller.instruments
+                      .where((i) => i.symbol == g.symbol)
+                      .map((i) => i.multiplier)
+                      .fold<double>(1.0, (_, m) => m);
+                  final realCny = (g.realizedPoints * mult).round();
+                  final realSign = realCny >= 0 ? '+' : '';
+                  return Text(
+                    '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount} · 已实现 $realSign¥$realCny',
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 11, color: pal.textSecondary),
+                  );
+                },
               ),
             ),
           ],
@@ -1013,7 +1048,47 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('盈利池门槛比例 (0%=免盈利)', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+                          Text('盈利入池比例 (只拿多少%进移单池)', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
+                          Text(
+                            '${g.rollDepositPct}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: pal.isLight ? const Color(0xFF0284C7) : const Color(0xFF4FC3F7),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          for (final pct in const [0, 25, 50, 75, 100])
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: pct == 100 ? 0 : 5),
+                                child: OutlinedButton(
+                                  onPressed: () => widget.controller.updateAdvancedGrid(
+                                    g.id,
+                                    g.copyWith(rollDepositPct: pct),
+                                    commit: true,
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: g.rollDepositPct == pct ? const Color(0xFF0284C7) : null,
+                                    foregroundColor: g.rollDepositPct == pct ? Colors.white : pal.textPrimary,
+                                    side: BorderSide(color: g.rollDepositPct == pct ? const Color(0xFF38BDF8) : pal.border),
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                  ),
+                                  child: Text('$pct%', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('移单门槛比例 (0%=免池直接移单)', style: TextStyle(fontSize: 12, color: pal.textSecondary)),
                           Text(
                             '${g.rollPoolPct}%',
                             style: TextStyle(

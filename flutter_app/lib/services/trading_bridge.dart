@@ -1829,6 +1829,7 @@ class TradingController extends ChangeNotifier {
           stepWidenEnable: local.stepWidenEnable,
           rollEnable: local.rollEnable,
           rollPoolPct: local.rollPoolPct,
+          rollDepositPct: local.rollDepositPct,
           rearrangeEnable: local.rearrangeEnable,
           rearrangeFullEnable: local.rearrangeFullEnable,
           noFillRearrangeSec: local.noFillRearrangeSec,
@@ -3007,7 +3008,7 @@ class TradingController extends ChangeNotifier {
               : (entry.entryPrice - lastP) * entry.volume;
           pairCount += 1;
           realizedPts += pts;
-          if (pts > 0) rollAccPts += pts; // 盈利累加进移单池
+          if (pts > 0) rollAccPts += pts * (g.rollDepositPct.clamp(0, 100) / 100.0); // 按入池比例累加进移单池
           lastFillMs = nowMs;
           closedAny = true;
           _localBackend.placeOrder(
