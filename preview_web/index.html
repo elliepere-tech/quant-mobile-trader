@@ -878,11 +878,26 @@ function connectTq() {
   }
 }
 
+let _useLocalHubProxy = false;
+async function hubFetch(pathWithQuery, opts) {
+  const tryProxy = async () => fetch(`/hub_proxy${pathWithQuery}`, opts);
+  if (_useLocalHubProxy && location.port === '8899') return tryProxy();
+  try {
+    return await fetch(`${state.tqHubUrl}${pathWithQuery}`, opts);
+  } catch (e) {
+    if (location.port === '8899') {
+      _useLocalHubProxy = true;
+      return tryProxy();
+    }
+    throw e;
+  }
+}
+
 async function pollHttpHub(initial = false) {
   if (!state.tqHubUrl) return;
   try {
     const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
-    const r = await fetch(`${state.tqHubUrl}/hubstate${q}`);
+    const r = await hubFetch(`/hubstate${q}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const d = await r.json();
     applyTqSnapshot(d);
@@ -909,7 +924,7 @@ async function postHubCmd(path, payloadObj) {
   const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
   _hubCmdInFlight++;
   try {
-    const r = await fetch(`${state.tqHubUrl}${path}${q}`, {
+    const r = await hubFetch(`${path}${q}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payloadObj || {}),
