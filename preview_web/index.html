@@ -978,6 +978,7 @@ function mapCloudAdvGrid(g) {
     widenOn: g.step_widen_enable ?? g.stepWidenEnable ?? true,
     rollOn: g.roll_enable ?? g.rollEnable ?? true,
     rollPoolPct: g.roll_pool_pct ?? g.rollPoolPct ?? 100,
+    rollDepositPct: g.roll_deposit_pct ?? g.rollDepositPct ?? 100,
     rearrangeOn: g.rearrange_enable ?? g.rearrangeEnable ?? true,
     autoSessionOn: g.auto_session_enable ?? g.autoSessionEnable ?? true,
     keepActiveAfterClose: !!(g.keep_active_after_close ?? g.keepActiveAfterClose),
@@ -1094,7 +1095,7 @@ function applyTqSnapshot(d) {
         return Object.assign({}, m, {
           symbol: loc.symbol, name: loc.name, dir: loc.dir, plan: loc.plan, lot: loc.lot,
           stepPoints: loc.stepPoints, sellGap: loc.sellGap, buyGap: loc.buyGap,
-          gearOn: loc.gearOn, widenOn: loc.widenOn, rollOn: loc.rollOn, rollPoolPct: loc.rollPoolPct,
+          gearOn: loc.gearOn, widenOn: loc.widenOn, rollOn: loc.rollOn, rollPoolPct: loc.rollPoolPct, rollDepositPct: loc.rollDepositPct,
           rearrangeOn: loc.rearrangeOn, autoSessionOn: loc.autoSessionOn,
           keepActiveAfterClose: !!loc.keepActiveAfterClose,
           overboughtGuardOn: loc.overboughtGuardOn,
@@ -2580,7 +2581,7 @@ function toggleAllWeatherMaster(checked) {
         plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
         sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
         step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
-        roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+        roll_pool_pct: s.rollPoolPct ?? 100, roll_deposit_pct: s.rollDepositPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
         auto_session_enable: s.autoSessionOn !== false,
         keep_active_after_close: !!s.keepActiveAfterClose,
         overbought_guard_enable: s.overboughtGuardOn !== false,
@@ -2630,7 +2631,7 @@ function togglePairAllWeather(longId, shortId) {
       plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
       sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
       step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
-      roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+      roll_pool_pct: s.rollPoolPct ?? 100, roll_deposit_pct: s.rollDepositPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
       auto_session_enable: s.autoSessionOn !== false,
       keep_active_after_close: !!s.keepActiveAfterClose,
       overbought_guard_enable: s.overboughtGuardOn !== false,
@@ -2702,6 +2703,9 @@ function renderStrategyZone(box) {
         const heldS = shortS.entries.reduce((a, b) => a + b.vol, 0);
         const legCard = (s, isLong) => {
           const held = s.entries.reduce((a, b) => a + b.vol, 0);
+          const legInst = getInst(s.symbol);
+          const legRealPts = Number(s.realizedPts || 0);
+          const legRealCny = Math.round(legRealPts * (legInst?.mult || 1));
           const nextPx = s.nextOpen > 0 ? (Math.abs(s.nextOpen % 1) < 1e-6 ? Math.round(s.nextOpen) : s.nextOpen.toFixed(1)) : '--';
           const tpList = (s.entries || [])
             .map(e => Number(e.targetClose))
@@ -2733,7 +2737,7 @@ function renderStrategyZone(box) {
               ${statusBadge}
               <span class="small" style="color:var(--acc);font-weight:600;flex-shrink:0">改参 ›</span>
             </div>
-            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount}</div>
+            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount} · <b style="color:${legRealCny>=0?'#4ade80':'#f87171'}">已实现 ${legRealCny>=0?'+':''}¥${legRealCny}</b></div>
             <div class="small" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px);color:var(--dim)">待开: <b style="color:var(--txt)">${nextPx}</b> · 待平(${held}手): <b style="color:${isLong?'#10b981':'#ef4444'}">${tpStr}</b></div>
           </div>`;
         };
@@ -2744,7 +2748,7 @@ function renderStrategyZone(box) {
             <button class="icon-btn allw-pill ${pairAllWeather?'on':''}" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#94a3b8'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.85'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'⚡全天候 ✓':'⚡全天候'}</button>
             <button class="icon-btn" style="height:28px;width:28px;padding:0;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;justify-content:center" onclick="togglePairCollapse('${k}')">${collapsed?'▾':'▴'}</button>
           </div>
-          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.7vw,11px)">现价 ${lastPx} (${bid1}/${ask1}) · 持仓 多${heldL}/空${heldS}手 · 计划 ${longS.plan}+${shortS.plan} · 移单池${((longS.rollAccPts||0)+(shortS.rollAccPts||0)).toFixed(0)}点</div>
+          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.7vw,11px)">现价 ${lastPx} (${bid1}/${ask1}) · 持仓 多${heldL}/空${heldS}手 · 移单池${((longS.rollAccPts||0)+(shortS.rollAccPts||0)).toFixed(0)}点 · <b style="color:${((longS.realizedPts||0)+(shortS.realizedPts||0))>=0?'#4ade80':'#f87171'}">总实现 ${((longS.realizedPts||0)+(shortS.realizedPts||0))>=0?'+':''}¥${Math.round(((longS.realizedPts||0)+(shortS.realizedPts||0))*(getInst(longS.symbol)?.mult||1))}</b></div>
           ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
         </div>`;
       }
@@ -2913,7 +2917,17 @@ function renderStrategyZone(box) {
 
       ${s.rollOn !== false ? `
         <div class="slider-row">
-          <div class="top"><span>盈利池门槛比例 (0%=免盈利)</span><span class="val">${s.rollPoolPct ?? 100}%</span></div>
+          <div class="top"><span>盈利入池比例 (只拿多少%进移单池)</span><span class="val">${s.rollDepositPct ?? 100}%</span></div>
+          <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:6px">
+            ${[0,25,50,75,100].map(pct => {
+              const cur = s.rollDepositPct ?? 100;
+              const on = cur === pct;
+              return `<button class="icon-btn" style="padding:6px 0;font-size:11.5px;font-weight:700;${on?'background:#0284c7;border-color:#38bdf8;color:#fff':''}" onclick="updateStrat('${s.id}','rollDepositPct',${pct})">${pct}%</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="slider-row">
+          <div class="top"><span>移单门槛比例 (0%=免池直接移单)</span><span class="val">${s.rollPoolPct ?? 100}%</span></div>
           <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:6px">
             ${[0,25,50,75,100].map(pct => {
               const cur = s.rollPoolPct ?? 100;
@@ -2988,7 +3002,7 @@ function updateStrat(id, key, val) {
       plan_lots: s.plan, lots_per_order: s.lot, grid_step_points: s.stepPoints,
       sell_gap: s.sellGap, buy_gap: s.buyGap, gear_enable: s.gearOn,
       step_widen_enable: s.widenOn, roll_enable: s.rollOn !== false,
-      roll_pool_pct: s.rollPoolPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
+      roll_pool_pct: s.rollPoolPct ?? 100, roll_deposit_pct: s.rollDepositPct ?? 100, rearrange_enable: s.rearrangeOn !== false,
       auto_session_enable: s.autoSessionOn !== false,
       keep_active_after_close: !!s.keepActiveAfterClose,
       overbought_guard_enable: s.overboughtGuardOn !== false,

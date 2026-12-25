@@ -156,6 +156,7 @@ class DynamicGridStrategy:
     step_widen_enable: bool = True
     roll_enable: bool = True
     roll_pool_pct: int = 100
+    roll_deposit_pct: int = 100
     rearrange_enable: bool = True
     rearrange_full_enable: bool = False
     no_fill_rearrange_sec: int = 60
@@ -252,6 +253,7 @@ class DynamicGridStrategy:
             "step_widen_enable": self.step_widen_enable,
             "roll_enable": self.roll_enable,
             "roll_pool_pct": self.roll_pool_pct,
+            "roll_deposit_pct": self.roll_deposit_pct,
             "rearrange_enable": self.rearrange_enable,
             "rearrange_full_enable": self.rearrange_full_enable,
             "no_fill_rearrange_sec": self.no_fill_rearrange_sec,
@@ -336,6 +338,7 @@ class DynamicGridStrategy:
             step_widen_enable=bool(d.get("step_widen_enable", d.get("stepWidenEnable", True))),
             roll_enable=bool(d.get("roll_enable", d.get("rollEnable", True))),
             roll_pool_pct=max(0, min(100, safe_int(d.get("roll_pool_pct", d.get("rollPoolPct")), 100))),
+            roll_deposit_pct=max(0, min(100, safe_int(d.get("roll_deposit_pct", d.get("rollDepositPct")), 100))),
             rearrange_enable=bool(d.get("rearrange_enable", d.get("rearrangeEnable", True))),
             rearrange_full_enable=bool(d.get("rearrange_full_enable", d.get("rearrangeFullEnable", False))),
             no_fill_rearrange_sec=max(5, safe_int(d.get("no_fill_rearrange_sec", d.get("noFillRearrangeSec")), 60)),
@@ -1509,6 +1512,8 @@ class DynamicGridManager(object):
                     setattr(g, py_k, bool(payload.get(py_k, payload.get(js_k))))
             if "roll_pool_pct" in payload or "rollPoolPct" in payload:
                 g.roll_pool_pct = max(0, min(100, safe_int(payload.get("roll_pool_pct", payload.get("rollPoolPct")), g.roll_pool_pct)))
+            if "roll_deposit_pct" in payload or "rollDepositPct" in payload:
+                g.roll_deposit_pct = max(0, min(100, safe_int(payload.get("roll_deposit_pct", payload.get("rollDepositPct")), g.roll_deposit_pct)))
             if "no_fill_rearrange_sec" in payload or "noFillRearrangeSec" in payload:
                 g.no_fill_rearrange_sec = max(5, safe_int(payload.get("no_fill_rearrange_sec", payload.get("noFillRearrangeSec")), g.no_fill_rearrange_sec))
             if "flow_dodge_ticks" in payload or "flowDodgeTicks" in payload:
@@ -1957,7 +1962,8 @@ class DynamicGridManager(object):
                     pts = (px - target_ent.entry_price) * used_vol if is_long else (target_ent.entry_price - px) * used_vol
                     g.realized_points += pts
                     if pts > 0:
-                        g.roll_acc_pts += pts
+                        dep_factor = max(0, min(100, int(g.roll_deposit_pct))) / 100.0
+                        g.roll_acc_pts += pts * dep_factor
                     target_ent.volume -= used_vol
                     if target_ent.volume <= 0:
                         g.pair_count += 1
