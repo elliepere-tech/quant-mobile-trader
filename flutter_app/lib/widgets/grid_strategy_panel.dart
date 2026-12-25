@@ -498,7 +498,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               alignment: Alignment.centerLeft,
               child: Builder(
                 builder: (ctx) {
-                  final mult = widget.controller.instruments
+                  final mult = widget.controller.snapshot.instruments
                       .where((i) => i.symbol == longG.symbol)
                       .map((i) => i.multiplier)
                       .fold<double>(1.0, (_, m) => m);
@@ -609,7 +609,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               alignment: Alignment.centerLeft,
               child: Builder(
                 builder: (ctx) {
-                  final mult = widget.controller.instruments
+                  final mult = widget.controller.snapshot.instruments
                       .where((i) => i.symbol == g.symbol)
                       .map((i) => i.multiplier)
                       .fold<double>(1.0, (_, m) => m);
