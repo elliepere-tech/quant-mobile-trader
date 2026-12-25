@@ -274,65 +274,83 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
                 ),
               ),
 
-              // Contract selector strip + "+ 合约" manager button
-              SizedBox(
-                height: 44,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  itemCount: _ctrl.snapshot.quotes.length + 1,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    if (idx == _ctrl.snapshot.quotes.length) {
-                      return InkWell(
-                        onTap: _showContractManagerDialog,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: pal.cardBg2,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF2962FF)),
-                          ),
-                          child: const Row(
-                            children: [
-                              Icon(Icons.add, size: 14, color: Color(0xFF2962FF)),
-                              SizedBox(width: 2),
-                              Text('合约', style: TextStyle(fontSize: 12, color: Color(0xFF2962FF), fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                    final q = _ctrl.snapshot.quotes[idx];
-                    final selected = q.symbol == _ctrl.selectedSymbol;
-                    final qColor = q.change >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
-                    return InkWell(
-                      onTap: () => _ctrl.selectSymbol(q.symbol),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? (pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF24304A))
-                              : pal.cardBg,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: selected ? const Color(0xFF2962FF) : pal.border,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Text(q.symbol, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.textPrimary)),
-                            const SizedBox(width: 6),
-                            Text(
-                              q.lastPrice.toStringAsFixed(q.lastPrice >= 1000 ? 1 : 2),
-                              style: TextStyle(fontSize: 12, color: qColor),
+              // Contract selector strip + "+ 合约" manager button (prioritize active/traded symbols first)
+              Builder(
+                builder: (ctx) {
+                  final activeSyms = <String>{
+                    for (final g in _ctrl.snapshot.advancedGrids)
+                      if (g.active) g.symbol,
+                    for (final p in _ctrl.snapshot.positions)
+                      if (p.volume > 0) p.symbol,
+                    for (final o in _ctrl.snapshot.orders)
+                      if (o.status == 'Working') o.symbol,
+                  };
+                  final tradedSyms = <String>{
+                    for (final t in _ctrl.snapshot.trades) t.symbol,
+                  };
+                  int symScore(String sym) => activeSyms.contains(sym) ? 2 : (tradedSyms.contains(sym) ? 1 : 0);
+                  final sortedQuotes = List<QuoteTick>.from(_ctrl.snapshot.quotes)
+                    ..sort((a, b) => symScore(b.symbol).compareTo(symScore(a.symbol)));
+                  return SizedBox(
+                    height: 44,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      itemCount: sortedQuotes.length + 1,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (context, idx) {
+                        if (idx == sortedQuotes.length) {
+                          return InkWell(
+                            onTap: _showContractManagerDialog,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: pal.cardBg2,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFF2962FF)),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.add, size: 14, color: Color(0xFF2962FF)),
+                                  SizedBox(width: 2),
+                                  Text('合约', style: TextStyle(fontSize: 12, color: Color(0xFF2962FF), fontWeight: FontWeight.w600)),
+                                ],
+                              ),
                             ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                          );
+                        }
+                        final q = sortedQuotes[idx];
+                        final selected = q.symbol == _ctrl.selectedSymbol;
+                        final qColor = q.change >= 0 ? const Color(0xFFEF5350) : const Color(0xFF26A69A);
+                        return InkWell(
+                          onTap: () => _ctrl.selectSymbol(q.symbol),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? (pal.isLight ? const Color(0xFFDBEAFE) : const Color(0xFF24304A))
+                                  : pal.cardBg,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: selected ? const Color(0xFF2962FF) : pal.border,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Text(q.symbol, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.textPrimary)),
+                                const SizedBox(width: 6),
+                                Text(
+                                  q.lastPrice.toStringAsFixed(q.lastPrice >= 1000 ? 1 : 2),
+                                  style: TextStyle(fontSize: 12, color: qColor),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
 
               // Active symbol header
