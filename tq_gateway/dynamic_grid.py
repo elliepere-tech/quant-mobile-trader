@@ -2454,7 +2454,7 @@ class DynamicGridManager(object):
                                 changed = True
                     continue
 
-                # 流速躲避（仓位阶梯敏感度 + 净多/净空对冲降敏 + 2秒脉冲 & 60秒逆势单边急冲双窗口）
+                # 流速躲避（仓位阶梯敏感度 + 2秒脉冲 & 60秒逆势单边急冲双窗口；非滑动冷却避免死锁）
                 occ_flow = (g.held_lots / g.plan_lots) if g.plan_lots > 0 else 0.0
                 if occ_flow >= 0.50:
                     tier_mult, hold_2s, hold_60s = 0.50, 60.0, 90.0
@@ -2462,16 +2462,6 @@ class DynamicGridManager(object):
                     tier_mult, hold_2s, hold_60s = 0.65, 45.0, 60.0
                 else:
                     tier_mult, hold_2s, hold_60s = 1.00, 20.0, 60.0
-                opp_held = sum(
-                    s_other.held_lots
-                    for s_other in self.strategies
-                    if s_other.active and s_other.symbol == g.symbol and s_other.direction != g.direction
-                )
-                if opp_held > g.held_lots:
-                    # 净多时做空（或净空时做多）属于天然对冲腿，适当降低躲单敏感度并缩短静默，避免躲掉反弹脉冲
-                    tier_mult *= 1.80
-                    hold_2s = min(hold_2s, 15.0)
-                    hold_60s = min(hold_60s, 30.0)
 
                 fw = self._flow_windows.setdefault(g.id, [])
                 fw.append((now_sec, last_p))
