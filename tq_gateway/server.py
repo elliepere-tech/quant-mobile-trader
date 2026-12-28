@@ -712,10 +712,20 @@ class TqGatewayCore:
 
         for sym in self.symbols:
             q = quotes[sym]
+            kline_close = float("nan")
+            kdf = klines.get(sym)
+            if kdf is not None:
+                try:
+                    if hasattr(kdf, "iloc") and len(kdf) > 0:
+                        kline_close = safe_float(kdf.iloc[-1]["close"], float("nan"))
+                except Exception:
+                    kline_close = float("nan")
             pre_close = safe_float(getattr(q, "pre_settlement", 0.0), safe_float(getattr(q, "pre_close", 0.0), 0.0))
             raw_last = safe_float(getattr(q, "last_price", float("nan")), float("nan"))
             if math.isnan(raw_last) or ("SPC" not in sym and raw_last <= 0):
-                last_p = safe_float(getattr(q, "close", pre_close), pre_close)
+                last_p = safe_float(getattr(q, "close", float("nan")), float("nan"))
+                if math.isnan(last_p) or ("SPC" not in sym and last_p <= 0):
+                    last_p = kline_close if (not math.isnan(kline_close) and (kline_close > 0 or "SPC" in sym)) else pre_close
             else:
                 last_p = raw_last
             tick = safe_float(getattr(q, "price_tick", 1.0), 1.0)
