@@ -2464,15 +2464,21 @@ class DynamicGridManager(object):
                     tier_mult, hold_2s, hold_60s = 1.00, 20.0, 60.0
 
                 fw = self._flow_windows.setdefault(g.id, [])
-                fw.append((now_sec, last_p))
-                while fw and now_sec - fw[0][0] > 2.0:
-                    fw.pop(0)
                 if not hasattr(self, "_flow_windows_60s"):
                     self._flow_windows_60s: Dict[str, List[Tuple[float, float]]] = {}
                 fw60 = self._flow_windows_60s.setdefault(g.id, [])
-                fw60.append((now_sec, last_p))
-                while fw60 and now_sec - fw60[0][0] > 60.0:
-                    fw60.pop(0)
+
+                if now_sec < g.flow_hold_until:
+                    # 静默期内清空滑动窗口，到期后从现价重新起算，避免无休止连续续期
+                    fw.clear()
+                    fw60.clear()
+                else:
+                    fw.append((now_sec, last_p))
+                    while fw and now_sec - fw[0][0] > 2.0:
+                        fw.pop(0)
+                    fw60.append((now_sec, last_p))
+                    while fw60 and now_sec - fw60[0][0] > 60.0:
+                        fw60.pop(0)
 
                 atr_now = self._sym_atr_15m.get(tq_sym)
                 flow_thr_base = float(max(1, g.flow_dodge_ticks)) * tick
