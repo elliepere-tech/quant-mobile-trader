@@ -283,6 +283,11 @@ class WalletEngine(object):
                 except Exception as exc:
                     it["msg"] = "订阅失败:%s" % exc
                     log("[订阅失败] %s：%s" % (sym, exc))
+                try:
+                    if hasattr(self.api, "get_kline_serial"):
+                        it["kline_1m"] = self.api.get_kline_serial(sym, duration_seconds=60, data_length=2)
+                except Exception:
+                    it["kline_1m"] = None
                 self.items[sym] = it
             keep = {norm_symbol(r.get("symbol")) for r in rows}
             for sym in list(self.items):
@@ -375,14 +380,25 @@ class WalletEngine(object):
                 pc = pre_settle_px
         else:
             # 15:00~20:55 盘后夜盘开盘前，TqApi 的 pre_close 往往还是前一日的旧昨收，
-            # 此时当日 15:00 收盘价在 q.close 或 q.last_price 上，需优先读取并缓存；
+            # 此时当日 15:00 收盘价在 q.close 或 q.last_price 上，若均为空则从 1m K线末根收盘价兜底读取；
             # 20:55 进入新交易日集合竞价后 q.close 归 NaN，TqApi 的 q.pre_close 会切换为 15:00 收盘价。
+            kline_close = None
+            ks = it.get("kline_1m")
+            if ks is not None:
+                try:
+                    if hasattr(ks, "iloc") and len(ks) > 0:
+                        kline_close = self._num(ks.iloc[-1].get("close"))
+                except Exception:
+                    kline_close = None
             if close_px is not None and close_px > 0:
                 pc = close_px
                 it["cached_day_close"] = close_px
             elif "15:00" <= now_hhmm < "20:55" and last_px is not None and last_px > 0:
                 pc = last_px
                 it["cached_day_close"] = last_px
+            elif "15:00" <= now_hhmm < "20:55" and kline_close is not None and kline_close > 0:
+                pc = kline_close
+                it["cached_day_close"] = kline_close
             elif pre_close_px is not None and pre_close_px > 0:
                 pc = pre_close_px
             elif it.get("cached_day_close"):
