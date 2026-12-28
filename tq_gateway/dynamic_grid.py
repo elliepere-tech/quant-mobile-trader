@@ -2013,6 +2013,10 @@ class DynamicGridManager(object):
         changed = False
         orders_map = api.get_order() or {}
         ts_sec = now_sec if now_sec is not None else time.time()
+        if not hasattr(self, "_open_cancel_ts"):
+            self._open_cancel_ts: Dict[str, float] = {}
+        if not hasattr(self, "_tp_cancel_ts"):
+            self._tp_cancel_ts: Dict[int, float] = {}
         if g.open_order_id:
             o = orders_map.get(g.open_order_id)
             if o is None or getattr(o, "is_dead", False) or str(getattr(o, "status", "")) != "ALIVE":
@@ -2028,7 +2032,24 @@ class DynamicGridManager(object):
                 g.open_order_id = None
                 g.open_order_price = None
                 g.open_cancelling = False
+                self._open_cancel_ts.pop(g.id, None)
                 changed = True
+            elif g.open_cancelling:
+                prev_ts = self._open_cancel_ts.get(g.id, 0.0)
+                if prev_ts <= 0.0:
+                    self._open_cancel_ts[g.id] = ts_sec
+                elif ts_sec - prev_ts >= 3.0:
+                    self._open_cancel_ts[g.id] = ts_sec
+                    if self._cancel_oid(api, g.open_order_id):
+                        g.open_order_id = None
+                        g.open_order_price = None
+                        g.open_cancelling = False
+                        self._open_cancel_ts.pop(g.id, None)
+                        changed = True
+            else:
+                self._open_cancel_ts.pop(g.id, None)
+        else:
+            self._open_cancel_ts.pop(g.id, None)
 
         if g.stop_order_id:
             o = orders_map.get(g.stop_order_id)
@@ -2052,7 +2073,22 @@ class DynamicGridManager(object):
                     e.tp_order_id = None
                     e.tp_price = None
                     e.tp_cancelling = False
+                    self._tp_cancel_ts.pop(e.id, None)
                     changed = True
+                elif e.tp_cancelling:
+                    prev_tp_ts = self._tp_cancel_ts.get(e.id, 0.0)
+                    if prev_tp_ts <= 0.0:
+                        self._tp_cancel_ts[e.id] = ts_sec
+                    elif ts_sec - prev_tp_ts >= 3.0:
+                        self._tp_cancel_ts[e.id] = ts_sec
+                        if self._cancel_oid(api, e.tp_order_id):
+                            e.tp_order_id = None
+                            e.tp_price = None
+                            e.tp_cancelling = False
+                            self._tp_cancel_ts.pop(e.id, None)
+                            changed = True
+                else:
+                    self._tp_cancel_ts.pop(e.id, None)
         return changed
 
     @staticmethod
