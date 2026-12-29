@@ -2042,7 +2042,7 @@ class TradingController extends ChangeNotifier {
     notifyListeners();
 
     await _pollHttpHubOnce();
-    _httpHubTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+    _httpHubTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (!cloudDesired || _appInBackground) return;
       _pollHttpHubOnce();
     });

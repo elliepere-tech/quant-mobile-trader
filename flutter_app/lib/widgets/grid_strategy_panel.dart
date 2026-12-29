@@ -623,6 +623,44 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 },
               ),
             ),
+            const SizedBox(height: 4),
+            _buildPendingLine(g, pal),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPendingLine(AdvancedGridStrategy g, AppPalette pal) {
+    final isLong = g.direction == 'Long';
+    final tick = widget.controller.snapshot.instruments
+        .where((i) => i.symbol == g.symbol)
+        .map((i) => i.tickSize)
+        .fold<double>(1.0, (_, t) => t);
+    final dec = tick < 1.0 ? 1 : 0;
+    final openStr = g.nextOpenPrice > 0 ? g.nextOpenPrice.toStringAsFixed(dec) : '--';
+    final tps = g.entries.map((e) => e.targetClosePrice).toList()
+      ..sort((a, b) => isLong ? a.compareTo(b) : b.compareTo(a));
+    final tpText = tps.isEmpty ? '无' : tps.take(3).map((p) => p.toStringAsFixed(dec)).join(' / ');
+    final tpColor = isLong ? const Color(0xFF26A69A) : const Color(0xFFEF5350);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: RichText(
+        maxLines: 1,
+        text: TextSpan(
+          style: TextStyle(fontSize: 11, color: pal.textSecondary),
+          children: [
+            const TextSpan(text: '待开: '),
+            TextSpan(
+              text: openStr,
+              style: TextStyle(color: pal.textPrimary, fontWeight: FontWeight.w600),
+            ),
+            TextSpan(text: ' · 待平(${g.entries.length}手): '),
+            TextSpan(
+              text: tpText,
+              style: TextStyle(color: tps.isEmpty ? pal.textSecondary : tpColor, fontWeight: FontWeight.w600),
+            ),
           ],
         ),
       ),
@@ -731,6 +769,8 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                 style: TextStyle(fontSize: 11, color: pal.textSecondary),
               ),
             ),
+            const SizedBox(height: 4),
+            _buildPendingLine(g, pal),
             const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

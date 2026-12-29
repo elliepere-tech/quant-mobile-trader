@@ -823,7 +823,7 @@ function connectTq() {
     try { if (parsedTok) localStorage.setItem('qm_tq_token', parsedTok); } catch (_) {}
     document.getElementById('tqMsg').textContent = `正在连接 HTTP Hub ${state.tqHubUrl} ...`;
     pollHttpHub(true);
-    state.tqHubTimer = setInterval(() => pollHttpHub(false), 700);
+    state.tqHubTimer = setInterval(() => pollHttpHub(false), 450);
     return;
   }
 
@@ -893,11 +893,16 @@ async function hubFetch(pathWithQuery, opts) {
   }
 }
 
+let _pollingHub = false;
 async function pollHttpHub(initial = false) {
   if (!state.tqHubUrl) return;
+  if (_pollingHub && !initial) return;
+  _pollingHub = true;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 4000);
   try {
     const q = state.tqHubToken ? `?token=${encodeURIComponent(state.tqHubToken)}` : '';
-    const r = await hubFetch(`/hubstate${q}`);
+    const r = await hubFetch(`/hubstate${q}`, { signal: ctrl.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const d = await r.json();
     applyTqSnapshot(d);
@@ -909,6 +914,9 @@ async function pollHttpHub(initial = false) {
     safeRender();
   } catch (e) {
     if (initial) document.getElementById('tqMsg').textContent = 'HTTP Hub 连接失败: ' + e;
+  } finally {
+    clearTimeout(tid);
+    _pollingHub = false;
   }
 }
 
@@ -3106,7 +3114,7 @@ setInterval(() => { if (state.running && !state.tqLive) stepMarket(); }, 900);
     state.tqHubToken = tok;
     state.tqLive = true;
     pollHttpHub(true);
-    setInterval(() => pollHttpHub(false), 1000);
+    setInterval(() => pollHttpHub(false), 450);
   }
 })();
 </script>
