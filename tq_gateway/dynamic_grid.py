@@ -1538,13 +1538,17 @@ class DynamicGridManager(object):
                 ("bubble_cap_pct", "bubbleCapPct", 0.0, 2.0),
                 ("port_stop_bps", "portStopBps", 0.0, 5000.0),
                 ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
-                ("step_widen_scale", "stepWidenScale", 0.0, 5.0),
+                ("step_widen_scale", "stepWidenScale", 0.0, 100.0),
                 ("vac_pts", "vacPts", 0.0, 10000.0),
                 ("max_margin_cny", "maxMarginCny", 0.0, 50000000.0),
             ):
                 if py_f in payload or js_f in payload:
                     val_f = safe_float(payload.get(py_f, payload.get(js_f)), getattr(g, py_f))
                     setattr(g, py_f, max(lo_v, min(hi_v, val_f)))
+            if "next_open_price" in payload or "nextOpenPrice" in payload:
+                nop = opt_float(payload.get("next_open_price", payload.get("nextOpenPrice")))
+                if nop is not None and nop > 0:
+                    g.next_open_price = nop
             for py_s, js_s in (
                 ("trend_mode", "trendMode"),
                 ("position_mode", "positionMode"),
