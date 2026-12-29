@@ -2752,6 +2752,7 @@ function renderStrategyZone(box) {
               statusBadge = `<span style="background:rgba(148,163,184,0.18);border:1px solid rgba(148,163,184,0.5);color:#cbd5e1;font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;white-space:nowrap">⏸ 均线暂停</span>`;
             }
           }
+          const poolStr = (s.rollNeedPts > 0) ? `${(s.rollAccPts||0).toFixed(0)}/${s.rollNeedPts.toFixed(0)}点` : `${(s.rollAccPts||0).toFixed(0)}点`;
           return `<div class="pair-leg" style="background:rgba(15,23,42,0.55);border:1px solid ${s.active?'rgba(79,195,247,0.55)':'var(--line)'};border-radius:10px;padding:9px 10px;margin-top:8px;cursor:pointer" onclick="openStrategy('${s.id}')">
             <div style="display:flex;align-items:center;gap:6px">
               <span style="background:${isLong?'#dc2626':'#10b981'};color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px">${isLong?'做多':'做空'}</span>
@@ -2760,7 +2761,7 @@ function renderStrategyZone(box) {
               ${statusBadge}
               <span class="small" style="color:var(--acc);font-weight:600;flex-shrink:0">改参 ›</span>
             </div>
-            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount} · <b style="color:${legRealCny>=0?'#4ade80':'#f87171'}">已实现 ${legRealCny>=0?'+':''}¥${legRealCny}</b></div>
+            <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount} · <b style="color:#38bdf8">移单池 ${poolStr}</b></div>
             <div class="small" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px);color:var(--dim)">待开: <b style="color:var(--txt)">${nextPx}</b> · 待平(${held}手): <b style="color:${isLong?'#10b981':'#ef4444'}">${tpStr}</b></div>
           </div>`;
         };
@@ -2771,7 +2772,20 @@ function renderStrategyZone(box) {
             <button class="icon-btn allw-pill ${pairAllWeather?'on':''}" ${bothActive?'':'disabled'} title="${bothActive?'点击切换全天候':'需先启动双向才可开启全天候'}" style="height:28px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;white-space:nowrap;background:${pairAllWeather?'#0284c7':'rgba(30,41,59,0.75)'};color:${bothActive?(pairAllWeather?'#fff':'#e2e8f0'):'#94a3b8'};border:1px solid ${pairAllWeather?'#38bdf8':'#334155'};opacity:${bothActive?'1':'0.85'};cursor:${bothActive?'pointer':'not-allowed'}" onclick="togglePairAllWeather('${longS.id}','${shortS.id}')">${pairAllWeather?'⚡全天候 ✓':'⚡全天候'}</button>
             <button class="icon-btn" style="height:28px;width:28px;padding:0;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;justify-content:center" onclick="togglePairCollapse('${k}')">${collapsed?'▾':'▴'}</button>
           </div>
-          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.7vw,11px)">现价 ${lastPx} (${bid1}/${ask1}) · 持仓 多${heldL}/空${heldS}手 · 移单池${((longS.rollAccPts||0)+(shortS.rollAccPts||0)).toFixed(0)}点 · <b style="color:${((longS.realizedPts||0)+(shortS.realizedPts||0))>=0?'#4ade80':'#f87171'}">总实现 ${((longS.realizedPts||0)+(shortS.realizedPts||0))>=0?'+':''}¥${Math.round(((longS.realizedPts||0)+(shortS.realizedPts||0))*(getInst(longS.symbol)?.mult||1))}</b></div>
+          <div class="small pair-summary" style="color:var(--dim);margin-top:8px;background:rgba(15,23,42,0.5);padding:5px 9px;border-radius:7px;font-size:clamp(9.5px,2.7vw,11px);line-height:1.45">
+            ${(() => {
+              const mult = getInst(longS.symbol)?.mult || 1;
+              const pxNow = q.last || 0;
+              const realCny = Math.round(((longS.realizedPts||0) + (shortS.realizedPts||0)) * mult);
+              const unrPtsL = (pxNow > 0) ? (longS.entries||[]).reduce((a,e) => a + (pxNow - e.entryPx) * (e.vol||1), 0) : 0;
+              const unrPtsS = (pxNow > 0) ? (shortS.entries||[]).reduce((a,e) => a + (e.entryPx - pxNow) * (e.vol||1), 0) : 0;
+              const unrCny = Math.round((unrPtsL + unrPtsS) * mult);
+              const totCny = realCny + unrCny;
+              const fmt = v => (v >= 0 ? `+¥${v}` : `-¥${Math.abs(v)}`);
+              return `<div>现价 ${lastPx} (${bid1}/${ask1}) · 持仓 多${heldL}/空${heldS}手</div>
+                <div>平仓 <b style="color:${realCny>=0?'#4ade80':'#f87171'}">${fmt(realCny)}</b> · 持仓 <b style="color:${unrCny>=0?'#4ade80':'#f87171'}">${fmt(unrCny)}</b> · 总收益 <b style="color:${totCny>=0?'#4ade80':'#f87171'}">${fmt(totCny)}</b></div>`;
+            })()}
+          </div>
           ${collapsed ? '' : (legCard(longS, true) + legCard(shortS, false))}
         </div>`;
       }

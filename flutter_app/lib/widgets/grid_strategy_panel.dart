@@ -502,13 +502,43 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       .where((i) => i.symbol == longG.symbol)
                       .map((i) => i.multiplier)
                       .fold<double>(1.0, (_, m) => m);
-                  final totCny = ((longG.realizedPoints + shortG.realizedPoints) * mult).round();
-                  final totSign = totCny >= 0 ? '+' : '';
-                  return Text(
-                    '现价 $lastStr ($bidStr/$askStr) · 持仓 多${longG.heldLots}/空${shortG.heldLots}手 · 移单池${(longG.rollAccPts + shortG.rollAccPts).toStringAsFixed(0)}点 · 总实现 $totSign¥$totCny',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
+                  final pxNow = q?.lastPrice ?? 0.0;
+                  final realCny = ((longG.realizedPoints + shortG.realizedPoints) * mult).round();
+                  final unrPtsL = pxNow > 0
+                      ? longG.entries.fold<double>(0.0, (a, e) => a + (pxNow - e.entryPrice) * e.volume)
+                      : 0.0;
+                  final unrPtsS = pxNow > 0
+                      ? shortG.entries.fold<double>(0.0, (a, e) => a + (e.entryPrice - pxNow) * e.volume)
+                      : 0.0;
+                  final unrCny = ((unrPtsL + unrPtsS) * mult).round();
+                  final totCny = realCny + unrCny;
+                  String fmt(int v) => v >= 0 ? '+¥$v' : '-¥${v.abs()}';
+                  Color clr(int v) => v >= 0 ? const Color(0xFF4ADE80) : const Color(0xFFF87171);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '现价 $lastStr ($bidStr/$askStr) · 持仓 多${longG.heldLots}/空${shortG.heldLots}手',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: pal.textSecondary),
+                      ),
+                      const SizedBox(height: 2),
+                      RichText(
+                        maxLines: 1,
+                        text: TextSpan(
+                          style: TextStyle(fontSize: 11, color: pal.textSecondary),
+                          children: [
+                            const TextSpan(text: '平仓 '),
+                            TextSpan(text: fmt(realCny), style: TextStyle(color: clr(realCny), fontWeight: FontWeight.bold)),
+                            const TextSpan(text: ' · 持仓 '),
+                            TextSpan(text: fmt(unrCny), style: TextStyle(color: clr(unrCny), fontWeight: FontWeight.bold)),
+                            const TextSpan(text: ' · 总收益 '),
+                            TextSpan(text: fmt(totCny), style: TextStyle(color: clr(totCny), fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -613,12 +643,21 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
                       .where((i) => i.symbol == g.symbol)
                       .map((i) => i.multiplier)
                       .fold<double>(1.0, (_, m) => m);
-                  final realCny = (g.realizedPoints * mult).round();
-                  final realSign = realCny >= 0 ? '+' : '';
-                  return Text(
-                    '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount} · 已实现 $realSign¥$realCny',
+                  final poolStr = g.rollNeedPts > 0
+                      ? '${g.rollAccPts.toStringAsFixed(0)}/${g.rollNeedPts.toStringAsFixed(0)}点'
+                      : '${g.rollAccPts.toStringAsFixed(0)}点';
+                  return RichText(
                     maxLines: 1,
-                    style: TextStyle(fontSize: 11, color: pal.textSecondary),
+                    text: TextSpan(
+                      style: TextStyle(fontSize: 11, color: pal.textSecondary),
+                      children: [
+                        TextSpan(text: '${g.heldLots}/${g.planLots}手 · 格距${g.effectiveStepTicks} · 止盈${g.activeSellGap}/${g.activeBuyGap} · 轮次${g.pairCount} · '),
+                        TextSpan(
+                          text: '移单池 $poolStr',
+                          style: const TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
                   );
                 },
               ),
