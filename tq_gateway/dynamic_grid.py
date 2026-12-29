@@ -2684,36 +2684,45 @@ class DynamicGridManager(object):
                     if not g.roll_side:
                         g.roll_need_pts = 0.0
                     elif g.roll_side == "high":
+                        pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
+                        close_gap = sg if is_long else bg
+                        raw_nt = round_to_tick(last_p + close_gap * tick if is_long else last_p - close_gap * tick, tick)
+                        trapped = sorted(
+                            (
+                                ((e.entry_price - last_p) if is_long else (last_p - e.entry_price), e)
+                                for e in g.entries
+                                if ((e.entry_price - last_p) if is_long else (last_p - e.entry_price)) > 0
+                            ),
+                            key=lambda x: (-x[0], x[1].id),
+                        )
                         cand_ent: Optional[DynamicGridEntry] = None
-                        shallow_dist = float("inf")
-                        for e in g.entries:
-                            dist = (e.entry_price - last_p) if is_long else (last_p - e.entry_price)
-                            if dist > 0 and dist < shallow_dist:
-                                shallow_dist = dist
+                        cand_dist = 0.0
+                        cand_target = 0.0
+                        for dist, e in trapped:
+                            others = [x for x in g.entries if x.id != e.id]
+                            new_target = self.next_empty_close_price(raw_nt, is_long, tick, others)
+                            improves = (new_target < e.target_close_price) if is_long else (new_target > e.target_close_price)
+                            if improves:
                                 cand_ent = e
+                                cand_dist = dist
+                                cand_target = new_target
+                                break
                         if cand_ent is not None:
-                            pct_factor = max(0, min(100, g.roll_pool_pct)) / 100.0
-                            g.roll_need_pts = shallow_dist * cand_ent.volume * pct_factor
+                            g.roll_need_pts = cand_dist * cand_ent.volume * pct_factor
                             if roll_ready and avail_pool_pts >= g.roll_need_pts:
-                                close_gap = sg if is_long else bg
-                                raw_nt = round_to_tick(last_p + close_gap * tick if is_long else last_p - close_gap * tick, tick)
-                                others = [x for x in g.entries if x.id != cand_ent.id]
-                                new_target = self.next_empty_close_price(raw_nt, is_long, tick, others)
-                                improves = (new_target < cand_ent.target_close_price) if is_long else (new_target > cand_ent.target_close_price)
-                                if improves:
-                                    old_tp = cand_ent.target_close_price
-                                    cand_ent.target_close_price = new_target
-                                    if cand_ent.tp_order_id and not cand_ent.tp_cancelling:
-                                        if self._cancel_oid(api, cand_ent.tp_order_id):
-                                            cand_ent.tp_order_id = None
-                                            cand_ent.tp_price = None
-                                        else:
-                                            cand_ent.tp_cancelling = True
-                                    rem_pool = _deduct_roll_pool(g.roll_need_pts)
-                                    g.last_roll_ms = now_ms
-                                    g.roll_count += 1
-                                    g.last_event = f"[滚动移单] 满仓搬最浅套单 {old_tp:.1f}→{new_target:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
-                                    changed = True
+                                old_tp = cand_ent.target_close_price
+                                cand_ent.target_close_price = cand_target
+                                if cand_ent.tp_order_id and not cand_ent.tp_cancelling:
+                                    if self._cancel_oid(api, cand_ent.tp_order_id):
+                                        cand_ent.tp_order_id = None
+                                        cand_ent.tp_price = None
+                                    else:
+                                        cand_ent.tp_cancelling = True
+                                rem_pool = _deduct_roll_pool(g.roll_need_pts)
+                                g.last_roll_ms = now_ms
+                                g.roll_count += 1
+                                g.last_event = f"[滚动移单] 满仓搬最远套单 {old_tp:.1f}→{cand_target:.1f} (耗{g.roll_need_pts:.0f}池余{rem_pool:.0f}点)"
+                                changed = True
                         else:
                             g.roll_need_pts = 0.0
                     elif g.roll_side == "low" and not chase_frozen:
