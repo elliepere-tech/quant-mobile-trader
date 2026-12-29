@@ -193,6 +193,7 @@ class DynamicGridStrategy:
     pre_close_no_open_min: int = 0
     keep_active_after_close: bool = False
     step_widen_scale: float = 1.0
+    gamma_tp_ratio: float = 0.0
     vac_pts: float = 0.0
     trend_mode: str = "pause"
     position_mode: str = "normal"
@@ -291,6 +292,7 @@ class DynamicGridStrategy:
             "pre_close_no_open_min": self.pre_close_no_open_min,
             "keep_active_after_close": self.keep_active_after_close,
             "step_widen_scale": self.step_widen_scale,
+            "gamma_tp_ratio": self.gamma_tp_ratio,
             "vac_pts": self.vac_pts,
             "trend_mode": self.trend_mode,
             "position_mode": self.position_mode,
@@ -374,6 +376,7 @@ class DynamicGridStrategy:
             pre_close_no_open_min=max(0, safe_int(d.get("pre_close_no_open_min", d.get("preCloseNoOpenMin")), 0)),
             keep_active_after_close=bool(d.get("keep_active_after_close", d.get("keepActiveAfterClose", False))),
             step_widen_scale=max(0.0, safe_float(d.get("step_widen_scale", d.get("stepWidenScale")), 1.0)),
+            gamma_tp_ratio=max(0.0, safe_float(d.get("gamma_tp_ratio", d.get("gammaTpRatio")), 0.0)),
             vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
             trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
             position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
@@ -1539,6 +1542,7 @@ class DynamicGridManager(object):
                 ("port_stop_bps", "portStopBps", 0.0, 5000.0),
                 ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
                 ("step_widen_scale", "stepWidenScale", 0.0, 100.0),
+                ("gamma_tp_ratio", "gammaTpRatio", 0.0, 3.0),
                 ("vac_pts", "vacPts", 0.0, 10000.0),
                 ("max_margin_cny", "maxMarginCny", 0.0, 50000000.0),
             ):
@@ -1935,6 +1939,9 @@ class DynamicGridManager(object):
                 g.last_fill_ms = now_ms
                 sg, bg = self._resolve_gear_dyn(g, g.held_lots, px, tick, tq_sym)
                 close_gap = sg if is_long else bg
+                if g.gamma_tp_ratio > 0:
+                    cur_step, _ = self._widened_step_pts(g, g.held_lots, px, tick, tq_sym)
+                    close_gap = max(close_gap, max(1, int(round(cur_step * g.gamma_tp_ratio / tick))))
                 raw_close = round_to_tick(px + close_gap * tick if is_long else px - close_gap * tick, tick)
                 target_close = self.next_empty_close_price(raw_close, is_long, tick, g.entries)
                 ent = DynamicGridEntry(
