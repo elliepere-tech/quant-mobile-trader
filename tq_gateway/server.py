@@ -1291,11 +1291,19 @@ def start_http_hub(
             pass
 
         def _send_json(self, code: int, obj: Any) -> None:
+            import gzip as _gzip
             raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            ae = (self.headers.get("Accept-Encoding") or "").lower()
+            use_gzip = ("gzip" in ae) and len(raw) > 1024
+            if use_gzip:
+                raw = _gzip.compress(raw, compresslevel=5)
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
