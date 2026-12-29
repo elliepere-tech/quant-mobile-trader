@@ -624,14 +624,15 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ),
             ),
             const SizedBox(height: 4),
-            _buildPendingLine(g, pal),
+            _buildPendingLine(g),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildPendingLine(AdvancedGridStrategy g, AppPalette pal) {
+  Widget _buildPendingLine(AdvancedGridStrategy g) {
+    final pal = widget.controller.palette;
     final isLong = g.direction == 'Long';
     final tick = widget.controller.snapshot.instruments
         .where((i) => i.symbol == g.symbol)
@@ -770,7 +771,7 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ),
             ),
             const SizedBox(height: 4),
-            _buildPendingLine(g, pal),
+            _buildPendingLine(g),
             const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
