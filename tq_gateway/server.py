@@ -874,7 +874,7 @@ class TqGatewayCore:
                     st_stat["cancels"] += 1
                     st_stat["info_vol"] += 1
         other_items.sort(key=lambda kv: safe_int(getattr(kv[1], "insert_date_time", 0)), reverse=True)
-        other_items = other_items[:200]
+        other_items = other_items[:50]
         for oid, ord_obj in working_items + other_items:
             status_raw = str(getattr(ord_obj, "status", "FINISHED"))
             vol_orig = safe_int(getattr(ord_obj, "volume_orign", 0))
@@ -923,6 +923,8 @@ class TqGatewayCore:
                         t_str = datetime.fromtimestamp(t_ns / 1_000_000_000).strftime("%H:%M:%S")
                     except Exception:
                         t_str = ""
+                if len(trades_out) >= 60:
+                    break
                 trades_out.append(
                     {
                         "id": str(tid),
