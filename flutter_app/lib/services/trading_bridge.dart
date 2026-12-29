@@ -2051,18 +2051,18 @@ class TradingController extends ChangeNotifier {
   Future<void> _pollHttpHubOnce() async {
     if (_pollingHub || _appInBackground || tqGatewayUrl == null) return;
     _pollingHub = true;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       var uri = _buildHubUri(tqGatewayUrl!, '/hubstate');
-      var req = await client.getUrl(uri);
-      var resp = await req.close();
+      var req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+      var resp = await req.close().timeout(const Duration(seconds: 4));
       if (resp.statusCode == 401) {
         tqStatusMessage = '云端鉴权失败(401)：请检查链接中的 ?token= 是否正确';
         _isHttpHubConnected = false;
         notifyListeners();
         return;
       }
-      var body = await resp.transform(utf8.decoder).join();
+      var body = await resp.transform(utf8.decoder).join().timeout(const Duration(seconds: 4));
       var decoded = jsonDecode(body) as Map<String, dynamic>;
 
       _cloudAccountMode = decoded['account_mode'] as String?;

@@ -21,7 +21,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         url = TARGET + sub
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length > 0 else None
-        headers = {}
+        headers = {"Accept-Encoding": "gzip"}
         if self.headers.get("Content-Type"):
             headers["Content-Type"] = self.headers["Content-Type"]
         if self.headers.get("Authorization"):
@@ -32,6 +32,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 data = resp.read()
                 self.send_response(resp.status)
                 self.send_header("Content-Type", resp.headers.get("Content-Type", "application/json"))
+                if resp.headers.get("Content-Encoding"):
+                    self.send_header("Content-Encoding", resp.headers.get("Content-Encoding"))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
