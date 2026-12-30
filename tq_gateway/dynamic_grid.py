@@ -194,6 +194,8 @@ class DynamicGridStrategy:
     keep_active_after_close: bool = False
     step_widen_scale: float = 1.0
     gamma_tp_ratio: float = 0.0
+    opt_symbol: str = ""
+    opt_lots: int = 0
     vac_pts: float = 0.0
     trend_mode: str = "pause"
     position_mode: str = "normal"
@@ -293,6 +295,8 @@ class DynamicGridStrategy:
             "keep_active_after_close": self.keep_active_after_close,
             "step_widen_scale": self.step_widen_scale,
             "gamma_tp_ratio": self.gamma_tp_ratio,
+            "opt_symbol": self.opt_symbol,
+            "opt_lots": self.opt_lots,
             "vac_pts": self.vac_pts,
             "trend_mode": self.trend_mode,
             "position_mode": self.position_mode,
@@ -377,6 +381,8 @@ class DynamicGridStrategy:
             keep_active_after_close=bool(d.get("keep_active_after_close", d.get("keepActiveAfterClose", False))),
             step_widen_scale=max(0.0, safe_float(d.get("step_widen_scale", d.get("stepWidenScale")), 1.0)),
             gamma_tp_ratio=max(0.0, safe_float(d.get("gamma_tp_ratio", d.get("gammaTpRatio")), 0.0)),
+            opt_symbol=str(d.get("opt_symbol", d.get("optSymbol", "")) or "").strip(),
+            opt_lots=max(0, safe_int(d.get("opt_lots", d.get("optLots")), 0)),
             vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
             trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
             position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
@@ -1556,10 +1562,11 @@ class DynamicGridManager(object):
             for py_s, js_s in (
                 ("trend_mode", "trendMode"),
                 ("position_mode", "positionMode"),
+                ("opt_symbol", "optSymbol"),
             ):
                 if py_s in payload or js_s in payload:
                     val_s = str(payload.get(py_s, payload.get(js_s)) or "").strip()
-                    if val_s:
+                    if val_s or py_s == "opt_symbol":
                         setattr(g, py_s, val_s)
             for py_i, js_i, lo_i in (
                 ("ema_fast_15m", "emaFast15m", 0),
@@ -1567,6 +1574,7 @@ class DynamicGridManager(object):
                 ("stop_cooldown_min", "stopCooldownMin", 1),
                 ("gap_freeze_min", "gapFreezeMin", 0),
                 ("pre_close_no_open_min", "preCloseNoOpenMin", 0),
+                ("opt_lots", "optLots", 0),
             ):
                 if py_i in payload or js_i in payload:
                     setattr(g, py_i, max(lo_i, safe_int(payload.get(py_i, payload.get(js_i)), getattr(g, py_i))))

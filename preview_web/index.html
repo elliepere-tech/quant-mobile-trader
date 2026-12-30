@@ -1024,6 +1024,8 @@ function mapCloudAdvGrid(g) {
     rollNeedPts: g.roll_need_pts ?? 0,
     rollCount: g.roll_count ?? 0,
     rearrangeCount: g.rearrange_count ?? 0,
+    optSymbol: g.opt_symbol ?? g.optSymbol ?? '',
+    optLots: g.opt_lots ?? g.optLots ?? 0,
     lastEvent: g.last_event || '',
     flowHoldRemSec: g.flow_hold_rem_sec != null ? Number(g.flow_hold_rem_sec) : null,
     trendPaused: !!(g.trend_paused ?? g.trendPaused),
@@ -2680,6 +2682,7 @@ function togglePairAllWeather(longId, shortId) {
       keep_active_after_close: !!s.keepActiveAfterClose,
       overbought_guard_enable: s.overboughtGuardOn !== false,
       px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+      opt_symbol: s.optSymbol || '', opt_lots: Number(s.optLots || 0),
       active: s.active,
     };
     lockAdvLocal(s.id);
@@ -2783,6 +2786,7 @@ function renderStrategyZone(box) {
               <span class="small" style="color:var(--acc);font-weight:600;flex-shrink:0">改参 ›</span>
             </div>
             <div class="small" style="color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${held}/${s.plan}手 · 格距${s.effStepPts} · 止盈${s.activeGear} · 轮次${s.pairCount} · <b style="color:#38bdf8">移单池 ${poolStr}</b></div>
+            ${(s.optLots > 0 || s.optSymbol) ? `<div class="small" style="margin-top:3px;color:#fbbf24;font-size:clamp(9.5px,2.8vw,11px)">配套期权: <b>${(s.optSymbol||'未指定').replace(/^(DCE|CZCE|SHFE|INE|CFFEX|GFEX)\./,'')}</b> · <b>${s.optLots||0}手</b></div>` : ''}
             <div class="small" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px);color:var(--dim)">待开: <b style="color:var(--txt)">${nextPx}</b> · 待平(${held}手): <b style="color:${isLong?'#10b981':'#ef4444'}">${tpStr}</b></div>
           </div>`;
         };
@@ -2814,13 +2818,19 @@ function renderStrategyZone(box) {
         const held = s.entries.reduce((a, b) => a + b.vol, 0);
         const typeTag = `<span class="tag ${s.dir==='Long'?'tag-long':'tag-short'}">${s.dir==='Long'?'动态做多':'动态做空'}</span>`;
         const runTag = `<span class="tag ${s.active?'tag-run':'tag-stop'}">${s.active?'运行中':'已停止'}</span>`;
-        const meta = `计划 ${held}/${s.plan}手 ｜ 间距 ${s.effStepPts}点 ｜ 档位 ${s.activeGear} ｜ 移单池 ${(s.rollAccPts||0).toFixed(0)}点 ｜ 轮次 ${s.pairCount}`;
+        const poolStr = (s.rollNeedPts > 0) ? `${(s.rollAccPts||0).toFixed(0)}/${s.rollNeedPts.toFixed(0)}点` : `${(s.rollAccPts||0).toFixed(0)}点`;
+        const nextPx = s.nextOpen > 0 ? s.nextOpen : '--';
+        const tpList = (s.entries||[]).map(e => e.targetClose).filter(x => x > 0).sort((a,b) => s.dir==='Long' ? a - b : b - a).slice(0, 3);
+        const tpStr = tpList.length ? tpList.join(' / ') : '--';
+        const meta = `计划 ${held}/${s.plan}手 ｜ 间距 ${s.effStepPts}点 ｜ 档位 ${s.activeGear} ｜ 移单池 ${poolStr} ｜ 轮次 ${s.pairCount}`;
         return `<div class="strategy-item ${s.active?'on':''}" onclick="openStrategy('${s.id}')">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
             <div style="display:flex;gap:5px;align-items:center">${typeTag}${runTag}<b style="font-size:13px">${s.name}</b></div>
             <span class="small" style="color:var(--acc)">改参 ›</span>
           </div>
           <div class="small" style="color:#c9d1d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">${meta}</div>
+          ${(s.optLots > 0 || s.optSymbol) ? `<div class="small" style="margin-top:3px;color:#fbbf24;font-size:clamp(9.5px,2.8vw,11px)">配套期权: <b>${(s.optSymbol||'未指定').replace(/^(DCE|CZCE|SHFE|INE|CFFEX|GFEX)\./,'')}</b> · <b>${s.optLots||0}手</b></div>` : ''}
+          <div class="small" style="margin-top:3px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(9.5px,2.8vw,11px)">待开: <b style="color:var(--txt)">${nextPx}</b> · 待平(${held}手): <b style="color:${s.dir==='Long'?'#10b981':'#ef4444'}">${tpStr}</b></div>
           <div class="small" style="margin-top:4px;color:var(--warn)">${s.lastEvent}</div>
         </div>`;
       }).join('');
@@ -3015,6 +3025,11 @@ function renderStrategyZone(box) {
       </div>
 
       <div class="row">
+        <input type="text" id="stratOptSym_${s.id}" placeholder="配套期权合约(如 DCE.y2705-P-8100)" value="${s.optSymbol||''}" style="flex:2">
+        <input type="number" id="stratOptLots_${s.id}" placeholder="期权手数" value="${s.optLots||0}" min="0" step="1" style="flex:1">
+        <button class="icon-btn" style="padding:6px 10px;white-space:nowrap" onclick="updateStrat('${s.id}','optSymbol',document.getElementById('stratOptSym_${s.id}').value.trim());updateStrat('${s.id}','optLots',Math.max(0,parseInt(document.getElementById('stratOptLots_${s.id}').value||'0',10)||0));toast('配套期权已更新')">应用</button>
+      </div>
+      <div class="row">
         <input type="number" id="stratFloor_${s.id}" placeholder="价格下限(可选)" value="${s.floor}" onchange="updateStrat('${s.id}','floor',this.value)">
         <input type="number" id="stratCeil_${s.id}" placeholder="价格上限(可选)" value="${s.ceil}" onchange="updateStrat('${s.id}','ceil',this.value)">
         <button class="icon-btn" style="padding:6px 10px;white-space:nowrap" onclick="updateStrat('${s.id}','floor',document.getElementById('stratFloor_${s.id}').value);updateStrat('${s.id}','ceil',document.getElementById('stratCeil_${s.id}').value);toast('价格区间已更新')">应用</button>
@@ -3065,6 +3080,7 @@ function updateStrat(id, key, val) {
       keep_active_after_close: !!s.keepActiveAfterClose,
       overbought_guard_enable: s.overboughtGuardOn !== false,
       px_floor: s.floor ? Number(s.floor) : null, px_ceil: s.ceil ? Number(s.ceil) : null,
+      opt_symbol: s.optSymbol || '', opt_lots: Number(s.optLots || 0),
       active: s.active,
     };
     lockAdvLocal(s.id);
