@@ -841,7 +841,8 @@ class TqGatewayCore:
         if now_dt.hour >= 18:
             session_start_dt = now_dt.replace(hour=18, minute=0, second=0, microsecond=0)
         else:
-            session_start_dt = (now_dt - timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
+            back_days = 3 if now_dt.weekday() == 0 else 1
+            session_start_dt = (now_dt - timedelta(days=back_days)).replace(hour=18, minute=0, second=0, microsecond=0)
         session_start_ns = int(session_start_dt.timestamp() * 1_000_000_000)
 
         orders_out = []
@@ -905,6 +906,7 @@ class TqGatewayCore:
             )
 
         trades_out = []
+        trade_agg: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
         if trades_map:
             t_items = sorted(
                 trades_map.items(),
@@ -914,30 +916,52 @@ class TqGatewayCore:
             for tid, tr_obj in t_items:
                 raw_tr_sym = f"{getattr(tr_obj, 'exchange_id', '')}.{getattr(tr_obj, 'instrument_id', '')}"
                 t_ns = safe_int(getattr(tr_obj, "trade_date_time", 0))
-                # 18:00 盘后结算切日：18:00 之后只保留本夜盘起（>= 今日18:00）的成交，避免把已结算的日盘成交带入今晚盘前
+                # 官方交易日定义：自前一交易日夜盘(18:00后)起至次日15:00收盘
                 if t_ns > 0 and t_ns < session_start_ns:
                     continue
-                t_str = ""
-                if t_ns > 0:
-                    try:
-                        t_str = datetime.fromtimestamp(t_ns / 1_000_000_000).strftime("%H:%M:%S")
-                    except Exception:
-                        t_str = ""
-                if len(trades_out) >= 60:
-                    break
-                trades_out.append(
-                    {
-                        "id": str(tid),
-                        "order_id": str(getattr(tr_obj, "order_id", "")),
-                        "symbol": normalize_ui_symbol(raw_tr_sym),
-                        "side": "Buy" if getattr(tr_obj, "direction", "BUY") == "BUY" else "Sell",
-                        "offset": "Open" if str(getattr(tr_obj, "offset", "OPEN")).upper() == "OPEN" else "Close",
-                        "volume": safe_int(getattr(tr_obj, "volume", 0)),
-                        "price": safe_float(getattr(tr_obj, "price", 0.0)),
-                        "time": t_str,
-                        "source": self.mode,
-                    }
+                ui_tr_sym = normalize_ui_symbol(raw_tr_sym)
+                side_tr = "Buy" if getattr(tr_obj, "direction", "BUY") == "BUY" else "Sell"
+                off_tr = "Open" if str(getattr(tr_obj, "offset", "OPEN")).upper() == "OPEN" else "Close"
+                vol_tr = safe_int(getattr(tr_obj, "volume", 0))
+                px_tr = safe_float(getattr(tr_obj, "price", 0.0))
+                agg = trade_agg.setdefault(
+                    (ui_tr_sym, side_tr, off_tr),
+                    {"symbol": ui_tr_sym, "side": side_tr, "offset": off_tr, "count": 0, "volume": 0, "amount": 0.0},
                 )
+                agg["count"] += 1
+                agg["volume"] += vol_tr
+                agg["amount"] += vol_tr * px_tr
+                if len(trades_out) < 60:
+                    t_str = ""
+                    if t_ns > 0:
+                        try:
+                            t_str = datetime.fromtimestamp(t_ns / 1_000_000_000).strftime("%H:%M:%S")
+                        except Exception:
+                            t_str = ""
+                    trades_out.append(
+                        {
+                            "id": str(tid),
+                            "order_id": str(getattr(tr_obj, "order_id", "")),
+                            "symbol": ui_tr_sym,
+                            "side": side_tr,
+                            "offset": off_tr,
+                            "volume": vol_tr,
+                            "price": px_tr,
+                            "time": t_str,
+                            "source": self.mode,
+                        }
+                    )
+        trade_summary_out = [
+            {
+                "symbol": v["symbol"],
+                "side": v["side"],
+                "offset": v["offset"],
+                "count": v["count"],
+                "volume": v["volume"],
+                "avg_price": round(v["amount"] / max(1, v["volume"]), 2),
+            }
+            for v in trade_agg.values()
+        ]
 
         static_bal = safe_float(getattr(account, "static_balance", self.init_balance), self.init_balance)
         equity = safe_float(getattr(account, "balance", static_bal), static_bal)
@@ -965,6 +989,7 @@ class TqGatewayCore:
             "orders": orders_out,
             "daily_order_stats": daily_order_stats,
             "trades": trades_out,
+            "trade_summary": trade_summary_out,
             "grids": [g.to_dict() for g in self._grids],
             "advanced_grids": adv_list,
             "night_auction": self.night_auction.snapshot(),
@@ -1073,6 +1098,7 @@ class TqGatewayCore:
             "orders": snap["orders"],
             "daily_order_stats": snap.get("daily_order_stats", {}),
             "trades": snap.get("trades", []),
+            "trade_summary": snap.get("trade_summary", []),
             "grids": snap["grids"],
             "advanced_grids": snap["advanced_grids"],
             "night_auction": snap["night_auction"],

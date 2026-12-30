@@ -1069,6 +1069,7 @@ function applyTqSnapshot(d) {
       state.positions[p.symbol + '|' + p.direction] = { sym: p.symbol, dir: p.direction, vol: p.volume, avg: p.avg_price };
     }
   }
+  state.tradeSummary = Array.isArray(d.trade_summary) ? d.trade_summary : null;
   if (Array.isArray(d.trades)) {
     state.trades = d.trades.map(t => ({
       id: t.id,
@@ -2370,21 +2371,41 @@ function renderPosTab(box) {
 
   const shortS = s => String(s || '').includes('.') ? String(s).split('.').pop() : String(s || '');
   const fillRows = [];
-  Object.entries(fillAgg).forEach(([sym, dirs]) => {
-    Object.entries(dirs).forEach(([dk, [lv, amt]]) => {
+  let summaryCnt = 0;
+  let summaryLots = 0;
+  if (state.tqLive && Array.isArray(state.tradeSummary) && state.tradeSummary.length > 0) {
+    state.tradeSummary.forEach(item => {
+      const dk = (item.side === 'Buy' ? '买' : '卖') + (item.offset === 'Open' ? '开' : '平');
+      const lv = item.volume || 0;
+      const cnt = item.count || lv;
+      summaryCnt += cnt;
+      summaryLots += lv;
       fillRows.push(`<tr>
-        <td><b>${shortS(sym)}</b></td>
+        <td><b>${shortS(item.symbol)}</b></td>
         <td align="center" class="${dk.startsWith('买')?'up':'dn'}"><b>${dk}</b></td>
         <td align="right">${lv}手</td>
-        <td align="right" style="color:var(--mut)">${(amt/Math.max(1,lv)).toFixed(1)}</td>
+        <td align="right" style="color:var(--mut)">${Number(item.avg_price||0).toFixed(1)}</td>
       </tr>`);
     });
-  });
+  } else {
+    summaryCnt = filledList.length;
+    summaryLots = totalFillLots;
+    Object.entries(fillAgg).forEach(([sym, dirs]) => {
+      Object.entries(dirs).forEach(([dk, [lv, amt]]) => {
+        fillRows.push(`<tr>
+          <td><b>${shortS(sym)}</b></td>
+          <td align="center" class="${dk.startsWith('买')?'up':'dn'}"><b>${dk}</b></td>
+          <td align="right">${lv}手</td>
+          <td align="right" style="color:var(--mut)">${(amt/Math.max(1,lv)).toFixed(1)}</td>
+        </tr>`);
+      });
+    });
+  }
 
-  const fillSummaryHtml = filledList.length ? `<div class="card" style="padding:8px;border-color:rgba(251,191,36,0.45);margin-bottom:8px">
+  const fillSummaryHtml = fillRows.length ? `<div class="card" style="padding:8px;border-color:rgba(251,191,36,0.45);margin-bottom:8px">
     <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:5px">
-      <b style="color:var(--warn)">成交汇总</b>
-      <span class="small">共 ${filledList.length} 笔 · 合计 ${totalFillLots} 手</span>
+      <b style="color:var(--warn)">成交汇总(本交易日)</b>
+      <span class="small">共 ${summaryCnt} 笔 · 合计 ${summaryLots} 手</span>
     </div>
     <table style="width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap">
       <thead><tr style="color:var(--mut);border-bottom:1px solid var(--line)"><th align="left">合约</th><th align="center">方向</th><th align="right">手数</th><th align="right">均价</th></tr></thead>
