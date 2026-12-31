@@ -394,8 +394,11 @@ class TqGatewayCore:
                     time.sleep(0.5)
 
     def _resolve_trade_symbol(self, quote: Any, fallback_sym: str) -> str:
-        underlying = getattr(quote, "underlying_symbol", "")
-        return underlying if underlying else fallback_sym
+        # 仅主连/指数虚拟合约(KQ.*)需要映射到 underlying_symbol；期权合约本身就是可交易合约，不能映射成标的商品期货
+        if fallback_sym.startswith("KQ."):
+            underlying = getattr(quote, "underlying_symbol", "")
+            return underlying if underlying else fallback_sym
+        return fallback_sym
 
     @staticmethod
     def _clamp_price(price: float, quote: Any) -> float:
