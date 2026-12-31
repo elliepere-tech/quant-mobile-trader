@@ -196,6 +196,8 @@ class DynamicGridStrategy:
     gamma_tp_ratio: float = 0.0
     opt_symbol: str = ""
     opt_lots: int = 0
+    opt_auto_enable: bool = False
+    opt_roll_up_pct: float = 4.0
     vac_pts: float = 0.0
     trend_mode: str = "pause"
     position_mode: str = "normal"
@@ -297,6 +299,8 @@ class DynamicGridStrategy:
             "gamma_tp_ratio": self.gamma_tp_ratio,
             "opt_symbol": self.opt_symbol,
             "opt_lots": self.opt_lots,
+            "opt_auto_enable": self.opt_auto_enable,
+            "opt_roll_up_pct": self.opt_roll_up_pct,
             "vac_pts": self.vac_pts,
             "trend_mode": self.trend_mode,
             "position_mode": self.position_mode,
@@ -383,6 +387,8 @@ class DynamicGridStrategy:
             gamma_tp_ratio=max(0.0, safe_float(d.get("gamma_tp_ratio", d.get("gammaTpRatio")), 0.0)),
             opt_symbol=str(d.get("opt_symbol", d.get("optSymbol", "")) or "").strip(),
             opt_lots=max(0, safe_int(d.get("opt_lots", d.get("optLots")), 0)),
+            opt_auto_enable=bool(d.get("opt_auto_enable", d.get("optAutoEnable", False))),
+            opt_roll_up_pct=max(1.0, safe_float(d.get("opt_roll_up_pct", d.get("optRollUpPct")), 4.0)),
             vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
             trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
             position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
@@ -1518,6 +1524,7 @@ class DynamicGridManager(object):
                 ("trend_open_filter", "trendOpenFilter"),
                 ("stop_wait_trend", "stopWaitTrend"),
                 ("keep_active_after_close", "keepActiveAfterClose"),
+                ("opt_auto_enable", "optAutoEnable"),
             ):
                 if py_k in payload or js_k in payload:
                     setattr(g, py_k, bool(payload.get(py_k, payload.get(js_k))))
@@ -1549,6 +1556,7 @@ class DynamicGridManager(object):
                 ("gap_freeze_bps", "gapFreezeBps", 0.0, 1000.0),
                 ("step_widen_scale", "stepWidenScale", 0.0, 100.0),
                 ("gamma_tp_ratio", "gammaTpRatio", 0.0, 3.0),
+                ("opt_roll_up_pct", "optRollUpPct", 1.0, 20.0),
                 ("vac_pts", "vacPts", 0.0, 10000.0),
                 ("max_margin_cny", "maxMarginCny", 0.0, 50000000.0),
             ):

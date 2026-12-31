@@ -33,6 +33,8 @@ from urllib.parse import parse_qs, urlparse
 
 import websockets
 
+from option_executor import OptionExecutor
+
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -203,6 +205,7 @@ class TqGatewayCore:
             self.broker_label = "本地模拟 (TqSim)"
 
         self.dynamic_grids = grid_manager or DynamicGridManager()
+        self.option_executor = OptionExecutor()
         self.night_auction = auction_manager or NightAuctionManager(
             broker_label=self.broker_label,
             mode=self.mode,
@@ -373,6 +376,13 @@ class TqGatewayCore:
                         for psym, pobj in all_pos.items():
                             if psym not in merged_positions:
                                 merged_positions[psym] = pobj
+                    self.option_executor.step(
+                        api,
+                        self.dynamic_grids.strategies,
+                        quotes,
+                        merged_positions,
+                        orders_map,
+                    )
                     snap = self._build_snapshot(quotes, klines, account, merged_positions, orders_map, trades_map)
                     with self._lock:
                         self._latest_snapshot = snap
