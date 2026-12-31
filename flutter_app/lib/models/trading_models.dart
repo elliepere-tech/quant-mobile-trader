@@ -984,6 +984,7 @@ class EngineSnapshot {
   final List<PositionRecord> positions;
   final List<OrderRecord> orders;
   final List<OrderRecord> trades;
+  final List<Map<String, dynamic>> tradeSummary;
   final List<GridStrategy> grids;
   final List<AdvancedGridStrategy> advancedGrids;
   final NightAuctionState? nightAuction;
@@ -1000,6 +1001,7 @@ class EngineSnapshot {
     required this.positions,
     required this.orders,
     this.trades = const [],
+    this.tradeSummary = const [],
     required this.grids,
     this.advancedGrids = const [],
     this.nightAuction,
@@ -1018,6 +1020,7 @@ class EngineSnapshot {
 
     final rawAdv = j['advanced_grids'] as List? ?? const [];
     final rawTrades = j['trades'] as List? ?? const [];
+    final rawTradeSummary = j['trade_summary'] as List? ?? const [];
     final rawAuction = j['night_auction'] as Map<String, dynamic>?;
 
     return EngineSnapshot(
@@ -1045,6 +1048,10 @@ class EngineSnapshot {
                 source: '${e['source'] ?? 'live'}',
                 message: '${e['time'] ?? '已成交'}',
               ))
+          .toList(),
+      tradeSummary: rawTradeSummary
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
           .toList(),
       grids: (j['grids'] as List).map((e) => GridStrategy.fromJson(e)).toList(),
       advancedGrids: rawAdv

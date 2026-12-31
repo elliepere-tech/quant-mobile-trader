@@ -870,17 +870,38 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
 
   Widget _buildFillSummaryTable(List<OrderRecord> filledOrders) {
     final pal = _ctrl.palette;
+    final srvSummary = _ctrl.snapshot.tradeSummary;
     final bySym = <String, Map<String, List<double>>>{};
     var totalLots = 0;
-    for (final o in filledOrders) {
-      final vol = o.filledVolume > 0 ? o.filledVolume : o.volume;
-      final px = o.filledPrice > 0 ? o.filledPrice : o.price;
-      totalLots += vol;
-      final dirKey = '${o.side == 'Buy' ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}';
-      final symMap = bySym.putIfAbsent(o.symbol, () => {});
-      final agg = symMap.putIfAbsent(dirKey, () => [0.0, 0.0]);
-      agg[0] += vol;
-      agg[1] += vol * px;
+    var totalCount = 0;
+    if (srvSummary.isNotEmpty) {
+      for (final row in srvSummary) {
+        final sym = '${row['symbol'] ?? ''}';
+        final side = '${row['side'] ?? 'Buy'}';
+        final offset = '${row['offset'] ?? 'Open'}';
+        final vol = (row['volume'] as num?)?.toInt() ?? 0;
+        final avg = (row['avg_price'] as num?)?.toDouble() ?? 0.0;
+        final cnt = (row['count'] as num?)?.toInt() ?? vol;
+        totalLots += vol;
+        totalCount += cnt;
+        final dirKey = '${side == 'Buy' ? '买' : '卖'}${offset == 'Open' ? '开' : '平'}';
+        final symMap = bySym.putIfAbsent(sym, () => {});
+        final agg = symMap.putIfAbsent(dirKey, () => [0.0, 0.0]);
+        agg[0] += vol;
+        agg[1] += vol * avg;
+      }
+    } else {
+      totalCount = filledOrders.length;
+      for (final o in filledOrders) {
+        final vol = o.filledVolume > 0 ? o.filledVolume : o.volume;
+        final px = o.filledPrice > 0 ? o.filledPrice : o.price;
+        totalLots += vol;
+        final dirKey = '${o.side == 'Buy' ? '买' : '卖'}${o.offset == 'Open' ? '开' : '平'}';
+        final symMap = bySym.putIfAbsent(o.symbol, () => {});
+        final agg = symMap.putIfAbsent(dirKey, () => [0.0, 0.0]);
+        agg[0] += vol;
+        agg[1] += vol * px;
+      }
     }
 
     final rows = <TableRow>[
@@ -925,7 +946,7 @@ class _TradingHomeScreenState extends State<TradingHomeScreen> with WidgetsBindi
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text('成交汇总', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFFFFCA28))),
-                Text('共 ${filledOrders.length} 笔 · 合计 $totalLots 手', style: TextStyle(fontSize: 10.5, color: pal.textSecondary)),
+                Text('共 $totalCount 笔 · 合计 $totalLots 手', style: TextStyle(fontSize: 10.5, color: pal.textSecondary)),
               ],
             ),
           ),
