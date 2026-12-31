@@ -379,6 +379,8 @@ class AdvancedGridStrategy {
   final int lastRearrangeMs; // 最近一次重排时间戳（60s 节流）
   final String lastEvent;
   final int? flowHoldRemSec;
+  final String optSymbol;
+  final int optLots;
 
   const AdvancedGridStrategy({
     required this.id,
@@ -421,6 +423,8 @@ class AdvancedGridStrategy {
     this.lastRearrangeMs = 0,
     required this.lastEvent,
     this.flowHoldRemSec,
+    this.optSymbol = '',
+    this.optLots = 0,
   });
 
   int get heldLots => entries.fold(0, (s, e) => s + e.volume);
@@ -474,6 +478,8 @@ class AdvancedGridStrategy {
       lastRearrangeMs: (j['last_rearrange_ms'] as num? ?? j['lastRearrangeMs'] as num?)?.toInt() ?? 0,
       lastEvent: '${j['last_event'] ?? j['lastEvent'] ?? ''}',
       flowHoldRemSec: (j['flow_hold_rem_sec'] as num? ?? j['flowHoldRemSec'] as num?)?.toInt(),
+      optSymbol: '${j['opt_symbol'] ?? j['optSymbol'] ?? ''}',
+      optLots: (j['opt_lots'] as num? ?? j['optLots'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -500,6 +506,8 @@ class AdvancedGridStrategy {
         'overbought_guard_enable': overboughtGuardEnable,
         'px_floor': pxFloor,
         'px_ceil': pxCeil,
+        'opt_symbol': optSymbol,
+        'opt_lots': optLots,
         'active': active,
       };
 
@@ -545,6 +553,8 @@ class AdvancedGridStrategy {
     int? lastRearrangeMs,
     String? lastEvent,
     int? flowHoldRemSec,
+    String? optSymbol,
+    int? optLots,
   }) =>
       AdvancedGridStrategy(
         id: id,
@@ -587,6 +597,8 @@ class AdvancedGridStrategy {
         lastRearrangeMs: lastRearrangeMs ?? this.lastRearrangeMs,
         lastEvent: lastEvent ?? this.lastEvent,
         flowHoldRemSec: flowHoldRemSec ?? this.flowHoldRemSec,
+        optSymbol: optSymbol ?? this.optSymbol,
+        optLots: optLots ?? this.optLots,
       );
 }
 

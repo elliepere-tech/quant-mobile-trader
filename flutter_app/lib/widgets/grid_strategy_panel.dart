@@ -663,6 +663,15 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ),
             ),
             const SizedBox(height: 4),
+            if (g.optLots > 0 || g.optSymbol.isNotEmpty) ...[
+              Text(
+                '配套期权: ${g.optSymbol.isEmpty ? '未指定' : g.optSymbol.split('.').last} · ${g.optLots}手',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 3),
+            ],
             _buildPendingLine(g),
           ],
         ),
@@ -810,6 +819,15 @@ class _GridStrategyPanelState extends State<GridStrategyPanel> {
               ),
             ),
             const SizedBox(height: 4),
+            if (g.optLots > 0 || g.optSymbol.isNotEmpty) ...[
+              Text(
+                '配套期权: ${g.optSymbol.isEmpty ? '未指定' : g.optSymbol.split('.').last} · ${g.optLots}手',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFFBBF24)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 3),
+            ],
             _buildPendingLine(g),
             const SizedBox(height: 4),
             Row(
