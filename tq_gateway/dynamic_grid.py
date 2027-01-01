@@ -196,8 +196,13 @@ class DynamicGridStrategy:
     gamma_tp_ratio: float = 0.0
     opt_symbol: str = ""
     opt_lots: int = 0
+    opt_call_symbol: str = ""
+    opt_call_lots: int = 0
     opt_auto_enable: bool = False
     opt_roll_up_pct: float = 4.0
+    opt_trim_price: float = 0.0
+    opt_trim_pct: int = 50
+    opt_trimmed: bool = False
     vac_pts: float = 0.0
     trend_mode: str = "pause"
     position_mode: str = "normal"
@@ -299,8 +304,13 @@ class DynamicGridStrategy:
             "gamma_tp_ratio": self.gamma_tp_ratio,
             "opt_symbol": self.opt_symbol,
             "opt_lots": self.opt_lots,
+            "opt_call_symbol": self.opt_call_symbol,
+            "opt_call_lots": self.opt_call_lots,
             "opt_auto_enable": self.opt_auto_enable,
             "opt_roll_up_pct": self.opt_roll_up_pct,
+            "opt_trim_price": self.opt_trim_price,
+            "opt_trim_pct": self.opt_trim_pct,
+            "opt_trimmed": self.opt_trimmed,
             "vac_pts": self.vac_pts,
             "trend_mode": self.trend_mode,
             "position_mode": self.position_mode,
@@ -387,8 +397,13 @@ class DynamicGridStrategy:
             gamma_tp_ratio=max(0.0, safe_float(d.get("gamma_tp_ratio", d.get("gammaTpRatio")), 0.0)),
             opt_symbol=str(d.get("opt_symbol", d.get("optSymbol", "")) or "").strip(),
             opt_lots=max(0, safe_int(d.get("opt_lots", d.get("optLots")), 0)),
+            opt_call_symbol=str(d.get("opt_call_symbol", d.get("optCallSymbol", "")) or "").strip(),
+            opt_call_lots=max(0, safe_int(d.get("opt_call_lots", d.get("optCallLots")), 0)),
             opt_auto_enable=bool(d.get("opt_auto_enable", d.get("optAutoEnable", False))),
             opt_roll_up_pct=max(1.0, safe_float(d.get("opt_roll_up_pct", d.get("optRollUpPct")), 4.0)),
+            opt_trim_price=max(0.0, safe_float(d.get("opt_trim_price", d.get("optTrimPrice")), 0.0)),
+            opt_trim_pct=max(0, min(100, safe_int(d.get("opt_trim_pct", d.get("optTrimPct")), 50))),
+            opt_trimmed=bool(d.get("opt_trimmed", d.get("optTrimmed", False))),
             vac_pts=max(0.0, safe_float(d.get("vac_pts", d.get("vacPts")), 0.0)),
             trend_mode=str(d.get("trend_mode", d.get("trendMode", "pause")) or "pause"),
             position_mode=str(d.get("position_mode", d.get("positionMode", "normal")) or "normal"),
@@ -1557,6 +1572,7 @@ class DynamicGridManager(object):
                 ("step_widen_scale", "stepWidenScale", 0.0, 100.0),
                 ("gamma_tp_ratio", "gammaTpRatio", 0.0, 3.0),
                 ("opt_roll_up_pct", "optRollUpPct", 1.0, 20.0),
+                ("opt_trim_price", "optTrimPrice", 0.0, 1000000.0),
                 ("vac_pts", "vacPts", 0.0, 10000.0),
                 ("max_margin_cny", "maxMarginCny", 0.0, 50000000.0),
             ):
@@ -1571,10 +1587,11 @@ class DynamicGridManager(object):
                 ("trend_mode", "trendMode"),
                 ("position_mode", "positionMode"),
                 ("opt_symbol", "optSymbol"),
+                ("opt_call_symbol", "optCallSymbol"),
             ):
                 if py_s in payload or js_s in payload:
                     val_s = str(payload.get(py_s, payload.get(js_s)) or "").strip()
-                    if val_s or py_s == "opt_symbol":
+                    if val_s or py_s in ("opt_symbol", "opt_call_symbol"):
                         setattr(g, py_s, val_s)
             for py_i, js_i, lo_i in (
                 ("ema_fast_15m", "emaFast15m", 0),
@@ -1583,9 +1600,13 @@ class DynamicGridManager(object):
                 ("gap_freeze_min", "gapFreezeMin", 0),
                 ("pre_close_no_open_min", "preCloseNoOpenMin", 0),
                 ("opt_lots", "optLots", 0),
+                ("opt_call_lots", "optCallLots", 0),
+                ("opt_trim_pct", "optTrimPct", 0),
             ):
                 if py_i in payload or js_i in payload:
                     setattr(g, py_i, max(lo_i, safe_int(payload.get(py_i, payload.get(js_i)), getattr(g, py_i))))
+            if "opt_trim_price" in payload or "optTrimPrice" in payload:
+                g.opt_trimmed = False
 
             sg, bg = self._resolve_gear_dyn(g, g.held_lots, tq_sym=resolve_tq_symbol(g.symbol))
             g.active_sell_gap = sg

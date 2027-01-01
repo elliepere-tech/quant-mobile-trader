@@ -160,58 +160,114 @@ class OptionExecutor:
 
             exch, ucode, s1, cp, s2, strike = parsed
             roll_pct = max(1.0, float(getattr(g, "opt_roll_up_pct", 4.0) or 4.0))
+
+            # 0) Partial option-combo trim when underlying rallies past opt_trim_price
+            trim_px = float(getattr(g, "opt_trim_price", 0.0) or 0.0)
+            trim_pct = max(0, min(100, int(getattr(g, "opt_trim_pct", 50) or 50)))
+            if trim_px > 0 and not getattr(g, "opt_trimmed", False) and u_px >= trim_px and trim_pct > 0:
+                keep_ratio = (100 - trim_pct) / 100.0
+                g.opt_lots = max(0, int(round(g.opt_lots * keep_ratio)))
+                call_lots_cur = int(getattr(g, "opt_call_lots", 0) or 0)
+                if call_lots_cur > 0:
+                    g.opt_call_lots = max(0, int(round(call_lots_cur * keep_ratio)))
+                g.opt_trimmed = True
+
             key_put = f"{g.id}:put"
-            if self._reconcile_working(key_put, orders_map, api, now_ts):
-                continue
+            if not self._reconcile_working(key_put, orders_map, api, now_ts):
+                pos = positions.get(opt_sym)
+                cur_put = int(getattr(pos, "pos_long", 0) or 0) if pos is not None else 0
 
-            pos = positions.get(opt_sym)
-            cur_put = int(getattr(pos, "pos_long", 0) or 0) if pos is not None else 0
-
-            # 1) Put Roll-Up when underlying rallies >= roll_pct above strike
-            if cp == "P" and cur_put > 0 and u_px >= strike * (1.0 + roll_pct / 100.0):
-                step_k = infer_strike_step(exch, ucode, strike)
-                new_k = round((u_px * 0.985) / step_k) * step_k
-                if new_k > strike + step_k * 0.5:
-                    new_sym = build_option_symbol(exch, ucode, s1, "P", s2, new_k)
+                # 0b) Close excess Put lots passively 1-2 at a time (e.g. after opt_trim_price triggers)
+                if cur_put > g.opt_lots:
                     oq = quotes.get(opt_sym)
-                    nq = quotes.get(new_sym)
-                    if nq is None:
+                    if oq is None:
                         try:
-                            quotes[new_sym] = api.get_quote(new_sym)
-                            positions[new_sym] = api.get_position(new_sym)
+                            quotes[opt_sym] = api.get_quote(opt_sym)
+                            positions[opt_sym] = api.get_position(opt_sym)
                         except Exception:
                             pass
-                        continue
-                    px_info = self._passive_price(oq, is_buy=False)
-                    if px_info and px_info[1] <= self.max_spread_ticks:
-                        vol = min(self.slice_lots, cur_put)
-                        o = api.insert_order(
-                            symbol=opt_sym, direction="SELL", offset="CLOSE",
-                            volume=vol, limit_price=px_info[0],
-                        )
-                        oid = str(getattr(o, "order_id", "") or "")
-                        if oid:
-                            self._working[key_put] = _WorkingOptOrder(oid, opt_sym, "SELL", "CLOSE", vol, px_info[0], now_ts)
-                            g.opt_symbol = new_sym  # switch target to new strike once old closes out
-                        continue
+                    else:
+                        px_info = self._passive_price(oq, is_buy=False)
+                        if px_info and px_info[1] <= self.max_spread_ticks:
+                            vol = min(self.slice_lots, cur_put - g.opt_lots)
+                            o = api.insert_order(
+                                symbol=opt_sym, direction="SELL", offset="CLOSE",
+                                volume=vol, limit_price=px_info[0],
+                            )
+                            oid = str(getattr(o, "order_id", "") or "")
+                            if oid:
+                                self._working[key_put] = _WorkingOptOrder(oid, opt_sym, "SELL", "CLOSE", vol, px_info[0], now_ts)
+                # 1) Put Roll-Up when underlying rallies >= roll_pct above strike
+                elif cp == "P" and cur_put > 0 and u_px >= strike * (1.0 + roll_pct / 100.0):
+                    step_k = infer_strike_step(exch, ucode, strike)
+                    new_k = round((u_px * 0.985) / step_k) * step_k
+                    if new_k > strike + step_k * 0.5:
+                        new_sym = build_option_symbol(exch, ucode, s1, "P", s2, new_k)
+                        oq = quotes.get(opt_sym)
+                        nq = quotes.get(new_sym)
+                        if nq is None:
+                            try:
+                                quotes[new_sym] = api.get_quote(new_sym)
+                                positions[new_sym] = api.get_position(new_sym)
+                            except Exception:
+                                pass
+                        else:
+                            px_info = self._passive_price(oq, is_buy=False)
+                            if px_info and px_info[1] <= self.max_spread_ticks:
+                                vol = min(self.slice_lots, cur_put)
+                                o = api.insert_order(
+                                    symbol=opt_sym, direction="SELL", offset="CLOSE",
+                                    volume=vol, limit_price=px_info[0],
+                                )
+                                oid = str(getattr(o, "order_id", "") or "")
+                                if oid:
+                                    self._working[key_put] = _WorkingOptOrder(oid, opt_sym, "SELL", "CLOSE", vol, px_info[0], now_ts)
+                                    g.opt_symbol = new_sym
+                # 2) Passive 1-2 lot accumulation up to opt_lots
+                elif cur_put < g.opt_lots:
+                    oq = quotes.get(opt_sym)
+                    if oq is None:
+                        try:
+                            quotes[opt_sym] = api.get_quote(opt_sym)
+                            positions[opt_sym] = api.get_position(opt_sym)
+                        except Exception:
+                            pass
+                    else:
+                        px_info = self._passive_price(oq, is_buy=True)
+                        if px_info and px_info[1] <= self.max_spread_ticks:
+                            vol = min(self.slice_lots, g.opt_lots - cur_put)
+                            o = api.insert_order(
+                                symbol=opt_sym, direction="BUY", offset="OPEN",
+                                volume=vol, limit_price=px_info[0],
+                            )
+                            oid = str(getattr(o, "order_id", "") or "")
+                            if oid:
+                                self._working[key_put] = _WorkingOptOrder(oid, opt_sym, "BUY", "OPEN", vol, px_info[0], now_ts)
 
-            # 2) Passive 1-2 lot accumulation up to opt_lots
-            if cur_put < opt_lots:
-                oq = quotes.get(opt_sym)
-                if oq is None:
-                    try:
-                        quotes[opt_sym] = api.get_quote(opt_sym)
-                        positions[opt_sym] = api.get_position(opt_sym)
-                    except Exception:
-                        pass
-                    continue
-                px_info = self._passive_price(oq, is_buy=True)
-                if px_info and px_info[1] <= self.max_spread_ticks:
-                    vol = min(self.slice_lots, opt_lots - cur_put)
-                    o = api.insert_order(
-                        symbol=opt_sym, direction="BUY", offset="OPEN",
-                        volume=vol, limit_price=px_info[0],
-                    )
-                    oid = str(getattr(o, "order_id", "") or "")
-                    if oid:
-                        self._working[key_put] = _WorkingOptOrder(oid, opt_sym, "BUY", "OPEN", vol, px_info[0], now_ts)
+            # 3) Symmetric trim for paired short Call (opt_call_symbol) if held > opt_call_lots
+            call_sym = str(getattr(g, "opt_call_symbol", "") or "").strip()
+            call_target = int(getattr(g, "opt_call_lots", 0) or 0)
+            if call_sym:
+                key_call = f"{g.id}:call"
+                if not self._reconcile_working(key_call, orders_map, api, now_ts):
+                    cpos = positions.get(call_sym)
+                    cur_call = int(getattr(cpos, "pos_short", 0) or 0) if cpos is not None else 0
+                    if cur_call > call_target:
+                        cq = quotes.get(call_sym)
+                        if cq is None:
+                            try:
+                                quotes[call_sym] = api.get_quote(call_sym)
+                                positions[call_sym] = api.get_position(call_sym)
+                            except Exception:
+                                pass
+                        else:
+                            px_info = self._passive_price(cq, is_buy=True)
+                            if px_info and px_info[1] <= self.max_spread_ticks:
+                                vol = min(self.slice_lots, cur_call - call_target)
+                                o = api.insert_order(
+                                    symbol=call_sym, direction="BUY", offset="CLOSE",
+                                    volume=vol, limit_price=px_info[0],
+                                )
+                                oid = str(getattr(o, "order_id", "") or "")
+                                if oid:
+                                    self._working[key_call] = _WorkingOptOrder(oid, call_sym, "BUY", "CLOSE", vol, px_info[0], now_ts)
