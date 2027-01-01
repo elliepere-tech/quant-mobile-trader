@@ -302,7 +302,7 @@
       <div class="row"><input type="password" id="tqToken" placeholder="云端 Token (链接已含可留空)"></div>
       <div class="row"><input type="text" id="tqUser" placeholder="天勤账号(服务端已配可留空)"></div>
       <div class="row"><input type="password" id="tqPass" placeholder="天勤密码(服务端已配可留空)"></div>
-      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SHFE.ag2703,DCE.m2705,DCE.c2703" placeholder="订阅合约(逗号分隔)"></div>
+      <div class="row"><input type="text" id="tqSyms" value="DCE.p2705,DCE.y2705,SHFE.ag2703,DCE.m2705,DCE.c2703,CFFEX.IM2703,CFFEX.IF2703" placeholder="订阅合约(逗号分隔)"></div>
       <div id="tqMsg" class="small" style="color:var(--warn);margin-bottom:8px;min-height:14px"></div>
       <div class="row">
         <button class="btn btn-c2" onclick="disconnectTq()">断开切回本地</button>
@@ -364,6 +364,7 @@ let INSTRUMENTS = [
   { symbol: 'SHFE.ag2703', name: '沪银主力2703', tick: 1, mult: 15, margin: 0.12, fee: 6.0, base: 10954 },
   { symbol: 'DCE.m2705', name: '豆粕2705', tick: 1, mult: 10, margin: 0.08, fee: 1.5, base: 2867 },
   { symbol: 'DCE.c2703', name: '玉米2703', tick: 1, mult: 10, margin: 0.08, fee: 1.2, base: 2118 },
+  { symbol: 'CFFEX.IF2703', name: '沪深300IF2703', tick: 0.2, mult: 300, margin: 0.12, fee: 25.0, base: 3940 },
 ];
 
 const state = {
