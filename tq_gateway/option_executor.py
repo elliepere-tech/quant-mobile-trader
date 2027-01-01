@@ -84,8 +84,8 @@ class OptionExecutor:
     def _in_stable_session() -> bool:
         lt = time.localtime()
         hhmm = lt.tm_hour * 100 + lt.tm_min
-        # Avoid opening 5 minutes: 09:00-09:05, 13:00-13:05, 13:30-13:35, 21:00-21:05
-        if (905 <= hhmm <= 1128) or (1305 <= hhmm <= 1458) or (2105 <= hhmm <= 2258):
+        # Avoid opening 10 minutes & pre-close tail: 09:10-11:25, 13:35-14:55, 21:10-22:55
+        if (910 <= hhmm <= 1125) or (1335 <= hhmm <= 1455) or (2110 <= hhmm <= 2255):
             return True
         return False
 
@@ -93,8 +93,11 @@ class OptionExecutor:
     def _passive_price(q: Any, is_buy: bool) -> Optional[Tuple[float, int]]:
         bid1 = float(getattr(q, "bid_price1", 0.0) or 0.0)
         ask1 = float(getattr(q, "ask_price1", 0.0) or 0.0)
+        bv1 = int(getattr(q, "bid_volume1", 0) or 0)
+        av1 = int(getattr(q, "ask_volume1", 0) or 0)
+        vol = int(getattr(q, "volume", 0) or 0)
         tick = float(getattr(q, "price_tick", 0.5) or 0.5)
-        if bid1 <= 0 or ask1 <= 0 or ask1 < bid1:
+        if bid1 <= 0 or ask1 <= 0 or ask1 < bid1 or bv1 <= 0 or av1 <= 0 or vol < 50:
             return None
         spread_ticks = int(round((ask1 - bid1) / tick)) if tick > 0 else 0
         mid = (bid1 + ask1) / 2.0
