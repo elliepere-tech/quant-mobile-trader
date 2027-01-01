@@ -164,15 +164,17 @@ class OptionExecutor:
             exch, ucode, s1, cp, s2, strike = parsed
             roll_pct = max(1.0, float(getattr(g, "opt_roll_up_pct", 4.0) or 4.0))
 
-            # 0) Partial option-combo trim when underlying rallies past opt_trim_price
+            # 0) Partial Call-only trim when underlying rallies past opt_trim_price (keep Put residual value!)
             trim_px = float(getattr(g, "opt_trim_price", 0.0) or 0.0)
             trim_pct = max(0, min(100, int(getattr(g, "opt_trim_pct", 50) or 50)))
+            call_lots_cur = int(getattr(g, "opt_call_lots", 0) or 0)
             if trim_px > 0 and not getattr(g, "opt_trimmed", False) and u_px >= trim_px and trim_pct > 0:
                 keep_ratio = (100 - trim_pct) / 100.0
-                g.opt_lots = max(0, int(round(g.opt_lots * keep_ratio)))
-                call_lots_cur = int(getattr(g, "opt_call_lots", 0) or 0)
                 if call_lots_cur > 0:
                     g.opt_call_lots = max(0, int(round(call_lots_cur * keep_ratio)))
+                else:
+                    # Pure LG (Put-only): only trim Put if no Call leg exists
+                    g.opt_lots = max(0, int(round(g.opt_lots * keep_ratio)))
                 g.opt_trimmed = True
 
             key_put = f"{g.id}:put"
